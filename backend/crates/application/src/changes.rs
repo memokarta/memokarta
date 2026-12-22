@@ -93,12 +93,13 @@ fn verify_group(layout: &Layout, id: &str, visible: &HashSet<String>) -> Result<
 }
 
 fn apply_edges(
+    previous: &Layout,
     layout: &mut Layout,
     changes: &Changes,
     allowed: &HashSet<String>,
 ) -> Result<()> {
-    let visible = |id: &str| {
-        layout
+    let visible = |board: &Layout, id: &str| {
+        board
             .placements
             .get(id)
             .is_some_and(|p| allowed.contains(&p.item_id))
@@ -109,8 +110,8 @@ fn apply_edges(
         .iter()
         .chain(changes.connect.iter().map(|edge| &edge.id))
     {
-        if let Some(edge) = layout.connections.get(id)
-            && (!visible(&edge.source) || !visible(&edge.target))
+        if let Some(edge) = previous.connections.get(id)
+            && (!visible(previous, &edge.source) || !visible(previous, &edge.target))
         {
             return Err(Error::NotFound);
         }
@@ -124,8 +125,8 @@ fn apply_edges(
         check_id(&edge.id)?;
 
         if edge.source == edge.target
-            || !visible(&edge.source)
-            || !visible(&edge.target)
+            || !visible(layout, &edge.source)
+            || !visible(layout, &edge.target)
             || edge.label.len() > 512
         {
             return Err(Error::Invalid(
@@ -268,7 +269,9 @@ impl App {
             verify_group(&next, &place.id, &allowed)?;
         }
 
-        apply_edges(&mut next, &changes, &allowed)?;
+        apply_edges(
+            &previous, &mut next, &changes, &allowed,
+        )?;
         next.retain(|_| true);
 
         board.state = save_layout(&board.state, &next)?;

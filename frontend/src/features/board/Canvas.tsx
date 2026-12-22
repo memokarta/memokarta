@@ -132,7 +132,7 @@ function Surface({
   }))
 
   function mouse(x: number, y: number) {
-    return flow.screenToFlowPosition({ x, y })
+    return flow.screenToFlowPosition({ x, y }, { snapToGrid: false })
   }
 
   return (
@@ -212,6 +212,7 @@ function Surface({
         elementsSelectable={!hand && !share}
         selectionOnDrag={!hand && !share}
         selectionMode={SelectionMode.Partial}
+        multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
         panOnDrag={hand || share ? true : [1, 2]}
         panOnScroll
         zoomOnDoubleClick={false}

@@ -46,7 +46,10 @@ export function Sketch({ tool, places, commit, select }: Props) {
   }
 
   function finish() {
-    const coords = path.current.map((point) => flow.screenToFlowPosition(point))
+    const coords = path.current.map((point) =>
+      flow.screenToFlowPosition(point, { snapToGrid: false }),
+    )
+
     path.current = []
     show('')
 
