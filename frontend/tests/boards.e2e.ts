@@ -145,3 +145,22 @@ test('phone capture, preferences, rich text and collections', async ({
   await button(page, 'Исключить из коллекции').click()
   await expect(page.locator('.collection-table')).toHaveCount(0)
 })
+
+test('signing in from a document link opens that document', async ({
+  page,
+  browser,
+}) => {
+  await login(page)
+  await newSpace(page)
+  await button(page, 'Document').click()
+  await page.locator('.tiptap').fill('Review the sketch')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+
+  const second = await browser.newPage()
+
+  await second.goto(page.url())
+  await button(second, 'Continue locally').click()
+  await expect(second.locator('.tiptap')).toHaveText('Review the sketch')
+  await expect(second).toHaveURL(page.url())
+  await second.close()
+})

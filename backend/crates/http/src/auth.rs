@@ -8,7 +8,7 @@ use axum_extra::extract::{
     CookieJar,
     cookie::{Cookie, SameSite},
 };
-use mind_domain::{Error, Provider, Session, VerifiedIdentity, digest, email};
+use mind_domain::{Error, Provider, Session, VerifiedIdentity, check_id, digest, email};
 use serde::Deserialize;
 
 use crate::{HttpError, Web};
@@ -36,6 +36,20 @@ impl SignIn {
 
     fn destination(&self) -> String {
         let path = &self.return_to;
+
+        if let Some(target) = path.strip_prefix("/b/") {
+            let (board, item) = target
+                .split_once("?item=")
+                .unwrap_or((target, ""));
+
+            if check_id(board).is_ok() {
+                if check_id(item).is_ok() {
+                    return format!("/b/{board}?item={item}");
+                }
+
+                return format!("/b/{board}");
+            }
+        }
 
         if path.starts_with("/connect/authorize?")
             && path.is_ascii()
@@ -226,4 +240,38 @@ pub(crate) async fn logout(
     ));
 
     Ok((jar, Redirect::to("/")).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn return_only_to_known_routes() {
+        let board = mind_domain::id();
+        let item = mind_domain::id();
+        let target = format!("/b/{board}?item={item}");
+        let login = |path: &str| {
+            SignIn {
+                return_to: path.to_owned(),
+                ..Default::default()
+            }
+            .destination()
+        };
+
+        assert_eq!(login(&target), target);
+        assert_eq!(
+            login("/connect/authorize?x=1"),
+            "/connect/authorize?x=1"
+        );
+
+        for path in [
+            "//example.org",
+            "/b/../other",
+            "/b/example.org",
+            "/connect/authorize?\r\n",
+        ] {
+            assert_eq!(login(path), "/");
+        }
+    }
 }

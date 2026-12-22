@@ -31,7 +31,7 @@ function PrivatePage({ consent = false }: { consent?: boolean }) {
       <SignIn
         session={data}
         invitation={invitation}
-        returnTo={consent ? location.pathname + location.search : ''}
+        returnTo={consent || id ? location.pathname + location.search : ''}
       />
     )
   }

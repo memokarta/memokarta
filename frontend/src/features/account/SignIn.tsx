@@ -209,6 +209,14 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
       'Войдите тем же способом, что и при регистрации.',
     ),
     cancelled: t('Sign-in cancelled.', 'Вход отменён.'),
+    expired: t(
+      'This sign-in attempt expired. Please sign in again.',
+      'Время входа истекло. Попробуйте войти снова.',
+    ),
+    unverified: t(
+      'Google could not verify this account. Try another Google account.',
+      'Не удалось подтвердить аккаунт Google. Выберите другой аккаунт.',
+    ),
   }
 
   return (
