@@ -35,7 +35,7 @@ test('place tools on a zoomed board and keep cards inside their frame', async ({
   await expect(button(page, 'Reset zoom')).toHaveText('83%')
   await button(page, 'More tools').click()
 
-  const frame = page.getByRole('menuitem', { name: 'Frame' })
+  const frame = page.getByRole('menuitem', { name: 'Frame', exact: true })
   const point = { x: 355, y: 272 }
   const nodes = page.locator('.react-flow__node-card')
   const target = await dragTool(

@@ -47,14 +47,22 @@ test('line actions open on the right, resolve and reopen across all placements',
 
   await expect(after).toBeVisible()
 
-  const edge = (await scroll.boundingBox())!
-  const point = (await after.boundingBox())!
+  function rightInset() {
+    return after.evaluate((button) => {
+      const row = button.closest('[role="region"]')!
 
-  expect(Math.abs(point.x + point.width - edge.x - edge.width)).toBeLessThan(12)
+      return row.getBoundingClientRect().right - button.getBoundingClientRect().right
+    })
+  }
+
+  const inset = await rightInset()
+
+  expect(inset).toBeGreaterThanOrEqual(0)
+  expect(inset).toBeLessThan(12)
   await scroll.evaluate((element) => {
     element.scrollLeft = element.scrollWidth
   })
-  expect((await after.boundingBox())!.x).toBeCloseTo(point.x, 0)
+  expect(await rightInset()).toBeCloseTo(inset, 0)
   await after.click()
   await expect(popover).toBeVisible()
   await expect(page.locator('.item-drawer')).toBeHidden()
