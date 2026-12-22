@@ -66,6 +66,32 @@ export function tableFields(item: Item) {
 
 export type Port = { id: string; type: 'source' | 'target'; offset: number }
 
+// Render connectors on the straight image edge. Keep saved offsets in card
+// coordinates so changing the layout or resizing never rewrites an edge.
+export function coverGeometry(
+  width: number,
+  height: number,
+  ports?: Port[],
+) {
+  const header = Math.min(32, height * 0.4)
+  const radius = Math.min(
+    28,
+    width / 2,
+    (height - header) / 2,
+  )
+  const top = (header + radius) / height
+  const bottom = 1 - radius / height
+
+  return {
+    header,
+    radius,
+    ports: ports?.map((port) => ({
+      ...port,
+      offset: Math.max(top, Math.min(bottom, port.offset)),
+    })),
+  }
+}
+
 // Spread screen connections in the same order as their neighboring cards.
 // An explicit endpoint height on a connection works on any card.
 export function connectionPorts(board: Board, items: Map<string, Item>) {

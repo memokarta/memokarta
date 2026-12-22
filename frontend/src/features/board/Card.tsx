@@ -30,7 +30,7 @@ import { useText } from '@/lib/locale'
 import { Lists, Tabs } from './NavigationBlocks'
 import { TabView } from './TabView'
 import { BlockFace } from './BlockFace'
-import { displayOf, type Port } from './blocks'
+import { displayOf, type coverGeometry, type Port } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
 
 export type CardNode = Node<
@@ -44,6 +44,7 @@ export type CardNode = Node<
     share?: string
     highlight?: string
     ports?: Port[]
+    cover?: ReturnType<typeof coverGeometry>
     maxHeight?: number
     currentTab?: string
     members?: string
@@ -58,6 +59,8 @@ export type CardNode = Node<
 >
 
 const handleSize = { width: 14, height: 14 }
+// Fixed ports have no drag target. Anchor the line at the visible border.
+const portSize = { width: 2, height: 2 }
 
 // The card geometry is known before React Flow measures the DOM.
 export function cardHandles(
@@ -81,9 +84,9 @@ export function cardHandles(
       id,
       type,
       position: type === 'source' ? Position.Right : Position.Left,
-      x: type === 'source' ? width - offset : -offset,
-      y: height * fraction - offset,
-      ...handleSize,
+      x: (type === 'source' ? width : 0) - portSize.width / 2,
+      y: height * fraction - portSize.height / 2,
+      ...portSize,
     })),
   ]
 }
@@ -496,6 +499,8 @@ export const Card = memo(function Card({
         data-auto-height={place.autoHeight || undefined}
         style={{
           '--peer': data.highlight,
+          '--cover-header': data.cover && data.cover.header + 'px',
+          '--cover-radius': data.cover && data.cover.radius + 'px',
           maxHeight: data.maxHeight,
         } as CSSProperties}
         data-display={data.editing ? undefined : displayOf(item)}
@@ -536,14 +541,14 @@ export const Card = memo(function Card({
         style={handleSize}
         isConnectable={isConnectable}
       />
-      {data.ports?.map(({ id, type, offset }) => (
+      {(data.cover?.ports ?? data.ports)?.map(({ id, type, offset }) => (
         <Handle
           key={id}
           id={id}
           type={type}
           className="screen-port"
           position={type === 'source' ? Position.Right : Position.Left}
-          style={{ ...handleSize, top: offset * 100 + '%' }}
+          style={{ ...portSize, top: offset * 100 + '%' }}
           isConnectable={false}
         />
       ))}

@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
 import { cardHandles, type CardNode } from './Card'
-import { displayOf, type Port } from './blocks'
+import { coverGeometry, displayOf, type Port } from './blocks'
 import { selectedTab } from './tabView'
 import { inlineField } from './model'
 import type { useCanvas } from './useCanvas'
@@ -62,6 +62,17 @@ function nodeFactory(current: () => Actions) {
       return previous
     }
 
+    const reuseHandles = sameSize && prior?.item === item && prior.ports === view.ports
+    const cover = reuseHandles
+      ? prior.cover
+      : displayOf(item) === 'screen'
+        ? coverGeometry(
+            width,
+            height,
+            view.ports,
+          )
+        : undefined
+
     const node: CardNode = {
       id: place.id,
       type: 'card',
@@ -70,17 +81,17 @@ function nodeFactory(current: () => Actions) {
       height: place.autoHeight ? undefined : height,
       // Wait for the browser to measure auto-height nodes before the initial fit.
       measured: measured ? { width, height } : { width },
-      handles: sameSize && prior?.ports === view.ports
+      handles: reuseHandles
         ? previous.handles
         : cardHandles(
             width,
             height,
-            view.ports,
+            cover?.ports ?? view.ports,
           ),
       zIndex: place.tabs.length ? -1 : place.layer,
       ariaLabel: item.content?.title || item.kind,
       selected,
-      data: sameData
+      data: sameData && prior.cover === cover
         ? prior
         : {
             item,
@@ -90,6 +101,7 @@ function nodeFactory(current: () => Actions) {
             editing,
             highlight,
             ports: view.ports,
+            cover,
             maxHeight: view.maxHeight,
             currentTab: view.currentTab,
             members: view.members,

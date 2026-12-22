@@ -95,6 +95,13 @@ test('block faces, sources, edge ports and fit work together', async ({
 
     return { id: randomUUID(), itemId: id, x, y, width, height }
   })
+  const outward = {
+    id: randomUUID(),
+    source: place[2].id,
+    sourceOffset: 0.3,
+    target: place[3].id,
+    label: 'Next',
+  }
   const connect = [0, 1].map((index) => ({
     id: randomUUID(),
     source: place[index].id,
@@ -110,16 +117,7 @@ test('block faces, sources, edge ports and fit work together', async ({
       operationId: randomUUID(),
       create: cards,
       place,
-      connect: [
-        ...connect,
-        {
-          id: randomUUID(),
-          source: place[2].id,
-          sourceOffset: 0.3,
-          target: place[3].id,
-          label: 'Next',
-        },
-      ],
+      connect: [...connect, outward],
     },
   )
   await page.reload()
@@ -171,6 +169,40 @@ test('block faces, sources, edge ports and fit work together', async ({
   await page.mouse.move(20, 200)
   await first.focus()
   await expect(page.locator('.connected-edge')).toHaveCount(1)
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      connect: [
+        { ...outward, sourceOffset: 0.01 },
+        { ...connect[0], targetOffset: 1 },
+      ],
+    },
+  )
+
+  const topPort = ports.and(page.locator('.source'))
+  const start = page.locator(`[data-id="${outward.id}"] .react-flow__edge-path`)
+
+  await expect.poll(async () => {
+    const bounds = (await phone.boundingBox())!
+    const point = (await topPort.boundingBox())!
+    const center = point.y + point.height / 2
+
+    return Math.abs(center - bounds.y - (28 * bounds.width / 220)) < 1
+  }).toBe(true)
+  await expect(start).toHaveAttribute('d', /^M631,260 /)
+
+  const current = await rpc(
+    page,
+    'BoardService/GetBoard',
+    { id: boardId },
+  )
+
+  expect(current.board.connections.find(
+    (edge: { id: string }) => edge.id === outward.id,
+  ).sourceOffset).toBe(0.01)
   await page.locator('.block-api').click()
 
   const summary = page.locator('.block-summary-details')
