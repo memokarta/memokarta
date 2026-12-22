@@ -53,6 +53,26 @@ impl From<Content> for d::Content {
     }
 }
 
+impl From<d::CollectionPreview> for CollectionPreview {
+    fn from(preview: d::CollectionPreview) -> Self {
+        Self {
+            count: preview.count,
+            entries: preview
+                .entries
+                .into_iter()
+                .map(|entry| CollectionEntry {
+                    id: entry.id,
+                    kind: entry.kind,
+                    label: entry.label,
+                    color: entry.color,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+}
+
 pub(crate) fn item(value: d::Item, user: &str) -> Item {
     Item {
         id: value.id,

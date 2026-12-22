@@ -1,6 +1,6 @@
-import { useDeferredValue, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
-import { Check, Plus, Tag, X } from 'lucide-react'
+import { Check, Plus, Search, Tag, X } from 'lucide-react'
 import { QueryPlaceholder } from '@/components/Shimmer'
 import { IconButton } from '@/components/kit'
 import { Button } from '@/components/ui/button'
@@ -17,10 +17,21 @@ type Props = {
   open: (item: Item) => void
 }
 
+function statusOf(item: Item) {
+  const match = Object.entries(item.content!.properties).find(([key]) =>
+    /^(status|статус)$/i.test(key.trim()),
+  )
+
+  return match?.[1].trim() ?? ''
+}
+
 export function Collection({ item, workspaceId, editable, open }: Props) {
   const t = useText()
   const [adding, setAdding] = useState(false)
   const [filter, setFilter] = useState('')
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const needle = useDeferredValue(search.trim().toLowerCase())
   const [picked, select] = useState<Item[]>([])
   const query = useDeferredValue(filter)
   const queryKey = ['collection', item.id]
@@ -85,6 +96,25 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
   })
   const { data } = collection
   const items = data?.items ?? []
+  const statuses = useMemo(() => {
+    const values = data?.items.map(statusOf).filter(Boolean)
+
+    return [...new Set(values)].sort()
+  }, [data])
+  const matching = useMemo(
+    () =>
+      data?.items.filter((entry) => {
+        if (status && statusOf(entry) !== status) return false
+        if (!needle) return true
+
+        const { title, text, url, tags, properties } = entry.content!
+
+        return [title, text, url, ...tags, ...Object.values(properties)].some(
+          (value) => value.toLowerCase().includes(needle),
+        )
+      }) ?? [],
+    [data, status, needle],
+  )
   const candidates =
     results.data?.items.filter(
       (entry) =>
@@ -173,7 +203,8 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
     <section className="stack">
       <div className="between">
         <small>
-          {t('Items', 'Объекты')} · {items.length}
+          {t('Items', 'Объекты')} · {matching.length}
+          {matching.length !== items.length && ' / ' + items.length}
         </small>
         {editable && (
           <Button disabled={edit.isPending} onClick={() => setAdding(true)}>
@@ -182,6 +213,32 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
           </Button>
         )}
       </div>
+      {items.length > 0 && (
+        <div className="collection-filters">
+          <label>
+            <Search size={16} />
+            <input
+              type="search"
+              aria-label={t('Search collection', 'Поиск в коллекции')}
+              placeholder={t('Search collection', 'Поиск в коллекции')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          {(statuses.length > 0 || status) && (
+            <select
+              aria-label={t('Status', 'Статус')}
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="">{t('All statuses', 'Все статусы')}</option>
+              {statuses.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
       {!items.length ? (
         <p className="hint">
           {t(
@@ -189,6 +246,22 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
             'Выберите карточки. Изменения будут видны везде, где вы их используете.',
           )}
         </p>
+      ) : !matching.length ? (
+        <div className="between">
+          <span className="hint">
+            {t('No matching cards.', 'Карточек не найдено.')}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setStatus('')
+              setSearch('')
+            }}
+          >
+            {t('Clear filters', 'Сбросить фильтры')}
+          </Button>
+        </div>
       ) : (
         <div className="collection-table">
           <table>
@@ -202,7 +275,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
               </tr>
             </thead>
             <tbody>
-              {items.map((entry) => {
+              {matching.map((entry) => {
                 const Icon = kinds[entry.kind as Kind].icon
 
                 return (

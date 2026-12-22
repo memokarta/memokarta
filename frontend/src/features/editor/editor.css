@@ -122,3 +122,27 @@
   width: 50px;
   padding: 5px;
 }
+
+.collection-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.collection-filters label {
+  position: relative;
+  flex: 2 1 210px;
+}
+.collection-filters svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--subtle);
+}
+.collection-filters input[type='search'] {
+  padding-left: 36px;
+}
+.collection-filters select {
+  flex: 1 1 148px;
+}

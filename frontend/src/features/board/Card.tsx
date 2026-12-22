@@ -264,6 +264,55 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
         </div>
       )
     }
+    case 'collection': {
+      const preview = item.collection
+
+      return (
+        <>
+          <div className="collection-heading row">
+            <Icon size={17} />
+            <h3 className="truncate">{heading}</h3>
+            {preview && <span className="collection-count">{preview.count}</span>}
+            {!share && (
+              <button
+                type="button"
+                className="nodrag"
+                aria-label={t('Open collection', 'Открыть коллекцию')}
+                onClick={() => data.inspect(item)}
+              >
+                <ChevronRight size={17} />
+              </button>
+            )}
+          </div>
+          {share ? (
+            content.text && <p>{content.text}</p>
+          ) : !preview ? (
+            <Shimmer className="h-4 w-3/5" />
+          ) : preview.count ? (
+            <ul className="collection-preview">
+              {preview.entries.map((entry) => {
+                const Entry = (kinds[entry.kind as Kind] ?? kinds.record).icon
+
+                return (
+                  <li key={entry.id}>
+                    <span className="collection-mark" data-color={entry.color}>
+                      <Entry size={13} />
+                    </span>
+                    <span className="truncate">
+                      {entry.label || kindName(entry.kind, t)}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <span className="collection-empty">
+              {t('No cards yet', 'Пока нет карточек')}
+            </span>
+          )}
+        </>
+      )
+    }
     case 'checklist':
       return (
         <>

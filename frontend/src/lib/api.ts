@@ -87,9 +87,11 @@ export function refreshSession() {
 
 export function rememberItem(item: Item, boardId: string) {
   function replace(current: Item) {
-    return current.id === item.id && current.version <= item.version
-      ? item
-      : current
+    if (current.id !== item.id || current.version > item.version) return current
+
+    return current.collection && !item.collection
+      ? { ...item, collection: current.collection }
+      : item
   }
 
   cache.setQueryData<GetItemResponse>(['item', item.id], (previous) =>

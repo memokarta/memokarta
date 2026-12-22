@@ -41,6 +41,19 @@ message Item {
   bool can_manage = 10;
   repeated string readers = 11;
   uint32 epoch = 12;
+  CollectionPreview collection = 13;
+}
+
+message CollectionPreview {
+  uint32 count = 1;
+  repeated CollectionEntry entries = 2;
+}
+
+message CollectionEntry {
+  string id = 1;
+  string kind = 2;
+  string label = 3;
+  string color = 4;
 }
 
 message Placement {

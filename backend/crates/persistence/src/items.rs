@@ -1,6 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use mind_domain::{Actor, Content, Error, Item, Layout, Result, Revision, id};
+use mind_domain::{
+    Actor, CollectionEntry, CollectionPreview, Content, Error, Item, Layout, Result,
+    Revision, id,
+};
 use sqlx::{Row, any::AnyRow};
 
 use crate::{DbResult, Store, decode, encode};
@@ -8,7 +11,7 @@ use crate::{DbResult, Store, decode, encode};
 // The parent chain owns access. Additional canvas placements are references
 // and never introduce another path around a restricted ancestor.
 macro_rules! visible {
-    ($select:literal) => {
+    ($select:expr) => {
         concat!(
             "WITH RECURSIVE visible(id) AS (
                 SELECT id FROM items WHERE workspace_id = $1 AND parent IS NULL
@@ -654,6 +657,93 @@ pub(crate) fn nonempty(value: &str) -> Option<&str> {
 }
 
 impl Store {
+    // Resolve all collections in one query. Filter access before counting
+    // and ranking, then read content only for the four visible preview rows.
+    pub async fn collection_previews(
+        &mut self,
+        board: &Item,
+        user: &str,
+    ) -> Result<BTreeMap<String, CollectionPreview>> {
+        macro_rules! previews {
+            ($picks:literal) => {
+                visible!(concat!(
+                    ", collections AS (
+                        SELECT i.id, s.state FROM items i
+                        JOIN visible v ON v.id = i.id
+                        JOIN revisions r ON r.item_id = i.id AND r.version = i.version
+                        JOIN revision_state s ON s.revision_id = r.id
+                        WHERE i.kind = 'collection'
+                          AND i.id IN (SELECT item_id FROM placements WHERE board_id = $3)
+                    ), members(collection_id, item_id) AS (
+                        SELECT c.id, p.value FROM collections c CROSS JOIN ",
+                    $picks,
+                    " UNION
+                        SELECT c.id, t.item_id FROM collections c
+                        JOIN tags filter ON filter.item_id = c.id
+                        JOIN tags t ON t.name = filter.name
+                    ), ranked AS (
+                        SELECT m.collection_id, i.id,
+                            COUNT(*) OVER (PARTITION BY m.collection_id) AS total,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY m.collection_id ORDER BY i.updated_at DESC, i.id
+                            ) AS position
+                        FROM members m
+                        JOIN visible v ON v.id = m.item_id
+                        JOIN items i ON i.id = v.id
+                        WHERE i.kind <> 'collection'
+                    )
+                    SELECT r.collection_id, r.total, i.id, i.kind, i.content
+                    FROM ranked r JOIN items i ON i.id = r.id
+                    WHERE r.position <= 4
+                    ORDER BY r.collection_id, r.position"
+                ))
+            };
+        }
+
+        let sql = if self.sqlite {
+            previews!("json_each(NULLIF(CAST(c.state AS TEXT), '')) p")
+        } else {
+            previews!(
+                "jsonb_array_elements_text(NULLIF(convert_from(c.state, 'UTF8'), '')::jsonb) p"
+            )
+        };
+        let rows = sqlx::query(sql)
+            .bind(&board.workspace_id)
+            .bind(user)
+            .bind(&board.id)
+            .fetch_all(&mut *self.tx)
+            .await
+            .db()?;
+        let mut previews = BTreeMap::<String, CollectionPreview>::new();
+
+        for row in rows {
+            let id: String = row.try_get("collection_id").db()?;
+            let preview = previews.entry(id).or_default();
+            let content: Content = decode(&row.try_get::<String, _>("content").db()?)?;
+            let label = [&content.title, &content.text, &content.url]
+                .into_iter()
+                .map(|part| part.trim())
+                .find(|part| !part.is_empty())
+                .unwrap_or_default();
+
+            preview.count = row.try_get::<i64, _>("total").db()? as u32;
+            preview.entries.push(CollectionEntry {
+                id: row.try_get("id").db()?,
+                kind: row.try_get("kind").db()?,
+                label: label
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(96)
+                    .collect(),
+                color: content.color,
+            });
+        }
+
+        Ok(previews)
+    }
+
     pub async fn collection_items(
         &mut self,
         collection: &Item,

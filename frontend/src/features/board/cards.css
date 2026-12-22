@@ -45,32 +45,32 @@
   outline-offset: 2px;
 }
 .card-face[data-color='lemon'],
-.swatch[data-color='lemon'] {
+:is(.swatch, .collection-mark)[data-color='lemon'] {
   --paper: #fff294;
   --writing: #332e18;
 }
 .card-face[data-color='sky'],
-.swatch[data-color='sky'] {
+:is(.swatch, .collection-mark)[data-color='sky'] {
   --paper: #c9dcff;
   --writing: #22304c;
 }
 .card-face[data-color='lime'],
-.swatch[data-color='lime'] {
+:is(.swatch, .collection-mark)[data-color='lime'] {
   --paper: #d9ee9a;
   --writing: #29320e;
 }
 .card-face[data-color='coral'],
-.swatch[data-color='coral'] {
+:is(.swatch, .collection-mark)[data-color='coral'] {
   --paper: #ffb29f;
   --writing: #472821;
 }
 .card-face[data-color='rose'],
-.swatch[data-color='rose'] {
+:is(.swatch, .collection-mark)[data-color='rose'] {
   --paper: #ffd3e0;
   --writing: #49212d;
 }
 .card-face[data-color='ink'],
-.swatch[data-color='ink'] {
+:is(.swatch, .collection-mark)[data-color='ink'] {
   --paper: #292a2c;
   --writing: #fcfcfc;
 }
@@ -544,4 +544,74 @@
   padding: 16px;
   border: 0;
   align-items: flex-start;
+}
+
+.card-face.kind-collection {
+  container-type: size;
+  gap: 7px;
+  padding: 11px 14px;
+}
+.collection-heading {
+  flex: none;
+  gap: 8px;
+  min-height: 28px;
+}
+.collection-heading h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+.collection-count {
+  min-width: 23px;
+  padding: 1px 6px;
+  line-height: 19px;
+  border-radius: 7px;
+  text-align: center;
+  font-weight: 650;
+  font-size: 12px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.collection-heading button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-right: -6px;
+  border-radius: 7px;
+}
+.collection-heading button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.collection-empty {
+  font-size: 13px;
+  opacity: .7;
+}
+.collection-preview {
+  display: grid;
+  min-height: 0;
+  gap: 3px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.collection-preview li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  height: clamp(20px, (100cqh - 48px) / 4, 29px);
+}
+.collection-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  flex: none;
+  background: var(--paper, var(--surface));
+  color: var(--writing, var(--ink));
+  border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+}
+@container (height < 136px) {
+  .collection-preview { gap: 0; }
+  .collection-mark { width: 18px; height: 18px; border-radius: 5px; }
 }

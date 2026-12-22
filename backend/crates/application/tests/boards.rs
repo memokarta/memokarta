@@ -119,6 +119,17 @@ async fn contract(url: &str) -> Result<()> {
     assert_eq!(automatic.len(), 3);
     assert!(picked.is_empty());
 
+    let (_, previews) = app.canvas(&other, &org.home).await?;
+    let automatic_ids: Vec<_> = automatic.iter().map(|item| &item.id).collect();
+    let preview_ids: Vec<_> = previews[&collection]
+        .entries
+        .iter()
+        .map(|entry| &entry.id)
+        .collect();
+
+    assert_eq!(previews[&collection].count, 3);
+    assert_eq!(preview_ids, automatic_ids);
+
     app.edit_collection(
         &author,
         &collection,
@@ -126,6 +137,10 @@ async fn contract(url: &str) -> Result<()> {
         &[],
     )
     .await?;
+
+    let (_, previews) = app.canvas(&other, &org.home).await?;
+
+    assert_eq!(previews[&collection].count, 3);
 
     let mut content = app
         .inspect(&author, &collection)
@@ -145,6 +160,17 @@ async fn contract(url: &str) -> Result<()> {
 
     let (cards, picked) = app.collection(&other, &collection).await?;
 
+    let (_, previews) = app.canvas(&other, &org.home).await?;
+
+    assert_eq!(previews[&collection].count, 1);
+    assert_eq!(
+        previews[&collection].entries[0].id,
+        note
+    );
+    assert_eq!(
+        previews[&collection].entries[0].label,
+        "Заголовок"
+    );
     assert_eq!(cards.len(), 1);
     assert_eq!(
         picked,
@@ -221,6 +247,15 @@ async fn contract(url: &str) -> Result<()> {
     let (cards, picked) = app.collection(&other, &collection).await?;
 
     assert!(cards.is_empty() && picked.is_empty());
+
+    let (_, restricted) = app.canvas(&other, &org.home).await?;
+    let (_, authorized) = app.canvas(&author, &org.home).await?;
+
+    assert!(!restricted.contains_key(&collection));
+    assert_eq!(
+        authorized[&collection].count,
+        1
+    );
 
     let history = app.history(&other, &collection).await?;
 

@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import {
   ApplyChangesRequestSchema,
+  CollectionPreviewSchema,
   ItemSchema,
   type Board,
   type Item,
@@ -76,6 +77,8 @@ export function projectLayout(
   for (const card of change.create) {
     if (items.has(card.id)) continue
 
+    const picked = card.collectionItemIds.map((id) => items.get(id))
+
     items.set(
       card.id,
       create(ItemSchema, {
@@ -84,6 +87,26 @@ export function projectLayout(
         assetId: card.assetId,
         parent: board.board!.id,
         content: card.content,
+        collection:
+          card.kind === 'collection'
+            ? create(CollectionPreviewSchema, {
+                count: picked.length,
+                entries: picked.slice(0, 4).flatMap((entry) =>
+                  entry
+                    ? [
+                        {
+                          id: entry.id,
+                          kind: entry.kind,
+                          label:
+                            entry.content?.title ||
+                            entry.content?.text.split('\n')[0],
+                          color: entry.content?.color,
+                        },
+                      ]
+                    : [],
+                ),
+              })
+            : undefined,
         visibility: 'workspace',
         version: version ? 1 : 0,
         epoch: 1,

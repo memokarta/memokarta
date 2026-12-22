@@ -203,6 +203,20 @@ pub struct Changes {
     pub disconnect: Vec<String>,
 }
 
+#[derive(Debug, Default)]
+pub struct CollectionPreview {
+    pub count: u32,
+    pub entries: Vec<CollectionEntry>,
+}
+
+#[derive(Debug)]
+pub struct CollectionEntry {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub color: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Board {
     pub board: Item,

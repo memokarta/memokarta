@@ -1,8 +1,9 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use mind_collaboration::{apply_text, document_links, initial_text, layout};
 use mind_domain::{
-    Actor, Board, Content, Error, Item, Layout, Result, Revision, Search, now,
+    Actor, Board, CollectionPreview, Content, Error, Item, Layout, Result, Revision,
+    Search, now,
 };
 use mind_persistence::Store;
 
@@ -123,8 +124,38 @@ impl App {
 
     pub async fn get_board(&self, actor: &Actor, id: &str) -> Result<Board> {
         let mut store = self.db.begin().await?;
+
+        Self::load_board(&mut store, actor, id).await
+    }
+
+    pub async fn canvas(
+        &self,
+        actor: &Actor,
+        id: &str,
+    ) -> Result<(
+        Board,
+        BTreeMap<String, CollectionPreview>,
+    )> {
+        let mut store = self.db.begin().await?;
+        let board = Self::load_board(&mut store, actor, id).await?;
+        let previews = if board
+            .items
+            .iter()
+            .any(|item| item.kind == "collection")
+        {
+            store
+                .collection_previews(&board.board, &actor.user().id)
+                .await?
+        } else {
+            BTreeMap::new()
+        };
+
+        Ok((board, previews))
+    }
+
+    async fn load_board(store: &mut Store, actor: &Actor, id: &str) -> Result<Board> {
         let (workspace, board) = access(
-            &mut store,
+            store,
             actor,
             id,
             "knowledge:read",
@@ -140,10 +171,7 @@ impl App {
                     .any(|scope| scope == "knowledge:write"),
             };
 
-        project(
-            &mut store, actor, board, can_edit,
-        )
-        .await
+        project(store, actor, board, can_edit).await
     }
 
     pub async fn inspect(&self, actor: &Actor, id: &str) -> Result<(Item, Vec<Item>)> {

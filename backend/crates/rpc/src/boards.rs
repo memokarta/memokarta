@@ -57,17 +57,27 @@ impl BoardService for Boards {
         request: ServiceRequest<'_, GetBoardRequest>,
     ) -> ServiceResult<impl connectrpc::Encodable<GetBoardResponse> + Send + use<'a>> {
         let session = session(&ctx)?;
-        let value = self
+        let (value, mut previews) = self
             .0
-            .get_board(
+            .canvas(
                 &domain::Actor::Human(session.user.clone()),
                 request.id,
             )
             .await
             .map_err(failure)?;
 
+        let mut board = convert::board(value, &session.user.id);
+
+        for item in &mut board.items {
+            if item.kind == "collection" {
+                let preview = previews.remove(&item.id).unwrap_or_default();
+
+                item.collection = CollectionPreview::from(preview).into();
+            }
+        }
+
         Response::ok(GetBoardResponse {
-            board: convert::board(value, &session.user.id).into(),
+            board: board.into(),
             ..Default::default()
         })
     }
