@@ -1,7 +1,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mind_domain::{Changes, Content, Error, NewItem, Placement, Result, Search, id};
 use rmcp::{
-    model::{JsonObject, Tool},
+    model::{JsonObject, Tool, ToolAnnotations},
     schemars::{self, JsonSchema},
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -53,6 +53,17 @@ struct Restore {
     id: String,
     version: u32,
     revision_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DeleteUnused {
+    id: String,
+    version: u32,
+    /// Required for images and files. Use the exact asset_id from get_item.
+    asset_id: Option<String>,
+    /// Must be true. The item and its version history will be permanently deleted.
+    confirm: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -116,6 +127,11 @@ impl Mind {
 
         if self.allows("knowledge:write") {
             available.extend([
+                tool::<DeleteUnused>(
+                    "delete_unused_item",
+                    "Permanently delete one unplaced, unreferenced frame, text, note, bookmark, image or file created and edited only by this connection. Files require assets:write. The last file reference also removes the bytes. Check get_item first.",
+                )
+                .with_annotations(ToolAnnotations::new().destructive(true)),
                 tool::<CollectionChange>(
                     "edit_collection",
                     "Add or remove existing item IDs from a collection without copying them.",
@@ -154,6 +170,27 @@ impl Mind {
         let workspace = &self.connection.workspace_id;
 
         match name {
+            "delete_unused_item" => {
+                let deletion: DeleteUnused = args(input)?;
+
+                if !deletion.confirm {
+                    return Err(Error::Invalid(
+                        "Confirm permanent deletion",
+                    ));
+                }
+
+                let blob = self
+                    .app
+                    .delete_unused_item(
+                        &actor,
+                        &deletion.id,
+                        deletion.version,
+                        deletion.asset_id.as_deref().unwrap_or_default(),
+                    )
+                    .await?;
+
+                Ok(json!({"deleted":deletion.id, "blob":blob}))
+            }
             "get_collection" => {
                 let Target { id } = args(input)?;
                 let (items, picked) = self.app.collection(&actor, &id).await?;

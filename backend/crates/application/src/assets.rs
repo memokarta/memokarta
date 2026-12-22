@@ -1,8 +1,99 @@
 use mind_domain::{Actor, Asset, Error, Result};
 
-use crate::{App, access::authorize, sharing::share_scope};
+use crate::{
+    App,
+    access::{access, authorize},
+    sharing::share_scope,
+};
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlobCleanup {
+    NoFile,
+    Shared,
+    Deleted,
+    RemovalFailed,
+}
 
 impl App {
+    pub async fn delete_unused_item(
+        &self,
+        actor: &Actor,
+        id: &str,
+        version: u32,
+        asset_id: &str,
+    ) -> Result<BlobCleanup> {
+        let connection = actor.connection_id().ok_or(Error::Forbidden)?;
+        let mut store = self.db.begin().await?;
+        let (space, item) = access(
+            &mut store,
+            actor,
+            id,
+            "knowledge:write",
+        )
+        .await?;
+
+        if item.author != actor.user().id
+            || !matches!(
+                item.kind.as_str(),
+                "image" | "file" | "frame" | "text" | "note" | "bookmark"
+            )
+        {
+            return Err(Error::Forbidden);
+        }
+
+        if item.version != version || item.asset_id != asset_id {
+            return Err(Error::Conflict(
+                "Check the current version and file ID",
+            ));
+        }
+
+        if !asset_id.is_empty() {
+            authorize(
+                &mut store,
+                actor,
+                &space.id,
+                "assets:write",
+            )
+            .await?;
+
+            let asset = store.asset(asset_id).await?;
+
+            if asset.uploader != item.author || asset.workspace_id != space.id {
+                return Err(Error::Forbidden);
+            }
+        }
+
+        store
+            .delete_unused_item(&item, connection)
+            .await?;
+        let orphan = !asset_id.is_empty() && store.remove_unused_asset(&item).await?;
+
+        // Never remove bytes before a successful commit. A rollback must
+        // leave all previous file references usable.
+        self.finish(store, &item).await?;
+
+        if asset_id.is_empty() {
+            return Ok(BlobCleanup::NoFile);
+        }
+
+        if !orphan {
+            return Ok(BlobCleanup::Shared);
+        }
+
+        if let Err(error) = self.blobs.remove(asset_id).await {
+            tracing::error!(
+                ?error,
+                asset = asset_id,
+                "Failed to remove unused file"
+            );
+
+            return Ok(BlobCleanup::RemovalFailed);
+        }
+
+        Ok(BlobCleanup::Deleted)
+    }
+
     async fn save_asset(&self, actor: &Actor, asset: &Asset) -> Result<()> {
         let mut store = self.db.begin().await?;
 

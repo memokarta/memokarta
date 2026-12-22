@@ -386,6 +386,63 @@ impl Store {
         self.revise(item, actor, "create").await
     }
 
+    // Called with the workspace write lock. Check every current reference,
+    // including collections and sources that the caller cannot see.
+    pub async fn delete_unused_item(
+        &mut self,
+        item: &Item,
+        connection: &str,
+    ) -> Result<()> {
+        macro_rules! safe_delete {
+            ($state:literal) => {
+                concat!(
+                    "DELETE FROM items WHERE id = $1 AND workspace_id = $2 AND version = $3
+                    AND visibility = 'workspace'
+                    AND EXISTS (SELECT 1 FROM revisions WHERE item_id = $1 AND agent_id = $4)
+                    AND NOT EXISTS (SELECT 1 FROM revisions WHERE item_id = $1
+                                    AND (agent_id IS NULL OR agent_id <> $4))
+                    AND NOT EXISTS (SELECT 1 FROM placements WHERE item_id = $1)
+                    AND NOT EXISTS (SELECT 1 FROM document_links WHERE item_id = $1)
+                    AND NOT EXISTS (SELECT 1 FROM items WHERE parent = $1)
+                    AND NOT EXISTS (SELECT 1 FROM items
+                                    WHERE workspace_id = $2 AND id <> $1 AND content LIKE $5)
+                    AND NOT EXISTS (
+                       SELECT 1 FROM items c
+                       JOIN revisions r ON r.item_id = c.id AND r.version = c.version
+                       JOIN revision_state s ON s.revision_id = r.id
+                       WHERE c.workspace_id = $2 AND c.kind = 'collection'
+                       AND (CASE WHEN c.kind = 'collection' THEN ", $state, " END LIKE $5
+                           OR EXISTS (SELECT 1 FROM tags a JOIN tags b ON a.name = b.name
+                                      WHERE a.item_id = c.id AND b.item_id = $1))
+                    )",
+                )
+            };
+        }
+
+        let sql = if self.sqlite {
+            safe_delete!("CAST(s.state AS TEXT)")
+        } else {
+            safe_delete!("convert_from(s.state, 'UTF8')")
+        };
+        let result = sqlx::query(sql)
+            .bind(&item.id)
+            .bind(&item.workspace_id)
+            .bind(i64::from(item.version))
+            .bind(connection)
+            .bind(format!("%{}%", item.id))
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        if result.rows_affected() != 1 {
+            return Err(Error::Conflict(
+                "Only unused items created and edited exclusively by this connection can be deleted",
+            ));
+        }
+
+        Ok(())
+    }
+
     pub async fn update_item(
         &mut self,
         item: &Item,

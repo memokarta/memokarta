@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Readable } from 'node:stream'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { button, login, newSpace, rpc } from './helpers'
 
 const permissions = ['knowledge:read', 'knowledge:write', 'assets:write']
@@ -17,6 +19,7 @@ function client(resource: string, token: string) {
     method: string,
     params: Record<string, unknown> = {},
     status = 200,
+    expectError = false,
   ) {
     const res = await fetch(resource, {
       method: 'POST',
@@ -40,7 +43,7 @@ function client(resource: string, token: string) {
     const response = JSON.parse(frame ? frame.slice(5) : body)
 
     expect(response.error).toBeUndefined()
-    expect(response.result.isError).not.toBe(true)
+    expect(Boolean(response.result.isError)).toBe(expectError)
 
     return response.result
   }
@@ -102,7 +105,16 @@ function client(resource: string, token: string) {
     return next
   }
 
-  return { call, tool, subscribe }
+  async function rejected(name: string, args: Record<string, unknown>) {
+    return call(
+      'tools/call',
+      { name, arguments: args },
+      200,
+      true,
+    )
+  }
+
+  return { call, tool, subscribe, rejected }
 }
 
 test('OAuth grants access only to approved MCP tools and protects refresh tokens', async ({
@@ -211,6 +223,7 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
   expect(tools.sort()).toEqual([
     'apply_changes',
     'create_item',
+    'delete_unused_item',
     'edit_collection',
     'get_board',
     'get_collection',
@@ -324,4 +337,102 @@ test('manual MCP tokens grant file access separately and stop live updates on re
     401,
   )
   expect(await next()).toMatchObject({ result: {} })
+})
+
+async function connect(page: Page, scopes = permissions) {
+  const url = new URL(page.url())
+  const boardId = url.pathname.split('/').pop()!
+  const { board } = await rpc(
+    page,
+    'BoardService/GetBoard',
+    { id: boardId },
+  )
+  const { token } = await rpc(
+    page,
+    'McpService/CreateToken',
+    { workspaceId: board.workspaceId, name: 'Test client', scopes },
+  )
+
+  return { boardId, ...client(url.origin + '/mcp', token) }
+}
+
+test('cleanup protects placements, other editors, collection members and shared file bytes', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, rejected, boardId } = await connect(page)
+  const other = await connect(page)
+  const base64 = Buffer.from('Keep until unused').toString('base64')
+  const { asset_id } = await tool('upload_asset', { name: 'file.txt', base64 })
+  const file = resolve(
+    process.env.MIND_E2E_OUTPUT ?? 'test-results',
+    'assets',
+    asset_id,
+  )
+
+  const create = (kind: string, extra = {}) => tool('create_item', {
+    board_id: boardId,
+    content: { title: 'Unwanted' },
+    kind,
+    ...extra,
+  })
+
+  const first = await create('file', { asset_id })
+  const last = await create('file', { asset_id })
+  const note = await create('note')
+  const frame = await create('frame')
+  const collection = await create('collection', {
+    collection_item_ids: [last.item_id],
+  })
+  const name = 'delete_unused_item'
+  const deletion = { id: first.item_id, version: 1, asset_id, confirm: true }
+
+  await rejected(name, deletion)
+  await tool('apply_changes', {
+    board_id: boardId,
+    operation_id: randomUUID(),
+    remove: [first, last, note, frame].map((item) => item.placement_id),
+  })
+  await rejected(name, { ...deletion, version: 2 })
+  await rejected(name, { ...deletion, confirm: false })
+  await rejected(name, { ...deletion, asset_id: randomUUID() })
+  await other.rejected(name, deletion)
+
+  expect(await tool(name, deletion)).toEqual({
+    deleted: first.item_id,
+    blob: 'shared',
+  })
+  expect(existsSync(file)).toBe(true)
+  await rejected(name, { ...deletion, id: last.item_id })
+  await tool('edit_collection', { id: collection.item_id, remove: [last.item_id] })
+  expect(await tool(name, { ...deletion, id: last.item_id })).toEqual({
+    deleted: last.item_id,
+    blob: 'deleted',
+  })
+  expect(existsSync(file)).toBe(false)
+  await rejected('get_item', { id: last.item_id })
+
+  const results = await tool('search', { kind: 'file', query: 'Unwanted' })
+
+  expect(results.items).toEqual([])
+
+  await rpc(
+    page,
+    'BoardService/UpdateItem',
+    { id: note.item_id, version: 1, content: { title: 'My note' } },
+  )
+  await rejected(name, { id: note.item_id, version: 2, confirm: true })
+
+  const frameResult = await tool(name, {
+    id: frame.item_id,
+    version: 1,
+    confirm: true,
+  })
+
+  expect(frameResult).toEqual({
+    deleted: frame.item_id,
+    blob: 'no_file',
+  })
 })

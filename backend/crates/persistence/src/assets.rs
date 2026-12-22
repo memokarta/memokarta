@@ -1,4 +1,4 @@
-use mind_domain::{Asset, Result, now};
+use mind_domain::{Asset, Item, Result, now};
 use sqlx::Row;
 
 use crate::{DbResult, Store};
@@ -46,5 +46,20 @@ impl Store {
             .fetch_all(&mut *self.tx)
             .await
             .db()
+    }
+
+    pub async fn remove_unused_asset(&mut self, item: &Item) -> Result<bool> {
+        let result = sqlx::query(
+            "DELETE FROM assets WHERE id = $1 AND workspace_id = $2 AND uploader = $3
+             AND NOT EXISTS (SELECT 1 FROM items WHERE asset_id = $1)",
+        )
+        .bind(&item.asset_id)
+        .bind(&item.workspace_id)
+        .bind(&item.author)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(result.rows_affected() == 1)
     }
 }
