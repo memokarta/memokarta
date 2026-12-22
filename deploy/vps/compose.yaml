@@ -1,0 +1,33 @@
+# Overlay for the repository's compose.yaml. Paths are relative to the base file.
+services:
+  app:
+    build: !reset null
+    image: ${MEMOKARTA_IMAGE:-memokarta-server:current}
+    pull_policy: never
+    volumes: !reset []
+    environment:
+      MIND_ORIGIN: https://memokarta.com
+      MIND_S3_BUCKET: ${MIND_S3_BUCKET:?Set the private R2 bucket}
+      AWS_ENDPOINT: ${AWS_ENDPOINT:?Set the R2 endpoint}
+      AWS_REGION: auto
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set the R2 access key}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set the R2 secret key}
+
+  proxy:
+    image: caddy:2-alpine
+    profiles: [public]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/vps/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+
+volumes:
+  certificates:
+  caddy_config:

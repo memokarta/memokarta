@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+
+export MEMOKARTA_IMAGE="memokarta-server:${GITHUB_SHA:?}"
+export MIND_ORIGIN=https://memokarta.com MIND_OPERATORS=ci@example.com
+export GOOGLE_CLIENT_ID=ci GOOGLE_CLIENT_SECRET=ci POSTGRES_PASSWORD=ci
+export AWS_ENDPOINT=https://example.invalid MIND_S3_BUCKET=ci
+export AWS_ACCESS_KEY_ID=ci AWS_SECRET_ACCESS_KEY=ci
+export MIND_PORT=0 COMPOSE_PROFILES=
+
+compose=(docker compose --env-file /dev/null -p "memokarta-smoke-$$" -f compose.yaml -f deploy/vps/compose.yaml)
+trap '"${compose[@]}" down -v' EXIT
+
+"${compose[@]}" up --no-build -d --wait --wait-timeout 120
+address=$("${compose[@]}" port app 8080)
+curl -fsS "http://$address/health"
+curl -fsS "http://$address/.well-known/oauth-authorization-server" \
+    | jq -e '.issuer == "https://memokarta.com"'
+test "$(curl -s -o /dev/null -w '%{http_code}' "http://$address/mcp")" = 401

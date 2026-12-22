@@ -20,14 +20,13 @@ RUN --mount=type=cache,target=/src/backend/target \
     cargo build --locked --release --jobs 6 --package mind-server \
     && cp target/release/mind-server /usr/local/bin/mind-server
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS server
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o 10001 -g 10001 /data
 WORKDIR /app
 COPY --from=backend /usr/local/bin/mind-server /app/
-COPY --from=web /src/frontend/dist /app/web/
 ENV MIND_ENV=production \
     MIND_BIND=0.0.0.0:8080 \
     MIND_WEB_ROOT=/app/web \
@@ -36,3 +35,6 @@ USER 10001:10001
 EXPOSE 8080
 HEALTHCHECK --interval=20s --timeout=5s --retries=3 CMD curl --fail --silent http://127.0.0.1:8080/health || exit 1
 ENTRYPOINT ["/app/mind-server"]
+
+FROM server AS bundled
+COPY --from=web /src/frontend/dist /app/web/

@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+
+cd /opt/memokarta
+revision=${SSH_ORIGINAL_COMMAND:-}
+
+if [[ ! $revision =~ ^[0-9a-f]{40}$ ]]; then
+    echo 'Expected a full Git commit ID' >&2
+    exit 1
+fi
+
+exec 9>/run/memokarta-deploy.lock
+flock -n 9
+
+compose=(docker compose -f compose.yaml -f deploy/vps/compose.yaml)
+image="memokarta-server:$revision"
+docker image load --quiet
+
+if [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") != "$revision" ]]; then
+    echo 'Image revision does not match the requested release' >&2
+    exit 1
+fi
+
+if ! MEMOKARTA_IMAGE="$image" "${compose[@]}" up --no-build -d --wait --wait-timeout 120; then
+    if docker image inspect memokarta-server:current >/dev/null 2>&1; then
+        "${compose[@]}" up --no-build -d --wait --wait-timeout 120
+    fi
+
+    exit 1
+fi
+
+docker image tag "$image" memokarta-server:current
