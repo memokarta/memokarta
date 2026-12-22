@@ -29,7 +29,7 @@ function TooltipTrigger({
 
 function TooltipContent({
   className,
-  sideOffset = 5,
+  sideOffset = 10,
   children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
@@ -45,7 +45,11 @@ function TooltipContent({
         {...props}
       >
         {children}
-        <TooltipPrimitive.Arrow className="fill-foreground" />
+        {/* Use the same background so Dark Reader recolors both pieces together. */}
+        <TooltipPrimitive.Arrow
+          className="bg-foreground fill-none"
+          style={{ clipPath: 'polygon(0 0, 100% 0, 50% 100%)' }}
+        />
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   )
