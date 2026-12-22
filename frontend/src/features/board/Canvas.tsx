@@ -110,6 +110,8 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
         handles: cardHandles(width, height),
         width,
         height,
+        // The resizer reads measured dimensions even on controlled nodes.
+        measured: { width, height },
         zIndex: place.layer,
         ariaLabel: item.content?.title || item.kind,
         selected: ids.includes(place.id),
