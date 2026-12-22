@@ -40,6 +40,7 @@ async fn main() -> Result<()> {
     let web = Web {
         app: app.clone(),
         google: config.google,
+        rooms: Default::default(),
     };
     let assets = ServeDir::new(&config.web_root).fallback(ServeFile::new(
         config.web_root.join("index.html"),

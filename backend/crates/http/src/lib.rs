@@ -1,3 +1,5 @@
+mod live;
+pub use live::Rooms;
 mod auth;
 mod files;
 mod google;
@@ -23,11 +25,16 @@ use auth::SESSION;
 pub struct Web {
     pub app: App,
     pub google: Option<Google>,
+    pub rooms: Rooms,
 }
 
 pub fn routes(web: Web, rpc: Router) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route(
+            "/live/{id}",
+            get(live::upgrade),
+        )
         .route(
             "/files/{id}",
             post(files::upload)
