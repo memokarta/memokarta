@@ -240,3 +240,47 @@
 .field-edit select {
   max-width: 42%;
 }
+
+.card-face[data-auto-height] {
+  height: auto;
+  min-height: 48px;
+  max-height: 50000px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+.card-face[data-auto-height] > * {
+  flex-shrink: 0;
+}
+
+.card-face[data-auto-height][data-display='endpoint'] {
+  gap: 12px;
+}
+
+.card-face[data-auto-height] :is(.line-clamp-3, .truncate, .field-value > span) {
+  display: block;
+  white-space: pre-wrap;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+}
+
+.card-face[data-auto-height] .field-pair dt:not(.sr-only) {
+  white-space: normal;
+  overflow: visible;
+}
+
+.card-face[data-auto-height] .inline-edit textarea {
+  field-sizing: content;
+  height: auto;
+  min-height: 28px;
+}
+
+.react-flow__node-card:has([data-auto-height]) .react-flow__resize-control.line {
+  background: color-mix(in srgb, var(--blue) 35%, transparent);
+  width: 5px;
+  height: min(32px, 42%);
+  top: 50%;
+  border-radius: 6px;
+}

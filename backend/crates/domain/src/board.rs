@@ -187,6 +187,9 @@ pub struct Placement {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Wrap note, record or snapshot content at the placement width. Height is the fallback until measured.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_height: bool,
     #[serde(default)]
     pub group_id: String,
     /// On a tab_view placement, supply 1 to 24 named tabs in order.

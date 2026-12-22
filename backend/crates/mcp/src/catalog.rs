@@ -14,6 +14,7 @@ pub(crate) fn list(request: Catalog) -> Value {
     let mut examples = vec![
         json!({
             "kind":"record",
+            "auto_height":true,
             "use":"Composable card or note. Order or hide fields with composition. Empty shows all. Each field can cite a source_url with an optional source_label. Types are text, status, badge, code, link, solid or dashed. Tones are neutral, ok, review or gap.",
             "content":{"title":"Release decision","color":"paper","fields":[
                 {"name":"Status","kind":"status","value":"Approved","tone":"ok","source_label":"Review","source_url":"https://example.org/review"},
@@ -157,7 +158,7 @@ pub(crate) fn list(request: Catalog) -> Value {
 
     json!({
         "kinds": KINDS,
-        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit display for the standard layout. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
+        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit display for the standard layout. Use auto_height on a note, record or derivative placement to wrap with a fixed width. Height is the layout fallback. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
         "blocks": examples,
     })
 }

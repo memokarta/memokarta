@@ -44,6 +44,9 @@ struct Create {
     y: Option<f64>,
     width: Option<f64>,
     height: Option<f64>,
+    /// For records, notes and snapshots, use true to wrap at fixed width and fit height to content.
+    #[serde(default)]
+    auto_height: bool,
     /// A tab_view's local tabs. Use stable IDs such as "before" and "after".
     #[serde(default)]
     tabs: Vec<mind_domain::PanelTab>,
@@ -432,6 +435,7 @@ impl Mind {
             y: value.y.unwrap_or(y),
             width: value.width.unwrap_or(width),
             height: value.height.unwrap_or(height),
+            auto_height: value.auto_height,
             group_id: value.group_id.unwrap_or_default(),
             tabs: value.tabs,
             tab_id,

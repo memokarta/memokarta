@@ -18,6 +18,7 @@ import {
   ChevronRight,
   ExternalLink,
   Frame,
+  FoldVertical,
   Maximize2,
   MousePointer2,
   Network,
@@ -392,6 +393,17 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
               >
                 <SlidersHorizontal />
               </IconButton>
+              {editable && ['record', 'note', 'derivative'].includes(first.kind) && (
+                <IconButton
+                  label={t('Fit content', 'Высота по содержимому')}
+                  aria-pressed={selected[0].autoHeight}
+                  onClick={() => canvas.commit({
+                    place: [{ ...selected[0], autoHeight: !selected[0].autoHeight }],
+                  })}
+                >
+                  <FoldVertical />
+                </IconButton>
+              )}
               {editable && ['note', 'record'].includes(first.kind) && (
                 <IconButton
                   label={t('Create snapshot', 'Создать снимок карточки')}

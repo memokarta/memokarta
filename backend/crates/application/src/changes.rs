@@ -362,9 +362,21 @@ impl App {
         for place in &changes.place {
             place.validate()?;
 
-            let panel = allowed
+            let kind = allowed
                 .get(&place.item_id)
-                .is_some_and(|kind| kind == "tab_view");
+                .ok_or(Error::NotFound)?;
+            let panel = kind == "tab_view";
+
+            if place.auto_height
+                && !matches!(
+                    kind.as_str(),
+                    "record" | "note" | "derivative"
+                )
+            {
+                return Err(Error::Invalid(
+                    "Only records, notes and snapshots can fit content",
+                ));
+            }
 
             if panel == place.tabs.is_empty() {
                 return Err(Error::Invalid(

@@ -249,6 +249,7 @@ impl From<d::Placement> for Placement {
             y: p.y,
             width: p.width,
             height: p.height,
+            auto_height: p.auto_height,
             group_id: p.group_id,
             tabs: p
                 .tabs
@@ -275,6 +276,7 @@ impl From<Placement> for d::Placement {
             y: p.y,
             width: p.width,
             height: p.height,
+            auto_height: p.auto_height,
             group_id: p.group_id,
             tabs: p
                 .tabs

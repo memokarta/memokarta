@@ -15,6 +15,7 @@ fn place(item_id: &str) -> Placement {
         y: 7.,
         width: 240.,
         height: 110.,
+        auto_height: false,
         group_id: String::new(),
         tab_id: String::new(),
         tabs: vec![],

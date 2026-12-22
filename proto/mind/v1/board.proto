@@ -104,6 +104,7 @@ message Placement {
   int32 layer = 8;
   repeated PanelTab tabs = 9;
   string tab_id = 10;
+  bool auto_height = 11;
 }
 
 message Connection {

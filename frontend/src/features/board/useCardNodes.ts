@@ -16,6 +16,8 @@ type View = {
   selected: boolean
   editing?: CardNode['data']['editing']
   ports?: Port[]
+  measured?: boolean
+  maxHeight?: number
   currentTab?: string
   members?: string
   highlight?: string
@@ -42,9 +44,12 @@ function nodeFactory(current: () => Actions) {
       prior.editing === editing &&
       prior.highlight === highlight &&
       prior.ports === view.ports &&
+      prior.maxHeight === view.maxHeight &&
       prior.currentTab === view.currentTab &&
       prior.members === view.members
-    const sameSize = previous?.width === width && previous.height === height
+    const measured = !place.autoHeight || view.measured
+    const sameSize = previous?.width === width &&
+      previous.measured?.height === (measured ? height : undefined)
 
     if (
       previous &&
@@ -62,9 +67,9 @@ function nodeFactory(current: () => Actions) {
       type: 'card',
       position: { x, y },
       width,
-      height,
-      // The resizer reads measured dimensions even on controlled nodes.
-      measured: { width, height },
+      height: place.autoHeight ? undefined : height,
+      // Wait for the browser to measure auto-height nodes before the initial fit.
+      measured: measured ? { width, height } : { width },
       handles: sameSize && prior?.ports === view.ports
         ? previous.handles
         : cardHandles(
@@ -85,6 +90,7 @@ function nodeFactory(current: () => Actions) {
             editing,
             highlight,
             ports: view.ports,
+            maxHeight: view.maxHeight,
             currentTab: view.currentTab,
             members: view.members,
             switchTab: (id) => current().canvas.switchTab(place.id, id),
@@ -148,7 +154,7 @@ export function useCardNodes({
 }) {
   const current = useCurrentActions({ canvas, open })
   const node = useMemo(() => nodeFactory(current), [current])
-  const { items, active, moving, editing, members, tabs } = canvas
+  const { items, active, moving, editing, members, tabs, heights, places } = canvas
 
   return useMemo(() => {
     const nodes: CardNode[] = []
@@ -157,6 +163,8 @@ export function useCardNodes({
       const item = items.get(place.itemId)
 
       if (!item) continue
+
+      const panel = place.tabId && places.get(place.groupId)
 
       nodes.push(
         node({
@@ -173,6 +181,10 @@ export function useCardNodes({
           ports: ports.get(place.id),
           currentTab: place.tabs.length ? selectedTab(place, tabs) : undefined,
           members: members.get(place.id),
+          measured: heights?.has(place.id),
+          maxHeight: place.autoHeight && panel
+            ? Math.max(24, panel.y + panel.height - place.y - 8)
+            : undefined,
           delta: moving[place.id],
         }),
       )
@@ -190,6 +202,8 @@ export function useCardNodes({
     ports,
     members,
     tabs,
+    heights,
+    places,
     share,
     node,
   ])

@@ -897,3 +897,90 @@ test('tabbed frames switch native cards and their edges without changing the res
   await tab('Review').click()
   await expect(note).toHaveText('Current draft')
 })
+
+test('auto height follows wrapped text and keeps arrow anchors aligned without layout writes', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, boardId } = await connect(page)
+  const input = {
+    board_id: boardId,
+    auto_height: true,
+    width: 280,
+    height: 410,
+    y: 12,
+  }
+  const record = await tool('create_item', {
+    ...input,
+    kind: 'record',
+    x: 0,
+    content: {
+      title: 'What changed?',
+      text: 'Short',
+      fields: [{ name: 'Result', kind: 'status', value: 'Reviewed' }],
+    },
+  })
+  const note = await tool('create_item', {
+    ...input,
+    kind: 'note',
+    x: 420,
+    content: { text: 'Source' },
+  })
+  const { version } = await tool('apply_changes', {
+    operation_id: randomUUID(),
+    board_id: boardId,
+    connect: [{
+      id: randomUUID(),
+      source: record.placement_id,
+      target: note.placement_id,
+    }],
+  })
+
+  await page.reload()
+
+  const card = page.locator('.kind-record')
+  const height = () => card.evaluate((element) => (element as HTMLElement).offsetHeight)
+  const edge = page.locator('.react-flow__edge-path')
+
+  async function centered() {
+    const path = await edge.getAttribute('d')
+    const y = Number(path?.match(/^M[^,]+,([\d.]+)/)?.[1])
+
+    return Math.abs(y - (input.y + (await height()) / 2)) < 1
+  }
+
+  await expect(card).toBeVisible()
+  await expect.poll(centered).toBe(true)
+
+  const short = await height()
+
+  expect(short).toBeLessThan(input.height)
+  await tool('update_item', {
+    id: record.item_id,
+    version: 1,
+    content: { text: 'A test of wrapping at a fixed width. '.repeat(11) },
+  })
+  await expect.poll(height).toBeGreaterThan(short + 120)
+  await expect.poll(centered).toBe(true)
+  expect(await card.evaluate((element) =>
+    element.scrollHeight <= element.clientHeight,
+  )).toBe(true)
+  await tool('update_item', {
+    id: record.item_id,
+    version: 2,
+    content: { text: 'Short' },
+  })
+  await expect.poll(height).toBe(short)
+  await expect.poll(centered).toBe(true)
+  expect((await tool('get_board', { id: boardId })).board.board.version).toBe(version)
+  await card.click()
+
+  const fit = button(page, 'Fit content')
+
+  await expect(fit).toHaveAttribute('aria-pressed', 'true')
+  await fit.click()
+  await expect(fit).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(height).toBe(short)
+})

@@ -92,6 +92,7 @@ mod tests {
             y: 1.0,
             width: 100.0,
             height: 100.0,
+            auto_height: false,
             group_id: String::new(),
             tab_id: String::new(),
             tabs: vec![],

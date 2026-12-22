@@ -2,6 +2,8 @@ import { memo, useCallback, useRef, useState, type CSSProperties } from 'react'
 import {
   Handle,
   NodeResizer,
+  NodeResizeControl,
+  ResizeControlVariant,
   Position,
   type Node,
   type NodeProps,
@@ -42,6 +44,7 @@ export type CardNode = Node<
     share?: string
     highlight?: string
     ports?: Port[]
+    maxHeight?: number
     currentTab?: string
     members?: string
     switchTab: (id: string) => void
@@ -460,13 +463,26 @@ export const Card = memo(function Card({
 
   return (
     <>
-      <NodeResizer
-        color="var(--blue)"
-        isVisible={showControls}
-        minWidth={place.tabs.length ? 240 : 62}
-        minHeight={place.tabs.length ? 132 : displayOf(item) === 'destination' ? 32 : 42}
-        onResizeEnd={onResizeEnd}
-      />
+      {place.autoHeight ? (
+        showControls && (['left', 'right'] as const).map((position) => (
+          <NodeResizeControl
+            key={position}
+            position={position}
+            variant={ResizeControlVariant.Line}
+            minWidth={120}
+            color="var(--blue)"
+            onResizeEnd={onResizeEnd}
+          />
+        ))
+      ) : (
+        <NodeResizer
+          color="var(--blue)"
+          isVisible={showControls}
+          minWidth={place.tabs.length ? 240 : 62}
+          minHeight={place.tabs.length ? 132 : displayOf(item) === 'destination' ? 32 : 42}
+          onResizeEnd={onResizeEnd}
+        />
+      )}
       <Handle
         type="target"
         position={Position.Left}
@@ -477,7 +493,11 @@ export const Card = memo(function Card({
         id={place.tabId ? 'panel-card-' + place.id : undefined}
         className={'card-face kind-' + item.kind}
         data-color={item.content?.color || kinds[item.kind as Kind].color}
-        style={{ '--peer': data.highlight } as CSSProperties}
+        data-auto-height={place.autoHeight || undefined}
+        style={{
+          '--peer': data.highlight,
+          maxHeight: data.maxHeight,
+        } as CSSProperties}
         data-display={data.editing ? undefined : displayOf(item)}
         data-peer={Boolean(data.highlight)}
         data-editing={!!data.editing}

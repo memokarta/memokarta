@@ -50,7 +50,22 @@ type CardDraft = {
   collectionItemIds?: string[]
 }
 
-export function useCanvas(board: Board, actions: Owner) {
+export function useCanvas(source: Board, actions: Owner) {
+  // React Flow measures wrapped cards with its existing ResizeObserver.
+  // Font metrics are local to the viewer, so never save a resize on every observation.
+  const [heights, setHeights] = useState<Map<string, number>>()
+  const board = useMemo(() => {
+    if (!heights) return source
+
+    const placements = source.placements.map((place) => {
+      const height = place.autoHeight && heights.get(place.id)
+
+      return height && height !== place.height ? { ...place, height } : place
+    })
+
+    return { ...source, placements }
+  }, [source, heights])
+
   const flow = useReactFlow<CanvasNode>()
   const t = useText()
   const [params, setParams] = useSearchParams()
@@ -462,6 +477,7 @@ export function useCanvas(board: Board, actions: Owner) {
 
     const finished: Pick<CardNode, 'id' | 'position'>[] = []
     const patch: Record<string, Partial<Placement>> = {}
+    let measured: Map<string, number> | undefined
 
     for (const change of changes) {
       if (change.type === 'position' && change.position) {
@@ -475,13 +491,31 @@ export function useCanvas(board: Board, actions: Owner) {
         if (change.dragging === false) {
           finished.push({ id: change.id, position: change.position })
         }
-      } else if (
-        change.type === 'dimensions' &&
-        change.resizing &&
-        change.dimensions
-      ) {
-        patch[change.id] = { ...patch[change.id], ...change.dimensions }
+      } else if (change.type === 'dimensions' && change.dimensions) {
+        const place = places.get(change.id)
+        const { height } = change.dimensions
+
+        if (place?.autoHeight && height > 0 && height !== heights?.get(change.id)) {
+          measured ??= new Map()
+          measured.set(change.id, Math.min(height, 50000))
+        }
+
+        if (change.resizing) {
+          patch[change.id] = { ...patch[change.id], ...change.dimensions }
+        }
       }
+    }
+
+    if (measured) {
+      const updates = measured
+
+      setHeights((previous) => {
+        const next = new Map(previous)
+
+        for (const [id, height] of updates) next.set(id, height)
+
+        return next
+      })
     }
 
     for (const panel of panels) {
@@ -627,6 +661,7 @@ export function useCanvas(board: Board, actions: Owner) {
     collect,
     update,
     view,
+    heights,
     tabs,
     members,
     places,

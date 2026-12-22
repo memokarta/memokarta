@@ -66,6 +66,7 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
                 width: 140.,
                 height: 140.,
                 layer: 0,
+                auto_height: false,
                 group_id: String::new(),
                 tab_id: String::new(),
                 tabs: vec![],
