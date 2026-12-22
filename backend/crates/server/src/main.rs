@@ -22,7 +22,7 @@ async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,rmcp=warn".into()),
         )
         .init();
 
@@ -78,7 +78,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
         HeaderValue::from_static(
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; \
              font-src 'self' data:; worker-src 'self' blob:; frame-ancestors 'none'; \
-             base-uri 'none'; object-src 'none'",
+             base-uri 'self'; object-src 'none'",
         ),
     );
     headers.insert(
@@ -87,7 +87,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
     );
     headers.insert(
         header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
+        HeaderValue::from_static("same-origin"),
     );
 
     response
