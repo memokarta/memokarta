@@ -28,7 +28,7 @@ import { IconButton, Modal } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
-import { Card, type CardNode } from './Card'
+import { Card, cardHandles, type CardNode } from './Card'
 import { kindName } from './model'
 import { useCanvas } from './useCanvas'
 import { Toolbar, Zoom } from './Toolbar'
@@ -103,6 +103,7 @@ function Surface({
             peer >= 0 ? peerColors[peer % peerColors.length] : undefined,
         },
         position: { x, y },
+        handles: cardHandles(width, height),
         width,
         height,
         zIndex: place.layer,

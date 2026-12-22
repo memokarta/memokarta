@@ -39,6 +39,28 @@ export type CardNode = Node<
   'card'
 >
 
+const handleSize = { width: 14, height: 14 }
+
+// The card geometry is known before React Flow measures the DOM.
+export function cardHandles(
+  width: number,
+  height: number,
+): CardNode['handles'] {
+  const y = (height - handleSize.height) / 2
+  const offset = handleSize.width / 2
+
+  return [
+    { type: 'target', position: Position.Left, x: -offset, y, ...handleSize },
+    {
+      type: 'source',
+      position: Position.Right,
+      x: width - offset,
+      y,
+      ...handleSize,
+    },
+  ]
+}
+
 function Sketch({ path, box }: { path: string; box: string }) {
   return (
     <svg viewBox={box} preserveAspectRatio="none" width="100%" height="100%">
@@ -239,6 +261,7 @@ export const Card = memo(function Card({
       <Handle
         type="target"
         position={Position.Left}
+        style={handleSize}
         isConnectable={isConnectable}
       />
       <div
@@ -265,6 +288,7 @@ export const Card = memo(function Card({
       <Handle
         type="source"
         position={Position.Right}
+        style={handleSize}
         isConnectable={isConnectable}
       />
       {selected && editable && (

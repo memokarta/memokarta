@@ -95,8 +95,6 @@
   border: 1.5px solid var(--blue) !important;
 }
 .react-flow__node-card .react-flow__handle {
-  width: 13px;
-  height: 13px;
   border: 2px solid var(--surface);
   background: var(--blue);
   opacity: 0;
