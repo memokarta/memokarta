@@ -287,7 +287,8 @@
 .shape-diamond {
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
-.kind-drawing {
+.card-face.kind-drawing {
+  animation: none;
   color: var(--paper);
 }
 .kind-drawing[data-color='ink'] {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
   Background,
   MarkerType,
@@ -29,8 +29,9 @@ import { IconButton, Modal } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
-import { Card, cardHandles, type CardNode } from './Card'
+import { Card, type CardNode } from './Card'
 import { inlineField } from './model'
+import { useCardNodes } from './useCardNodes'
 import { useCanvas } from './useCanvas'
 import { Toolbar, Zoom } from './Toolbar'
 import { Sketch } from './Sketch'
@@ -64,80 +65,48 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
   const first =
     selected.length === 1 ? items.get(selected[0].itemId) : undefined
 
-  const nodes = board.placements.flatMap<CardNode>((place) => {
-    const item = items.get(place.itemId)
+  const highlights = useMemo(() => {
+    const byPlace = new Map<string, string>()
 
-    if (!item) return []
+    for (const [index, peer] of presence.peers.entries()) {
+      for (const id of peer.selection) {
+        if (!byPlace.has(id))
+          byPlace.set(id, peerColors[index % peerColors.length])
+      }
+    }
 
-    const { x, y, width, height } = { ...place, ...canvas.moving[place.id] }
-    const peer = presence.peers.findIndex((peer) =>
-      peer.selection.includes(place.id),
-    )
-
-    return [
-      {
-        id: place.id,
-        data: {
-          item,
-          place,
-          editable,
-          share,
-          inspect: () => {
-            if (!item.version) return
-
-            if (
-              editable &&
-              inlineField(item.kind) &&
-              !['board', 'document', 'collection'].includes(item.kind)
-            ) {
-              canvas.edit(place.id)
-            } else {
-              open(item)
-            }
-          },
-          editing: editable && canvas.editing === place.id
-            ? inlineField(item.kind)
-            : undefined,
-          update: canvas.update,
-          finish: () => canvas.edit(undefined),
-          resize: canvas.resize,
-          branch: canvas.branch,
-          toggle: canvas.toggle,
-          highlight:
-            peer >= 0 ? peerColors[peer % peerColors.length] : undefined,
-        },
-        position: { x, y },
-        handles: cardHandles(width, height),
-        width,
-        height,
-        // The resizer reads measured dimensions even on controlled nodes.
-        measured: { width, height },
-        zIndex: place.layer,
-        ariaLabel: item.content?.title || item.kind,
-        selected: ids.includes(place.id),
-        type: 'card',
-      },
-    ]
+    return byPlace
+  }, [presence.peers])
+  const nodes = useCardNodes({
+    canvas,
+    open,
+    placements: board.placements,
+    highlights,
+    editable,
+    share,
   })
-  const edges = board.connections.map<Edge>((connection) => ({
-    id: connection.id,
-    source: connection.source,
-    target: connection.target,
-    type: 'default',
-    label: connection.label,
-    selected: canvas.lines.includes(connection.id),
-    labelStyle: { fill: 'var(--ink)', fontSize: 12 },
-    labelBgStyle: { fill: 'var(--surface)', stroke: 'var(--line)' },
-    labelBgBorderRadius: 6,
-    style: {
-      stroke: canvas.lines.includes(connection.id)
-        ? 'var(--blue)'
-        : 'var(--subtle)',
-      strokeWidth: 1.75,
-      strokeDasharray: connection.semantic ? undefined : '6 5',
-    },
-    markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--subtle)' },
-  }))
+  const { lines } = canvas
+  const edges = useMemo(() => {
+    const selected = new Set(lines)
+
+    return board.connections.map<Edge>((connection) => ({
+      id: connection.id,
+      source: connection.source,
+      target: connection.target,
+      type: 'default',
+      label: connection.label,
+      selected: selected.has(connection.id),
+      labelStyle: { fill: 'var(--ink)', fontSize: 12 },
+      labelBgStyle: { fill: 'var(--surface)', stroke: 'var(--line)' },
+      labelBgBorderRadius: 6,
+      style: {
+        stroke: selected.has(connection.id) ? 'var(--blue)' : 'var(--subtle)',
+        strokeWidth: 1.75,
+        strokeDasharray: connection.semantic ? undefined : '6 5',
+      },
+      markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--subtle)' },
+    }))
+  }, [lines, board.connections])
 
   function mouse(x: number, y: number) {
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false })
@@ -150,8 +119,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       onPointerMove={(event) => {
         if (share) return
 
-        const point = mouse(event.clientX, event.clientY)
-        presence.cursor(point.x, point.y, ids)
+        presence.cursor(() => mouse(event.clientX, event.clientY), ids)
       }}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
@@ -262,7 +230,10 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       )}
       {children}
       {!share && (
-        <div className="live-status" aria-busy={!!canvas.uploading || history.pending}>
+        <div
+          className="live-status"
+          aria-busy={!!canvas.uploading || history.pending}
+        >
           {canvas.uploading && <Shimmer className="w-24 h-2" />}
           {presence.peers.map((peer, i) => (
             <span

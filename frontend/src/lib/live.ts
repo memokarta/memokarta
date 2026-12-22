@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { cache, refreshBoard } from './api'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { cache, scheduleBoardRefresh } from './api'
 import { useText } from './locale'
 import { dismiss, warn } from './notice'
 
@@ -113,7 +113,6 @@ export function usePresence(board: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return
 
-    let debounce: number | undefined
     const socket = liveSocket(
       board,
       (message) => {
@@ -135,12 +134,7 @@ export function usePresence(board: string, enabled: boolean) {
             void cache.invalidateQueries()
             break
           case 'refresh':
-            if (debounce === undefined) {
-              debounce = window.setTimeout(() => {
-                debounce = undefined
-                void refreshBoard(board)
-              }, 90)
-            }
+            scheduleBoardRefresh(board)
         }
       },
       (live) => {
@@ -153,18 +147,21 @@ export function usePresence(board: string, enabled: boolean) {
 
     return () => {
       socket.close()
-      window.clearTimeout(debounce)
     }
   }, [board, enabled])
 
-  function cursor(x: number, y: number, selection: string[]) {
+  function cursor(position: () => { x: number; y: number }, selection: string[]) {
     const now = performance.now()
 
     if (now - last.current < 45) return
+
+    const { x, y } = position()
 
     last.current = now
     connection.current?.send({ type: 'cursor', x, y, selection })
   }
 
-  return { peers: [...peers.values()], connected, cursor }
+  const participants = useMemo(() => [...peers.values()], [peers])
+
+  return { peers: participants, cursor }
 }

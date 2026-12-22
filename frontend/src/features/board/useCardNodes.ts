@@ -1,0 +1,166 @@
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
+import type { Item, Placement } from '@/gen/mind/v1/board_pb'
+import { cardHandles, type CardNode } from './Card'
+import { inlineField } from './model'
+import type { useCanvas } from './useCanvas'
+
+type Canvas = ReturnType<typeof useCanvas>
+type Actions = { canvas: Canvas; open: (item: Item) => void }
+
+type View = {
+  place: Placement
+  item: Item
+  editable: boolean
+  selected: boolean
+  editing?: CardNode['data']['editing']
+  highlight?: string
+  share?: string
+  delta?: Partial<Placement>
+}
+
+// React Flow skips unchanged nodes by reference. Cache per placement, not
+// per item, since one item can appear in several places on the same board.
+function nodeFactory(current: () => Actions) {
+  const saved = new WeakMap<Placement, CardNode>()
+
+  return (view: View): CardNode => {
+    const { place, item, editable, share, editing, highlight, selected } = view
+    const { x, y, width, height } = view.delta
+      ? { ...place, ...view.delta }
+      : place
+    const previous = saved.get(place)
+    const prior = previous?.data
+    const sameData =
+      prior?.item === item &&
+      prior.editable === editable &&
+      prior.share === share &&
+      prior.editing === editing &&
+      prior.highlight === highlight
+    const sameSize = previous?.width === width && previous.height === height
+
+    if (
+      previous &&
+      sameData &&
+      sameSize &&
+      previous.selected === selected &&
+      previous.position.x === x &&
+      previous.position.y === y
+    ) {
+      return previous
+    }
+
+    const node: CardNode = {
+      id: place.id,
+      type: 'card',
+      position: { x, y },
+      width,
+      height,
+      // The resizer reads measured dimensions even on controlled nodes.
+      measured: { width, height },
+      handles: sameSize ? previous.handles : cardHandles(width, height),
+      zIndex: place.layer,
+      ariaLabel: item.content?.title || item.kind,
+      selected,
+      data: sameData
+        ? prior
+        : {
+            item,
+            place,
+            editable,
+            share,
+            editing,
+            highlight,
+            inspect() {
+              if (!item.version) return
+
+              const { canvas, open } = current()
+
+              if (
+                editable &&
+                inlineField(item.kind) &&
+                !['board', 'document', 'collection'].includes(item.kind)
+              ) {
+                canvas.edit(place.id)
+              } else {
+                open(item)
+              }
+            },
+            update: (edit) => current().canvas.update(edit),
+            finish: () => current().canvas.edit(undefined),
+            resize: (next) => current().canvas.resize(next),
+            branch: (parent) => current().canvas.branch(parent),
+            toggle: (entry, index) => current().canvas.toggle(entry, index),
+          },
+    }
+
+    saved.set(place, node)
+
+    return node
+  }
+}
+
+function useCurrentActions(actions: Actions) {
+  const latest = useRef(actions)
+
+  useLayoutEffect(() => {
+    latest.current = actions
+  })
+
+  return useCallback(() => latest.current, [])
+}
+
+export function useCardNodes({
+  canvas,
+  open,
+  placements,
+  highlights,
+  editable,
+  share,
+}: Actions & {
+  placements: Placement[]
+  highlights: Map<string, string>
+  editable: boolean
+  share?: string
+}) {
+  const current = useCurrentActions({ canvas, open })
+  const node = useMemo(() => nodeFactory(current), [current])
+  const { items, active, moving, editing } = canvas
+
+  return useMemo(() => {
+    const nodes: CardNode[] = []
+
+    for (const place of placements) {
+      const item = items.get(place.itemId)
+
+      if (!item) continue
+
+      nodes.push(
+        node({
+          place,
+          item,
+          editable,
+          share,
+          selected: active.has(place.id),
+          editing:
+            editable && editing === place.id
+              ? inlineField(item.kind)
+              : undefined,
+          highlight: highlights.get(place.id),
+          delta: moving[place.id],
+        }),
+      )
+    }
+
+    return nodes
+  }, [
+    placements,
+    items,
+    active,
+    editing,
+    editable,
+    moving,
+    highlights,
+    share,
+    node,
+  ])
+}

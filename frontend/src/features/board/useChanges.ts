@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Code, ConnectError } from '@connectrpc/connect'
 import {
   useIsMutating,
@@ -6,7 +6,7 @@ import {
   useMutationState,
 } from '@tanstack/react-query'
 import type { Board, Item } from '@/gen/mind/v1/board_pb'
-import { boardApi, cache, refreshBoard, rememberItem } from '@/lib/api'
+import { boardApi, cache, scheduleBoardRefresh, rememberItem } from '@/lib/api'
 import { report } from '@/lib/notice'
 import { inverse, type Change } from './model'
 import {
@@ -33,19 +33,21 @@ export function useProjectedBoard(boardId: string, board?: Board) {
     select: (mutation) => mutation.state.variables as CardEdit,
   })
 
-  if (!board?.canEdit) return board
+  return useMemo(() => {
+    if (!board?.canEdit) return board
 
-  const view = layouts.reduce(
-    (current, edit) => projectLayout(current, edit),
-    board,
-  )
+    const view = layouts.reduce(
+      (current, edit) => projectLayout(current, edit),
+      board,
+    )
 
-  if (!edits.length) return view
+    if (!edits.length) return view
 
-  return {
-    ...view,
-    items: view.items.map((item) => edits.reduce(projectCard, item)),
-  }
+    return {
+      ...view,
+      items: view.items.map((item) => edits.reduce(projectCard, item)),
+    }
+  }, [board, layouts, edits])
 }
 
 export function useApplyChanges(boardId: string) {
@@ -70,7 +72,7 @@ export function useApplyChanges(boardId: string) {
       )
     },
     onSettled() {
-      void refreshBoard(boardId)
+      scheduleBoardRefresh(boardId)
     },
   })
 }
@@ -102,7 +104,7 @@ export function useCardEdits(boardId: string) {
     },
     onError: report,
     onSettled() {
-      void refreshBoard(boardId)
+      scheduleBoardRefresh(boardId)
     },
   })
 

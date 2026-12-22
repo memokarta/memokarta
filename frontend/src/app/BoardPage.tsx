@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { boardApi, refreshBoard } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { WorkspaceMenu, AccountMenu } from '@/features/account/WorkspaceMenu'
+import { shareBoard } from '@/features/board/projection'
 import { useProjectedBoard } from '@/features/board/useChanges'
 import { Canvas } from '@/features/board/Canvas'
 import { title } from '@/features/board/model'
@@ -34,6 +35,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
   const itemId = params.get('item')
   const query = useQuery({
     queryKey: ['board', boardId],
+    structuralSharing: shareBoard,
     meta: { page: true },
     queryFn: async () => (await boardApi.getBoard({ id: boardId })).board!,
     staleTime: 0,

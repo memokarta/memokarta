@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   useReactFlow,
   type OnNodesChange,
@@ -49,9 +49,19 @@ export function useCanvas(board: Board, actions: Owner) {
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
   const [uploading, setUploading] = useState(false)
-  const selected = board.placements.filter((place) => ids.includes(place.id))
-  const items = new Map(board.items.map((item) => [item.id, item]))
-  const places = new Map(board.placements.map((place) => [place.id, place]))
+  const active = useMemo(() => new Set(ids), [ids])
+  const selected = useMemo(
+    () => board.placements.filter((place) => active.has(place.id)),
+    [active, board.placements],
+  )
+  const items = useMemo(
+    () => new Map(board.items.map((item) => [item.id, item])),
+    [board.items],
+  )
+  const places = useMemo(
+    () => new Map(board.placements.map((place) => [place.id, place])),
+    [board.placements],
+  )
   const editable = board.canEdit
   const canCollect =
     selected.length > 0 &&
@@ -515,6 +525,7 @@ export function useCanvas(board: Board, actions: Owner) {
 
   return {
     items,
+    active,
     editing,
     edit,
     canCollect,

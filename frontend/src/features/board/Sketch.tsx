@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useRef, type PointerEvent } from 'react'
 import { useReactFlow, type XYPosition } from '@xyflow/react'
 import type { Placement } from '@/gen/mind/v1/board_pb'
 import { makeCard, type Tool, type Change } from './model'
@@ -30,28 +30,44 @@ type Props = {
 
 export function Sketch({ tool, places, commit, select }: Props) {
   const flow = useReactFlow()
-  const path = useRef<XYPosition[]>([])
-  const [points, show] = useState('')
+  const line = useRef<SVGPolylineElement>(null)
+  const origin = useRef({ x: 0, y: 0 })
   const lasso = tool === 'lasso'
 
-  function point(event: PointerEvent) {
-    const { clientX: x, clientY: y } = event
-    const previous = path.current.at(-1)
+  function point(event: PointerEvent<SVGSVGElement>) {
+    const points = line.current!.points
+    const x = event.clientX - origin.current.x
+    const y = event.clientY - origin.current.y
 
-    if (previous && Math.hypot(previous.x - x, previous.y - y) < 2) return
-    if (path.current.length >= 4000) return
+    if (points.length >= 4000) return
 
-    path.current.push({ x, y })
-    show(path.current.map((p) => p.x + ',' + p.y).join(' '))
+    if (points.length) {
+      const last = points.getItem(points.length - 1)
+
+      if (Math.hypot(last.x - x, last.y - y) < 2) return
+    }
+
+    // The browser owns the live line. Appending one point avoids serializing
+    // and reparsing the entire stroke on every pointer event.
+    const sample = event.currentTarget.createSVGPoint()
+
+    sample.x = x
+    sample.y = y
+    points.appendItem(sample)
   }
 
-  function finish() {
-    const coords = path.current.map((point) =>
-      flow.screenToFlowPosition(point, { snapToGrid: false }),
-    )
+  function finish(event: PointerEvent<SVGSVGElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
 
-    path.current = []
-    show('')
+    point(event)
+    const points = line.current!.points
+    const viewport = flow.getViewport()
+    const coords = Array.from(points, (p) => ({
+      x: (p.x - viewport.x) / viewport.zoom,
+      y: (p.y - viewport.y) / viewport.zoom,
+    }))
+
+    points.clear()
 
     if (coords.length < 2) return
 
@@ -92,6 +108,12 @@ export function Sketch({ tool, places, commit, select }: Props) {
     <svg
       className="sketch"
       onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return
+
+        const bounds = event.currentTarget.getBoundingClientRect()
+
+        origin.current = { x: bounds.left, y: bounds.top }
+        line.current!.points.clear()
         event.currentTarget.setPointerCapture(event.pointerId)
         point(event)
       }}
@@ -99,10 +121,10 @@ export function Sketch({ tool, places, commit, select }: Props) {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) point(event)
       }}
       onPointerUp={finish}
-      onPointerCancel={finish}
+      onPointerCancel={() => line.current?.points.clear()}
     >
       <polyline
-        points={points}
+        ref={line}
         fill={lasso ? '#396cff14' : 'none'}
         stroke={lasso ? 'var(--blue)' : 'var(--ink)'}
         strokeWidth={lasso ? 1.5 : 3}

@@ -1,10 +1,11 @@
-import { memo, useRef, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useRef, useState, type CSSProperties } from 'react'
 import {
   Handle,
   NodeResizer,
   Position,
   type Node,
   type NodeProps,
+  type OnResizeEnd,
 } from '@xyflow/react'
 import {
   ArrowUpRight,
@@ -350,6 +351,10 @@ export const Card = memo(function Card({
   const t = useText()
   const { item, place, editable } = data
   const showControls = selected && editable && !data.editing
+  const onResizeEnd = useCallback<OnResizeEnd>(
+    (_, rect) => data.resize({ ...place, ...rect }),
+    [data, place],
+  )
 
   return (
     <>
@@ -358,7 +363,7 @@ export const Card = memo(function Card({
         isVisible={showControls}
         minWidth={62}
         minHeight={42}
-        onResizeEnd={(_, rect) => data.resize({ ...place, ...rect })}
+        onResizeEnd={onResizeEnd}
       />
       <Handle
         type="target"

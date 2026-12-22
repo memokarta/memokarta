@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf'
+import { replaceEqualDeep } from '@tanstack/react-query'
 import {
   ApplyChangesRequestSchema,
   ItemSchema,
@@ -6,6 +7,51 @@ import {
   type Item,
 } from '@/gen/mind/v1/board_pb'
 import type { Change } from './model'
+
+function byId(a: { id: string }, b: { id: string }) {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+}
+
+// Inserting a placement shifts array indices. Reuse unchanged entries by id
+// so React Flow can skip every card and edge that was not edited.
+function shareRows<T extends { id: string }>(before: T[], next: T[]) {
+  if (before === next) return before
+
+  const saved = new Map(before.map((row) => [row.id, row]))
+  const rows = next.map((row) => replaceEqualDeep(saved.get(row.id), row))
+
+  return rows.length === before.length &&
+    rows.every((row, i) => row === before[i])
+    ? before
+    : rows
+}
+
+export function shareBoard(before: unknown, updated: unknown): Board {
+  const prior = before as Board | undefined
+  const next = updated as Board
+
+  if (!prior || prior.board?.id !== next.board?.id) return next
+
+  const board = replaceEqualDeep(prior.board, next.board)
+  const items = shareRows(prior.items, next.items)
+  const placements = shareRows(prior.placements, next.placements)
+  const connections = shareRows(prior.connections, next.connections)
+  const ancestors = shareRows(prior.ancestors, next.ancestors)
+
+  if (
+    board === prior.board &&
+    items === prior.items &&
+    placements === prior.placements &&
+    connections === prior.connections &&
+    ancestors === prior.ancestors &&
+    next.canEdit === prior.canEdit &&
+    next.workspaceId === prior.workspaceId
+  ) {
+    return prior
+  }
+
+  return { ...next, board, items, placements, connections, ancestors }
+}
 
 export type LayoutEdit = { change: Change; reference?: Item }
 
@@ -64,10 +110,13 @@ export function projectLayout(
     ...board,
     board: version ? { ...board.board!, version } : board.board,
     items: [...items.values()].filter((item) => used.has(item.id)),
-    placements: [...placements.values()],
-    connections: [...connections.values()].filter(
-      (edge) => placements.has(edge.source) && placements.has(edge.target),
-    ),
+    // Match the server's ordered layout maps before the response arrives.
+    placements: [...placements.values()].sort(byId),
+    connections: [...connections.values()]
+      .filter(
+        (edge) => placements.has(edge.source) && placements.has(edge.target),
+      )
+      .sort(byId),
   }
 }
 
@@ -75,10 +124,7 @@ export type CardEdit = {
   id: string
   before: string
   after: string
-} & (
-  | { field: 'title' | 'url' }
-  | { field: 'text'; index: number }
-)
+} & ({ field: 'title' | 'url' } | { field: 'text'; index: number })
 
 export function projectCard(item: Item, edit: CardEdit): Item {
   if (item.id !== edit.id) return item
@@ -87,7 +133,7 @@ export function projectCard(item: Item, edit: CardEdit): Item {
 
   if (edit.field === 'text') {
     const lines = content.text.split('\n')
-    const index = lines.flatMap((line, i) => line ? [i] : [])[edit.index]
+    const index = lines.flatMap((line, i) => (line ? [i] : []))[edit.index]
 
     if (lines[index] !== edit.before) return item
 

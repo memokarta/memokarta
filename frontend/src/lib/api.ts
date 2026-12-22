@@ -108,7 +108,22 @@ export function rememberItem(item: Item, boardId: string) {
   )
 }
 
+const pendingRefresh = new Map<string, number>()
+
+// A local write and its live notification describe the same change.
+export function scheduleBoardRefresh(id: string) {
+  if (pendingRefresh.has(id)) return
+
+  const timer = window.setTimeout(() => void refreshBoard(id), 160)
+
+  pendingRefresh.set(id, timer)
+}
+
 export function refreshBoard(id: string) {
+  window.clearTimeout(pendingRefresh.get(id))
+  pendingRefresh.delete(id)
+
+
   return cache.invalidateQueries({ queryKey: ['board', id] })
 }
 
