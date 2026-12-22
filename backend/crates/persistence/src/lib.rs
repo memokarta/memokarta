@@ -27,11 +27,19 @@ impl Database {
         sqlx::any::install_default_drivers();
 
         let sqlite = url.starts_with("sqlite:");
-        let pool = AnyPoolOptions::new()
-            .max_connections(if sqlite { 1 } else { 12 })
-            .connect(url)
-            .await
-            .db()?;
+        let mut options =
+            AnyPoolOptions::new().max_connections(if sqlite { 1 } else { 12 });
+
+        // The only connection owns the in-memory database. Expiry or a
+        // cancelled pre-acquire ping would replace it with an empty database.
+        if url == "sqlite::memory:" {
+            options = options
+                .max_lifetime(None)
+                .idle_timeout(None)
+                .test_before_acquire(false);
+        }
+
+        let pool = options.connect(url).await.db()?;
 
         sqlx::migrate!("../../migrations/common")
             .run(&pool)

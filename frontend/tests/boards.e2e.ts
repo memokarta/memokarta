@@ -145,6 +145,7 @@ test('phone capture, preferences, rich text and collections', async ({
   await expect(page.locator('.collection-table')).toContainText(
     'Изучить прототип',
   )
+  await expect(button(page, 'Добавить карточки')).toBeEnabled()
   await page.reload()
   await expect(page.locator('.collection-table')).toContainText(
     'Изучить прототип',
