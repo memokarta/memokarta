@@ -1,3 +1,5 @@
+mod oauth;
+pub use oauth::public_routes;
 mod live;
 pub use live::Rooms;
 mod auth;
@@ -31,6 +33,10 @@ pub struct Web {
 pub fn routes(web: Web, rpc: Router) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route(
+            "/auth/consent",
+            get(oauth::consent).post(oauth::decide),
+        )
         .route(
             "/live/{id}",
             get(live::upgrade),

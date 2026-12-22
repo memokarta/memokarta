@@ -37,7 +37,7 @@ impl SignIn {
     fn destination(&self) -> String {
         let path = &self.return_to;
 
-        if path.starts_with("/oauth/authorize?")
+        if path.starts_with("/connect/authorize?")
             && path.is_ascii()
             && !path.chars().any(|c| c.is_control() || c == ' ')
         {

@@ -14,7 +14,13 @@ const PublicPage = lazy(() =>
   })),
 )
 
-function PrivatePage() {
+const Consent = lazy(() =>
+  import('@/features/agents/Consent').then((module) => ({
+    default: module.Consent,
+  })),
+)
+
+function PrivatePage({ consent = false }: { consent?: boolean }) {
   const { id, invitation } = useParams()
   const { data, error } = useSession()
 
@@ -25,10 +31,12 @@ function PrivatePage() {
       <SignIn
         session={data}
         invitation={invitation}
-        returnTo={new URLSearchParams(location.search).get('return_to') ?? ''}
+        returnTo={consent ? location.pathname + location.search : ''}
       />
     )
   }
+
+  if (consent) return <Consent session={data} />
 
   const home = data.workspaces[0]?.home
 
@@ -50,6 +58,7 @@ export function App() {
   return (
     <Suspense fallback={<Loading />}>
       <Routes>
+        <Route path="/connect/authorize" element={<PrivatePage consent />} />
         <Route path="/" element={<PrivatePage />} />
         <Route path="/b/:id" element={<PrivatePage />} />
         <Route path="/invite/:invitation" element={<PrivatePage />} />

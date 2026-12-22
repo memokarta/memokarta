@@ -143,7 +143,7 @@ impl App {
         client_id: &str,
         redirect: &str,
         challenge: &str,
-    ) -> Result<(String, Vec<String>)> {
+    ) -> Result<TokenPair> {
         let mut store = self.db.begin().await?;
         let approved = store
             .consume_code(
@@ -178,8 +178,64 @@ impl App {
                 now() + ACCESS_SECONDS * 1000,
             )
             .await?;
+        let refresh = secret();
+
+        store
+            .save_refresh(&identity.id, &refresh)
+            .await?;
         store.commit().await?;
 
-        Ok((token, identity.scopes))
+        Ok(TokenPair {
+            access: token,
+            refresh,
+            scopes: identity.scopes,
+        })
     }
+
+    pub async fn refresh(&self, token: &str, client_id: &str) -> Result<TokenPair> {
+        let mut store = self.db.begin().await?;
+        let access = secret();
+        let identity = store
+            .rotate(
+                token,
+                client_id,
+                &access,
+                now() + ACCESS_SECONDS * 1000,
+            )
+            .await?;
+
+        let Some(identity) = identity else {
+            store.commit().await?;
+            self.emit(Event::AccessChanged);
+
+            return Err(Error::Unauthenticated);
+        };
+
+        validate_grant(
+            &mut store,
+            &identity.user,
+            &identity.workspace_id,
+            &identity.scopes,
+        )
+        .await?;
+
+        let refresh = secret();
+
+        store
+            .save_refresh(&identity.id, &refresh)
+            .await?;
+        store.commit().await?;
+
+        Ok(TokenPair {
+            access,
+            refresh,
+            scopes: identity.scopes,
+        })
+    }
+}
+
+pub struct TokenPair {
+    pub access: String,
+    pub refresh: String,
+    pub scopes: Vec<String>,
 }

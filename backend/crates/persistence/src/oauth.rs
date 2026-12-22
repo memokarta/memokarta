@@ -108,3 +108,74 @@ impl Store {
         })
     }
 }
+
+impl Store {
+    pub async fn save_refresh(&mut self, agent: &str, token: &str) -> Result<()> {
+        sqlx::query("UPDATE agents SET grant_until = $1 WHERE id = $2")
+            .bind(now() + 30 * mind_domain::DAY)
+            .bind(agent)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        sqlx::query("INSERT INTO refresh_tokens (token_hash, agent_id) VALUES ($1,$2)")
+            .bind(digest(token))
+            .bind(agent)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(())
+    }
+
+    pub async fn rotate(
+        &mut self,
+        old: &str,
+        client: &str,
+        access: &str,
+        expiry: i64,
+    ) -> Result<Option<mind_domain::AgentIdentity>> {
+        let hash = digest(old);
+        let id = sqlx::query_scalar::<_, String>(
+            "UPDATE refresh_tokens SET rotated_at = $1 WHERE token_hash = $2
+             AND rotated_at IS NULL AND agent_id IN
+             (SELECT id FROM agents WHERE client_id = $3 AND grant_until > $1)
+             RETURNING agent_id",
+        )
+        .bind(now())
+        .bind(&hash)
+        .bind(client)
+        .fetch_optional(&mut *self.tx)
+        .await
+        .db()?;
+
+        let Some(id) = id else {
+            // A second use of a rotated token revokes the grant that issued it.
+            sqlx::query(
+                "DELETE FROM agents WHERE client_id = $1 AND id IN (
+                    SELECT agent_id FROM refresh_tokens
+                    WHERE token_hash = $2 AND rotated_at IS NOT NULL
+                 )",
+            )
+            .bind(client)
+            .bind(hash)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+            return Ok(None);
+        };
+
+        sqlx::query("UPDATE agents SET token_hash = $1, expires_at = $2 WHERE id = $3")
+            .bind(digest(access))
+            .bind(expiry)
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(Some(
+            self.authenticate_agent(access).await?,
+        ))
+    }
+}

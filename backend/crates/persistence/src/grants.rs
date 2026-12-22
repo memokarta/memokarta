@@ -67,7 +67,7 @@ impl Store {
         sqlx::query(
             "SELECT a.id, a.name AS agent_name, a.workspace_id, a.user_id, a.scopes,
                     a.created_at, u.name, u.email FROM agents a JOIN users u ON u.id = a.user_id
-             WHERE user_id = $1 AND workspace_id = $2 AND expires_at > $3 ORDER BY a.created_at",
+             WHERE user_id = $1 AND workspace_id = $2 AND COALESCE(a.grant_until, a.expires_at) > $3 ORDER BY a.created_at",
         )
         .bind(user_id)
         .bind(workspace)

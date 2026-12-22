@@ -144,7 +144,7 @@ impl Store {
     pub async fn rules(&mut self, board: &str, user: &str) -> Result<Vec<Rule>> {
         sqlx::query(
             "SELECT r.* FROM rules r JOIN agents a ON r.agent_id = a.id
-             WHERE r.board_id = $1 AND a.user_id = $2 AND a.expires_at > $3",
+             WHERE r.board_id = $1 AND a.user_id = $2 AND COALESCE(a.grant_until, a.expires_at) > $3",
         )
         .bind(board)
         .bind(user)
@@ -201,7 +201,7 @@ impl Store {
     pub async fn rule_owners(&mut self, board: &str, editor: &str) -> Result<Vec<String>> {
         sqlx::query_scalar(
             "SELECT DISTINCT a.user_id FROM rules r JOIN agents a ON r.agent_id = a.id
-             WHERE r.board_id = $1 AND a.expires_at > $2
+             WHERE r.board_id = $1 AND COALESCE(a.grant_until, a.expires_at) > $2
                AND (r.trigger_source = 'workspace' OR a.user_id = $3)",
         )
         .bind(board)

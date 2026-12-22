@@ -1,4 +1,4 @@
-pub use agents::ACCESS_SECONDS;
+pub use agents::{ACCESS_SECONDS, TokenPair};
 mod agents;
 mod work;
 pub use assets::MAX_UPLOAD;
