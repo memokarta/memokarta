@@ -31,12 +31,19 @@ async function rename(id: string, draft: Draft) {
   return result.item!
 }
 
-export function useItemTitle(item: Item, boardId: string) {
+export function useItemTitle({
+  id,
+  boardId,
+  title,
+}: {
+  id: string
+  boardId: string
+  title: string
+}) {
   const [draft, setDraft] = useState<Draft>()
   const [afterSave, setAfterSave] = useState<() => void>()
-  const title = item.content!.title
   const { mutate, isPending, error, reset } = useMutation({
-    mutationFn: (next: Draft) => rename(item.id, next),
+    mutationFn: (next: Draft) => rename(id, next),
     networkMode: 'always',
     retry: (count, reason) =>
       count === 0 &&

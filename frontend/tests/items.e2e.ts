@@ -85,3 +85,39 @@ test('a failed title save offers retry without losing the text or leaving the sh
   await button(page, 'Close').click()
   await expect(page.locator('.kind-note')).toContainText('My first draft')
 })
+
+test('the same sheet stays open while a document arrives', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+  await button(page, 'Document').click()
+  await page.getByLabel('Name', { exact: true }).press('Escape')
+
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+
+  await page.route(
+    '**/mind.v1.BoardService/GetItem',
+    async (route) => {
+      await gate
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await button(page, 'Details').click()
+
+  const sheet = page.getByRole('dialog', { name: 'Document' })
+
+  await expect(sheet.locator('.shimmer').first()).toBeVisible()
+
+  const panel = await sheet.elementHandle()
+  const overlay = await page.locator('[data-slot=sheet-overlay]').elementHandle()
+  const width = await sheet.evaluate((element) => element.clientWidth)
+
+  release()
+  await expect(page.getByLabel('Document text')).toBeFocused()
+  expect(await panel!.evaluate((element) => element.isConnected)).toBe(true)
+  expect(await overlay!.evaluate((element) => element.isConnected)).toBe(true)
+  expect(await sheet.evaluate((element) => element.clientWidth)).toBe(width)
+})

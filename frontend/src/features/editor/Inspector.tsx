@@ -1,10 +1,14 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Panel } from '@/components/kit'
+import { X } from 'lucide-react'
+import { IconButton } from '@/components/kit'
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import type { Item } from '@/gen/mind/v1/board_pb'
 import { boardApi, cache, refreshBoard } from '@/lib/api'
-import { QueryPlaceholder, RowShimmers } from '@/components/Shimmer'
+import { QueryPlaceholder, Shimmer } from '@/components/Shimmer'
 import { useText } from '@/lib/locale'
+import { kindName, kinds, type Kind } from '../board/model'
+import { useItemTitle } from './useItemTitle'
 import { PlainText, useLiveText } from './Body'
 import { ItemSheet, type EditorProps } from './ItemSheet'
 import './editor.css'
@@ -19,6 +23,50 @@ export type InspectorProps = {
   editable: boolean
   close: () => void
   open: (item: Item) => void
+}
+
+const textKinds = new Set(['note', 'text', 'record', 'checklist'])
+type Section = 'details' | 'backlinks' | 'history'
+export type SheetControls = ReturnType<typeof useSheetControls>
+
+function useSheetControls(props: InspectorProps, item?: Item) {
+  const { id, boardId, boardItem, close } = props
+  const [expanded, expand] = useState(false)
+  const [sharing, share] = useState(false)
+  const [section, show] = useState<Section>()
+  const latest =
+    boardItem && (!item || boardItem.version > item.version) ? boardItem : item
+  const title = useItemTitle({
+    id,
+    boardId,
+    title: latest?.content?.title ?? '',
+  })
+
+  function dismiss() {
+    if (item) title.leave(close)
+    else close()
+  }
+
+  function escape(event: KeyboardEvent) {
+    if (sharing) share(false)
+    else if (section) show(undefined)
+    else if (expanded) expand(false)
+    else return
+
+    event.preventDefault()
+  }
+
+  return {
+    expanded,
+    expand,
+    sharing,
+    share,
+    section,
+    show,
+    title,
+    dismiss,
+    escape,
+  }
 }
 
 function TextEditor(props: EditorProps) {
@@ -37,8 +85,20 @@ function TextEditor(props: EditorProps) {
   )
 }
 
+function Editor(props: EditorProps) {
+  const { item } = props
+
+  if (item.kind === 'document') return <DocumentEditor {...props} />
+
+  if (textKinds.has(item.kind)) {
+    return <TextEditor {...props} />
+  }
+
+  return <ItemSheet {...props} />
+}
+
 export function Inspector(props: InspectorProps) {
-  const { id, boardId, close } = props
+  const { id, boardId, boardItem } = props
   const t = useText()
   const [generation, setGeneration] = useState(0)
   const query = useQuery({
@@ -55,35 +115,94 @@ export function Inspector(props: InspectorProps) {
     void refreshBoard(boardId)
   }
 
+  const { data } = query
+  const controls = useSheetControls(props, data?.item)
+  const preview = data?.item ?? (query.isPending ? boardItem : undefined)
+  const kind = preview?.kind
+  const Icon = (kinds[kind as Kind] ?? kinds.record).icon
   const placeholder = (
-    <Panel title={t('Details', 'Сведения')} close={close}>
-      {query.data ? <RowShimmers /> : <QueryPlaceholder query={query} />}
-    </Panel>
+    <>
+      <header className="item-head">
+        <div className="item-identity">
+          <Icon aria-hidden />
+          <SheetTitle>
+            {kind ? kindName(kind, t) : t('Details', 'Сведения')}
+          </SheetTitle>
+        </div>
+        <div className="item-actions">
+          <IconButton label={t('Close', 'Закрыть')} onClick={controls.dismiss}>
+            <X />
+          </IconButton>
+        </div>
+      </header>
+      <div className="item-scroll">
+        <div className="item-page" aria-busy={query.isPending || !!data}>
+          {!data && query.error ? (
+            <QueryPlaceholder query={query} />
+          ) : (
+            <>
+              <div className="item-title">
+                {preview?.content?.title || <Shimmer className="h-7 w-2/5" />}
+              </div>
+              {preview?.content?.text && textKinds.has(preview.kind) ? (
+                <p className="whitespace-pre-wrap break-words text-base leading-relaxed">
+                  {preview.content.text}
+                </p>
+              ) : (
+                <>
+                  <Shimmer className="mt-2 h-3 w-4/5" />
+                  <Shimmer className="mt-3 h-3 w-1/2" />
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </>
   )
 
-  if (!query.data?.item) return placeholder
-
-  const { item, state, backlinks } = query.data
-  const editor = {
-    ...props,
-    item,
-    state,
-    backlinks,
-    refresh,
-    detailsKey: generation,
-  }
-
-  if (item.kind === 'document') {
-    return (
-      <Suspense fallback={placeholder}>
-        <DocumentEditor key={item.epoch} {...editor} />
-      </Suspense>
-    )
-  }
-
-  if (['note', 'text', 'record', 'checklist'].includes(item.kind)) {
-    return <TextEditor key={item.epoch} {...editor} />
-  }
-
-  return <ItemSheet key={item.epoch} {...editor} />
+  return (
+    <Sheet
+      open
+      onOpenChange={(visible) => {
+        if (!visible) controls.dismiss()
+      }}
+    >
+      <SheetContent
+        className="item-sheet"
+        data-kind={kind}
+        data-wide={kind === 'document' || kind === 'collection'}
+        data-expanded={controls.expanded}
+        aria-describedby={undefined}
+        showCloseButton={false}
+        onOpenAutoFocus={(event) => {
+          if (
+            props.editable &&
+            kind &&
+            (textKinds.has(kind) || kind === 'document')
+          ) {
+            event.preventDefault()
+          }
+        }}
+        onEscapeKeyDown={controls.escape}
+      >
+        <Suspense fallback={placeholder}>
+          {data?.item ? (
+            <Editor
+              key={data.item.epoch}
+              {...props}
+              item={data.item}
+              state={data.state}
+              backlinks={data.backlinks}
+              refresh={refresh}
+              detailsKey={generation}
+              controls={controls}
+            />
+          ) : (
+            placeholder
+          )}
+        </Suspense>
+      </SheetContent>
+    </Sheet>
+  )
 }

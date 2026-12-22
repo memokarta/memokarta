@@ -1,11 +1,11 @@
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Search as Lens, Share2 } from 'lucide-react'
 import type { GetSessionResponse } from '@/gen/mind/v1/workspace_pb'
 import type { Item } from '@/gen/mind/v1/board_pb'
-import { IconButton, Modal, Panel } from '@/components/kit'
-import { PageShimmer, RowShimmers } from '@/components/Shimmer'
+import { IconButton, Modal } from '@/components/kit'
+import { PageShimmer } from '@/components/Shimmer'
 import { FailurePage } from './FailurePage'
 import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
@@ -18,12 +18,7 @@ import { Canvas } from '@/features/board/Canvas'
 import { title } from '@/features/board/model'
 import { Privacy, Sharing } from '@/features/sharing/Sharing'
 import { Search } from '@/features/search/Search'
-
-const Inspector = lazy(() =>
-  import('@/features/editor/Inspector').then((module) => ({
-    default: module.Inspector,
-  })),
-)
+import { Inspector } from '@/features/editor/Inspector'
 
 export function BoardPage({ session }: { session: GetSessionResponse }) {
   const { id } = useParams()
@@ -148,24 +143,16 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
         </Modal>
       )}
       {itemId && (
-        <Suspense
-          fallback={
-            <Panel title={t('Details', 'Сведения')} close={closeInspector}>
-              <RowShimmers />
-            </Panel>
-          }
-        >
-          <Inspector
-            key={itemId}
-            id={itemId}
-            boardItem={board.items.find((item) => item.id === itemId)}
-            boardId={boardId}
-            workspaceId={workspace.id}
-            editable={board.canEdit}
-            close={closeInspector}
-            open={open}
-          />
-        </Suspense>
+        <Inspector
+          key={itemId}
+          id={itemId}
+          boardItem={board.items.find((item) => item.id === itemId)}
+          boardId={boardId}
+          workspaceId={workspace.id}
+          editable={board.canEdit}
+          close={closeInspector}
+          open={open}
+        />
       )}
     </>
   )
