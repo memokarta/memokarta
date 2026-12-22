@@ -1,0 +1,209 @@
+use std::collections::{BTreeMap, HashMap};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Result, check_id};
+
+pub const KINDS: &[&str] = &[
+    "board",
+    "note",
+    "document",
+    "bookmark",
+    "image",
+    "file",
+    "checklist",
+    "shape",
+    "drawing",
+    "frame",
+    "column",
+    "collection",
+    "record",
+    "text",
+];
+
+#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Content {
+    pub title: String,
+    pub text: String,
+    pub url: String,
+    pub color: String,
+    pub tags: Vec<String>,
+    pub properties: HashMap<String, String>,
+}
+
+impl Content {
+    pub fn validate(&self) -> Result<()> {
+        if self.title.len() > 1024
+            || self.text.len() > 512_000
+            || self.url.len() > 4096
+            || self.color.len() > 32
+            || self.tags.len() > 64
+            || self.tags.iter().any(|s| s.len() > 80)
+            || self.properties.len() > 64
+            || self
+                .properties
+                .iter()
+                .any(|(key, value)| key.len() > 128 || value.len() > 128_000)
+        {
+            return Err(Error::Invalid(
+                "Card content exceeds the allowed size",
+            ));
+        }
+
+        if !self.url.is_empty() {
+            let url =
+                url::Url::parse(&self.url).map_err(|_| Error::Invalid("Invalid link"))?;
+
+            if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+                return Err(Error::Invalid(
+                    "Only web links are supported",
+                ));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Item {
+    pub id: String,
+    pub workspace_id: String,
+    pub parent: String,
+    pub kind: String,
+    pub content: Content,
+    pub author: String,
+    pub asset_id: String,
+    pub visibility: String,
+    pub readers: Vec<String>,
+    pub version: u32,
+    pub epoch: u32,
+    pub updated_at: i64,
+    #[serde(skip)]
+    pub state: Vec<u8>,
+}
+
+impl Item {
+    pub fn is_board(&self) -> bool {
+        self.kind == "board"
+    }
+
+    pub fn can_read(&self, user: &str) -> bool {
+        self.visibility == "workspace"
+            || self.author == user
+            || (self.visibility == "restricted" && self.readers.iter().any(|id| id == user))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    pub id: String,
+    pub item_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default)]
+    pub group_id: String,
+    #[serde(default)]
+    pub layer: i32,
+}
+
+impl Placement {
+    pub fn validate(&self) -> Result<()> {
+        check_id(&self.id)?;
+        check_id(&self.item_id)?;
+
+        if !(24.0..=50_000.0).contains(&self.width)
+            || !(24.0..=50_000.0).contains(&self.height)
+            || !(-1e7..=1e7).contains(&self.x)
+            || !(-1e7..=1e7).contains(&self.y)
+        {
+            return Err(Error::Invalid(
+                "Invalid placement geometry",
+            ));
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Connection {
+    pub id: String,
+    pub source: String,
+    pub target: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub semantic: bool,
+}
+
+#[derive(Default, Debug, Serialize, Clone)]
+pub struct Layout {
+    pub placements: BTreeMap<String, Placement>,
+    pub connections: BTreeMap<String, Connection>,
+}
+
+impl Layout {
+    pub fn retain(&mut self, visible: impl Fn(&Placement) -> bool) {
+        self.placements
+            .retain(|_, placement| visible(placement));
+
+        self.connections.retain(|_, edge| {
+            self.placements.contains_key(&edge.source)
+                && self.placements.contains_key(&edge.target)
+        });
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewItem {
+    pub id: String,
+    pub kind: String,
+    pub content: Content,
+    #[serde(default)]
+    pub asset_id: String,
+}
+
+#[derive(Default, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Changes {
+    pub board_id: String,
+    pub operation_id: String,
+    pub create: Vec<NewItem>,
+    pub place: Vec<Placement>,
+    pub remove: Vec<String>,
+    pub connect: Vec<Connection>,
+    pub disconnect: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Board {
+    pub board: Item,
+    pub items: Vec<Item>,
+    pub ancestors: Vec<Item>,
+    pub layout: Layout,
+    pub can_edit: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Revision {
+    pub id: String,
+    pub version: u32,
+    pub actor: String,
+    pub action: String,
+    pub created_at: i64,
+    pub preview: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Share {
+    pub id: String,
+    pub nested: bool,
+    pub created_at: i64,
+}

@@ -1,0 +1,225 @@
+use mind_domain::{
+    DAY, Error, Provider, Result, Session, User, VerifiedIdentity, digest, id, now,
+};
+use sqlx::{Row, any::AnyRow};
+
+use crate::{DbResult, Store};
+
+pub(crate) fn user(row: &AnyRow) -> Result<User> {
+    Ok(User {
+        id: row.try_get("user_id").db()?,
+        email: row.try_get("email").db()?,
+        name: row.try_get("name").db()?,
+    })
+}
+
+fn session(row: &AnyRow) -> Result<Session> {
+    Ok(Session {
+        id: row.try_get("id").db()?,
+        user: user(row)?,
+        device: row.try_get("device").db()?,
+        created_at: row.try_get("created_at").db()?,
+    })
+}
+
+impl Store {
+    pub async fn identity(
+        &mut self,
+        login: &VerifiedIdentity,
+    ) -> Result<Option<(String, User)>> {
+        let row = sqlx::query(
+            "SELECT i.id, i.user_id, u.email, u.name FROM identities i
+             JOIN users u ON u.id = i.user_id
+             WHERE i.provider = $1 AND i.issuer = $2 AND i.subject = $3",
+        )
+        .bind(login.provider.key())
+        .bind(&login.issuer)
+        .bind(&login.subject)
+        .fetch_optional(&mut *self.tx)
+        .await
+        .db()?;
+
+        row.map(|row| {
+            Ok((
+                row.try_get("id").db()?,
+                user(&row)?,
+            ))
+        })
+        .transpose()
+    }
+
+    pub async fn create_user(&mut self, user: &User) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO users (id, name, email, created_at) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&user.id)
+        .bind(&user.name)
+        .bind(&user.email)
+        .bind(now())
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(())
+    }
+
+    pub async fn link_identity(
+        &mut self,
+        user: &User,
+        login: &VerifiedIdentity,
+    ) -> Result<String> {
+        let identity_id = id();
+
+        sqlx::query(
+            "INSERT INTO identities
+             (id, user_id, provider, issuer, subject, verified_email, linked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(&identity_id)
+        .bind(&user.id)
+        .bind(login.provider.key())
+        .bind(&login.issuer)
+        .bind(&login.subject)
+        .bind(&login.email)
+        .bind(now())
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(identity_id)
+    }
+
+    pub async fn create_session(
+        &mut self,
+        user: &User,
+        identity_id: &str,
+        token: &str,
+        device: &str,
+    ) -> Result<()> {
+        sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
+            .bind(now())
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        sqlx::query(
+            "INSERT INTO sessions
+             (id, token_hash, user_id, identity_id, device, created_at, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(id())
+        .bind(digest(token))
+        .bind(&user.id)
+        .bind(identity_id)
+        .bind(device.chars().take(180).collect::<String>())
+        .bind(now())
+        .bind(now() + 30 * DAY)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(())
+    }
+
+    pub async fn session(&mut self, token: &str, allow_local: bool) -> Result<Session> {
+        let row = sqlx::query(
+            "SELECT s.id, s.user_id, u.name, u.email, s.device, s.created_at, i.provider
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             JOIN identities i ON i.id = s.identity_id
+             WHERE s.token_hash = $1 AND s.expires_at > $2",
+        )
+        .bind(digest(token))
+        .bind(now())
+        .fetch_optional(&mut *self.tx)
+        .await
+        .db()?
+        .ok_or(Error::Unauthenticated)?;
+
+        if !allow_local
+            && row.try_get::<String, _>("provider").db()? == Provider::Local.key()
+        {
+            return Err(Error::Unauthenticated);
+        }
+
+        session(&row)
+    }
+
+    pub async fn sessions(&mut self, user_id: &str) -> Result<Vec<Session>> {
+        sqlx::query(
+            "SELECT s.id, s.user_id, u.name, u.email, s.device, s.created_at
+             FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.user_id = $1 AND s.expires_at > $2 ORDER BY s.created_at DESC",
+        )
+        .bind(user_id)
+        .bind(now())
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(session)
+        .collect()
+    }
+
+    pub async fn revoke_session(&mut self, user_id: &str, session_id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM sessions WHERE id = $1 AND user_id = $2")
+            .bind(session_id)
+            .bind(user_id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(())
+    }
+
+    pub async fn save_challenge(
+        &mut self,
+        challenge: &mind_domain::LoginChallenge,
+    ) -> Result<()> {
+        sqlx::query("DELETE FROM login_challenges WHERE expires_at <= $1")
+            .bind(now())
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        sqlx::query(
+            "INSERT INTO login_challenges
+             (state_hash, nonce, verifier, invitation, return_to, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(digest(&challenge.state))
+        .bind(&challenge.nonce)
+        .bind(&challenge.verifier)
+        .bind(&challenge.invitation)
+        .bind(&challenge.return_to)
+        .bind(now() + 600_000)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(())
+    }
+
+    pub async fn consume_challenge(
+        &mut self,
+        state: &str,
+    ) -> Result<mind_domain::LoginChallenge> {
+        let row = sqlx::query(
+            "DELETE FROM login_challenges WHERE state_hash = $1 AND expires_at > $2
+             RETURNING nonce, verifier, invitation, return_to",
+        )
+        .bind(digest(state))
+        .bind(now())
+        .fetch_optional(&mut *self.tx)
+        .await
+        .db()?
+        .ok_or(Error::Unauthenticated)?;
+
+        Ok(mind_domain::LoginChallenge {
+            state: state.into(),
+            nonce: row.try_get("nonce").db()?,
+            verifier: row.try_get("verifier").db()?,
+            invitation: row.try_get("invitation").db()?,
+            return_to: row.try_get("return_to").db()?,
+        })
+    }
+}
