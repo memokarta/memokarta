@@ -1,0 +1,75 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource-variable/inter';
+@import './styles/theme.css';
+@import './styles/account.css';
+
+@layer base {
+  * { @apply border-border; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-background text-foreground font-sans antialiased; font-size: 14px; letter-spacing: -.012em; }
+  button:not(:disabled), select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-ring); outline-offset: 3px; }
+  button, a { touch-action: manipulation; }
+  button, input, select, textarea { font: inherit; }
+  button:disabled { opacity: .46; }
+  input:not([type='checkbox'],[type='radio'],[type='color'],[type='range'],[type='file']), textarea, select {
+    background: var(--surface);
+    border: 1px solid var(--color-input);
+    border-radius: 10px;
+    box-shadow: var(--field-shadow);
+    width: 100%;
+    min-width: 0;
+    padding: 10px 12px;
+    line-height: 1.45;
+    transition: border-color .16s, box-shadow .16s;
+  }
+  input:is([type='checkbox'],[type='radio']) { height: 16px; width: 16px; accent-color: var(--color-primary); }
+  input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: none;
+    border-color: var(--color-ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb,var(--color-ring) 16%, transparent);
+  }
+  textarea { resize: vertical; }
+  h1, h2, h3 { font-weight: 650; letter-spacing: -.03em; line-height: 1.25; }
+  h1 { font-size: 28px; }
+  h2 { font-size: 20px; }
+  h3 { font-size: 15px; }
+  small { font-size: 12px; color: var(--subtle); }
+  kbd { font-size: 11px; font-family: inherit; opacity: .72; padding-inline: 3px; }
+  svg { flex-shrink: 0; }
+  :lang(ru) { font-variant-ligatures: contextual; }
+}
+
+@layer components {
+  .centered { flex: 1; min-height: 100dvh; display: grid; align-content: center; justify-items: center; text-align: center; gap: 18px; padding: 24px; }
+  .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .row { display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .between { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+  .rule { height: 1px; border: 0; background: var(--line); flex-shrink: 0; }
+  .hint { color: var(--subtle); font-size: 13px; line-height: 1.6; }
+  .field { font-weight: 500; font-size: 13px; display: grid; gap: 7px; }
+  .field input, .field textarea, .field select { font-weight: 420; font-size: 14px; }
+  .notice { position: fixed; bottom: 106px; left: 50%; display: flex; align-items: center; gap: 18px; transform: translateX(-50%); background: var(--color-foreground); color: var(--surface); padding: 10px 14px; font-size: 13px; border-radius: 12px; box-shadow: var(--float-shadow); z-index: 110; width: max-content; max-width: 90vw; }
+  .avatar { display: inline-grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; line-height: 1; color: #24271b; background: #d7ed88; border-radius: 50%; font-size: 12px; font-weight: 670; letter-spacing: -.03em; }
+  .mark { flex-shrink: 0; }
+  .dots { background-color: var(--canvas); background-image: radial-gradient(var(--dots) 1px, transparent 1px); background-size: 23px 23px; }
+}
+
+[data-slot="dialog-content"] { border-radius: 19px; padding: 24px; max-height: 90dvh; overflow-y: auto; }
+[data-slot="dropdown-menu-content"] { border-radius: 14px; padding: 6px; min-width: 180px; box-shadow: var(--float-shadow); }
+[data-slot="dropdown-menu-item"] { border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+[data-slot="button"] { border-radius: 9px; font-weight: 550; }
+[data-slot="button"]:active:not(:disabled) { transform: scale(.965); }
+[data-slot="sheet-content"].panel { width: min(440px, 100vw); max-width: none; padding: 26px; overflow: auto; }
+[data-slot="sheet-content"] > :not(.flex-1) { flex-shrink: 0; }
+[data-slot="dialog-overlay"], [data-slot="sheet-overlay"] { background: #13141b43; backdrop-filter: blur(1.5px); }
+[data-slot="sheet-title"], [data-slot="dialog-title"] { font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+[data-slot="tooltip-content"] { max-width: 300px; }
+@media (max-width: 660px) {
+  input, textarea, select, .field input, .field textarea, .field select { font-size: 16px; }
+  [data-slot="sheet-content"].panel { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}

@@ -1,0 +1,58 @@
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: 'Inter Variable', sans-serif;
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-muted-foreground: var(--subtle);
+  --color-muted: var(--soft);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-primary: var(--blue);
+  --color-primary-foreground: var(--on-blue);
+  --color-ring: var(--blue);
+  --color-accent: var(--soft);
+  --color-accent-foreground: var(--ink);
+  --color-secondary: var(--soft);
+  --color-secondary-foreground: var(--ink);
+  --color-destructive: var(--danger);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+}
+
+:root {
+  color-scheme: light;
+  --surface: #fff;
+  --canvas: #f7f7f5;
+  --dots: #d7d7d3;
+  --ink: #1d1e20;
+  --subtle: #68696e;
+  --line: #e6e6e4;
+  --line-strong: #d6d7da;
+  --soft: #f2f2f1;
+  --blue: #2953f4;
+  --on-blue: white;
+  --wash: #eef2ff;
+  --danger: #ca3646;
+  --field-shadow: 0 1px 2px #19191907;
+  --float-shadow: 0 1px 3px #1c1d210e, 0 5px 16px #19191d0a, 0 15px 40px #19191d09;
+  --node-shadow: 0 2px 3px #15151509, 0 6px 12px #15151506;
+}
+
+.dark {
+  color-scheme: dark;
+  --surface: #262628;
+  --canvas: #19191b;
+  --dots: #363639;
+  --ink: #f5f5f3;
+  --subtle: #b1b1b5;
+  --line: #39393b;
+  --line-strong: #48484c;
+  --soft: #343436;
+  --blue: #86a7ff;
+  --on-blue: #111;
+  --wash: #343952;
+  --danger: #ff8b95;
+  --float-shadow: 0 1px 4px #0002, 0 6px 18px #0003;
+  --node-shadow: 0 2px 4px #0002, 0 8px 16px #0001;
+}

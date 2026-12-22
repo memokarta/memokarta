@@ -1,0 +1,26 @@
+.signin { display: grid; grid-template-columns: minmax(420px, 43%) 1fr; min-height: 100dvh; }
+.signin-panel { display: flex; flex-direction: column; padding: clamp(24px, 3.5vw, 56px); }
+.brand { font-size: 19px; font-weight: 780; letter-spacing: -.055em; }
+.signin-inner { width: min(100%, 368px); margin: auto; padding: 54px 0 94px; gap: 26px; }
+.signin-inner h1 { font-size: clamp(34px, 3.35vw, 54px); line-height: 1.08; letter-spacing: -.063em; font-weight: 640; }
+.signin-inner p { line-height: 1.55; font-size: 15px; }
+.signin-inner input:not([type="hidden"]), .signin-inner [data-slot=button] { height: 46px; }
+.signin-inner .hint { font-size: 12px; color: var(--subtle); }
+.signin-inner form button { margin-top: 6px; }
+.paper-scene { overflow: hidden; display: grid; place-items: center; margin: 14px 14px 14px 0; border-radius: 26px; border: 1px solid var(--line); }
+.scene-stage { position: relative; aspect-ratio: 600 / 560; width: min(90%, 720px); container-type: inline-size; }
+.scene-lines { width: 100%; color: var(--ink); }
+.scene-stage>div { position: absolute; }
+.photo, .idea { box-shadow: 0 2px 6px #0001, 0 22px 30px #1b203820; }
+.photo { width: 46%; left: 13%; top: 21%; background: white; border-radius: 2.6cqw; padding: 1.8cqw; }
+.idea { width: 37%; left: 53%; top: 22%; padding: 6cqw 2cqw; background: #fff591; border-radius: 2cqw 2cqw 6cqw 2cqw; }
+.idea:before { content:""; position: absolute; top:-2cqw; left: 27%; width: 44%; height: 5.2cqw; transform: rotate(-15deg); background: #fffa; border-inline: 2px dashed #0001; }
+.sticker { width: 22%; top: 59%; left: 45%; filter: drop-shadow(0 6px 6px #0002); }
+.scene-cursor { top: 62%; left: 67%; font-size: 2.55cqw; color: white; font-weight: 600; }
+.scene-cursor svg { width: 5cqw; height: 5cqw; }
+.scene-cursor span { display:block; margin: -1cqw 0 0 3cqw; background: #2d51fc; border-radius: .6cqw 2cqw 2cqw 2cqw; padding: 1cqw 2cqw; }
+@media (max-width: 820px) {
+  .signin { display: flex; }
+  .signin-panel { width: 100%; }
+  .paper-scene { display: none; }
+}
