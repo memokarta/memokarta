@@ -276,13 +276,14 @@ impl BoardService for Boards {
     ) -> ServiceResult<impl connectrpc::Encodable<ListSharesResponse> + Send + use<'a>>
     {
         let session = session(&ctx)?;
-        let shares = self
+        let (shares, can_create) = self
             .0
             .shares(&session.user, request.id)
             .await
             .map_err(failure)?;
 
         Response::ok(ListSharesResponse {
+            can_create,
             shares: shares
                 .into_iter()
                 .map(|share| Share {

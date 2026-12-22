@@ -182,6 +182,11 @@ async fn contract(url: &str) -> Result<()> {
     );
     assert_eq!(restored.version, 3);
 
+    let direct = app.create_share(&owner, &doc, false).await?;
+    let document_link = direct.rsplit('/').next().unwrap();
+
+    assert!(app.read_share(document_link, "").await.is_ok());
+
     app.set_visibility(
         &owner,
         &board,
@@ -189,6 +194,27 @@ async fn contract(url: &str) -> Result<()> {
         Vec::new(),
     )
     .await?;
+
+    assert!(app.read_share(document_link, "").await.is_err());
+    assert!(
+        app.create_share(&owner, &doc, false)
+            .await
+            .is_err()
+    );
+
+    let history = app.history(&other, &org.home).await?;
+    let original = history.last().unwrap();
+
+    assert!(matches!(
+        app.restore(
+            &other,
+            &org.home,
+            &original.id,
+            history[0].version,
+        )
+        .await,
+        Err(Error::Forbidden)
+    ));
 
     assert!(app.inspect(&other, &note).await.is_err());
     let (cards, picked) = app.collection(&other, &collection).await?;
@@ -217,6 +243,12 @@ async fn contract(url: &str) -> Result<()> {
         2
     );
 
+    assert!(
+        app.create_share(&viewer, &doc, false)
+            .await
+            .is_err()
+    );
+
     let shared = app
         .create_share(&owner, &org.home, true)
         .await?;
@@ -231,6 +263,8 @@ async fn contract(url: &str) -> Result<()> {
         vec![],
     )
     .await?;
+
+    assert!(app.read_share(document_link, "").await.is_err());
 
     let PublicView::Document(public) = app.read_share(token, &doc).await? else {
         panic!("Expected a shared document")
@@ -251,7 +285,11 @@ async fn contract(url: &str) -> Result<()> {
         .is_err()
     );
 
-    for share in app.shares(&owner, &org.home).await? {
+    let (links, can_create) = app.shares(&owner, &org.home).await?;
+
+    assert!(can_create);
+
+    for share in links {
         app.revoke_share(&owner, &share.id).await?;
     }
 

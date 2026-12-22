@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { cache, refreshBoard, refreshSession } from './api'
+import { cache, refreshBoard } from './api'
 
 type SyncMessage = {
   type: 'sync'
@@ -103,9 +103,8 @@ export function usePresence(board: string, enabled: boolean) {
             break
           case 'access':
           case 'unavailable':
-            cache.removeQueries({ queryKey: ['item'] })
-            void refreshSession()
-            void refreshBoard(board)
+            cache.removeQueries({ type: 'inactive' })
+            void cache.invalidateQueries()
             break
           case 'refresh':
             if (debounce === undefined) {

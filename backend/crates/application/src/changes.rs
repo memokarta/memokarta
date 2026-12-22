@@ -271,12 +271,6 @@ impl App {
         apply_edges(&mut next, &changes, &allowed)?;
         next.retain(|_| true);
 
-        for place in next.placements.values_mut() {
-            if changes.remove.contains(&place.group_id) {
-                place.group_id.clear();
-            }
-        }
-
         board.state = save_layout(&board.state, &next)?;
         advance(&mut board);
 

@@ -85,8 +85,8 @@ export function Privacy({
           })}
       <p className="hint">
         {t(
-          'Changing access revokes direct public links. Parent board restrictions still apply.',
-          'При смене доступа прямые публичные ссылки отключатся. Ограничения родительской доски сохранятся.',
+          'Restricting access turns off public links to this item and everything inside it.',
+          'Если ограничить доступ, публичные ссылки на объект и его содержимое перестанут работать.',
         )}
       </p>
     </section>
@@ -143,22 +143,31 @@ export function Sharing({ item }: { item: Item }) {
           {t('Include nested boards', 'Включить вложенные доски')}
         </label>
       )}
-      <Button
-        disabled={busy || item.visibility !== 'workspace'}
-        onClick={create}
-      >
+      <Button disabled={busy || !data?.canCreate} onClick={create}>
         <Link2 />
         {t('Create read-only link', 'Создать ссылку для просмотра')}
       </Button>
-      {item.visibility !== 'workspace' && (
+      {data && !data.canCreate && (
         <p className="hint">
           {t(
-            'Make this item visible to the workspace before sharing it publicly.',
-            'Сначала откройте доступ участникам пространства.',
+            'Public links require workspace access to this item and all its parent boards.',
+            'Для публичной ссылки объект и все родительские доски должны быть открыты участникам пространства.',
           )}
         </p>
       )}
-      {url && <CopyField value={url} />}
+      {url && data?.canCreate && data.shares.length > 0 && (
+        <>
+          <CopyField value={url} />
+          <a
+            className="text-sm text-primary"
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('Preview as a visitor', 'Посмотреть как гость')}
+          </a>
+        </>
+      )}
       {data?.shares.map((share) => (
         <div key={share.id} className="between">
           <div>

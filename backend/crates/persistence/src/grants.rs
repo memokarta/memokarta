@@ -91,6 +91,23 @@ impl Store {
         Ok(())
     }
 
+    pub async fn shareable(&mut self, item: &str) -> Result<bool> {
+        let restricted = sqlx::query_scalar::<_, i64>(
+            "WITH RECURSIVE ancestors(parent, visibility) AS (
+                SELECT parent, visibility FROM items WHERE id = $1
+                UNION ALL
+                SELECT i.parent, i.visibility FROM items i JOIN ancestors a ON i.id = a.parent
+             )
+             SELECT COUNT(*) FROM ancestors WHERE visibility <> 'workspace'",
+        )
+        .bind(item)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(restricted == 0)
+    }
+
     pub async fn create_share(
         &mut self,
         user: &User,

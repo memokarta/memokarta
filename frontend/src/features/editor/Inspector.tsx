@@ -351,7 +351,7 @@ export function Inspector({
     queryFn: () => boardApi.getItem({ id }),
     staleTime: 0,
   })
-  const item = query.data?.item
+  const item = query.error ? undefined : query.data?.item
   const rich = item?.kind === 'document' || item?.kind === 'collection'
 
   function refresh() {
@@ -465,25 +465,26 @@ export function Inspector({
               </>
             )}
             <hr className="rule" />
-            {editable && (item.canManage || item.kind === 'board') && (
-              <details>
-                <summary className="p-2 font-medium">
-                  {t('Sharing and access', 'Доступ и ссылки')}
-                </summary>
-                <div className="stack mt-3">
-                  {item.canManage && editable && (
-                    <Privacy
-                      item={item}
-                      workspaceId={workspaceId}
-                      changed={refresh}
-                    />
-                  )}
-                  {editable && ['board', 'document'].includes(item.kind) && (
-                    <Sharing item={item} />
-                  )}
-                </div>
-              </details>
-            )}
+            {editable &&
+              (item.canManage || ['board', 'document'].includes(item.kind)) && (
+                <details>
+                  <summary className="p-2 font-medium">
+                    {t('Sharing and access', 'Доступ и ссылки')}
+                  </summary>
+                  <div className="stack mt-3">
+                    {item.canManage && editable && (
+                      <Privacy
+                        item={item}
+                        workspaceId={workspaceId}
+                        changed={refresh}
+                      />
+                    )}
+                    {editable && ['board', 'document'].includes(item.kind) && (
+                      <Sharing item={item} />
+                    )}
+                  </div>
+                </details>
+              )}
             <Button variant="outline" onClick={() => setHistory(!history)}>
               <History />
               {t('Version history', 'История версий')}

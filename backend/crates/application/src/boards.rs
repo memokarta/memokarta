@@ -275,6 +275,27 @@ impl App {
         .await?;
 
         check_version(&item, version)?;
+
+        if item.is_board() {
+            store.load_state(&mut item).await?;
+
+            let current = layout(&item.state)?;
+            let visible: HashSet<_> = store
+                .visible_children(&item, &actor.user().id)
+                .await?
+                .into_iter()
+                .map(|child| child.id)
+                .collect();
+
+            if current
+                .placements
+                .values()
+                .any(|place| !visible.contains(&place.item_id))
+            {
+                return Err(Error::Forbidden);
+            }
+        }
+
         store.restore_state(&mut item, revision).await?;
 
         if item.is_board() {

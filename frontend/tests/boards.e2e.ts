@@ -69,6 +69,19 @@ test('invite an editor, collaborate, share a nested board, revoke access', async
 
   const boardId = new URL(page.url()).pathname.split('/').pop()
   const { board } = await rpc(page, 'BoardService/GetBoard', { id: boardId })
+
+  await editor.locator('.kind-note').click()
+  await button(editor, 'Details').click()
+  await expect(second).toHaveValue('🪴 Запуск tomorrow')
+  await rpc(page, 'BoardService/SetVisibility', {
+    id: board.items[0].id,
+    visibility: 'private',
+  })
+  await expect(editor.getByText('This item is unavailable.')).toBeVisible()
+  await expect(second).toHaveCount(0)
+  await expect(editor.locator('.kind-note')).toHaveCount(0)
+  await button(editor, 'Close').click()
+
   const { members } = await rpc(page, 'WorkspaceService/GetMembers', {
     workspaceId: board.workspaceId,
   })

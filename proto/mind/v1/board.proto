@@ -189,6 +189,7 @@ message ListSharesRequest {
 
 message ListSharesResponse {
   repeated Share shares = 1;
+  bool can_create = 2;
 }
 
 message RevokeShareRequest {

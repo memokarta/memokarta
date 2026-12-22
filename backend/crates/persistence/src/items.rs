@@ -411,11 +411,20 @@ impl Store {
                 .db()?;
         }
 
-        sqlx::query("DELETE FROM shares WHERE item_id = $1")
+        if item.visibility != "workspace" {
+            sqlx::query(
+                "WITH RECURSIVE subtree(id) AS (
+                    SELECT id FROM items WHERE id = $1
+                    UNION ALL
+                    SELECT i.id FROM items i JOIN subtree s ON i.parent = s.id
+                 )
+                 DELETE FROM shares WHERE item_id IN (SELECT id FROM subtree)",
+            )
             .bind(&item.id)
             .execute(&mut *self.tx)
             .await
             .db()?;
+        }
 
         Ok(())
     }

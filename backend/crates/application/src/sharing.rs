@@ -18,6 +18,13 @@ fn redact(item: &mut Item) {
     item.state.clear();
 }
 
+async fn shareable(store: &mut Store, item: &Item) -> Result<bool> {
+    Ok(matches!(
+        item.kind.as_str(),
+        "board" | "document"
+    ) && store.shareable(&item.id).await?)
+}
+
 pub(crate) async fn share_scope(
     store: &mut Store,
     token: &str,
@@ -31,7 +38,7 @@ pub(crate) async fn share_scope(
     )
     .await?;
 
-    if !workspace.role.can_edit() || item.visibility != "workspace" {
+    if !workspace.role.can_edit() || !shareable(store, &item).await? {
         return Err(Error::NotFound);
     }
 
@@ -60,11 +67,7 @@ impl App {
         )
         .await?;
 
-        if !matches!(
-            item.kind.as_str(),
-            "board" | "document"
-        ) || item.visibility != "workspace"
-        {
+        if !shareable(&mut store, &item).await? {
             return Err(Error::Forbidden);
         }
 
@@ -81,10 +84,9 @@ impl App {
         ))
     }
 
-    pub async fn shares(&self, user: &User, id: &str) -> Result<Vec<Share>> {
+    pub async fn shares(&self, user: &User, id: &str) -> Result<(Vec<Share>, bool)> {
         let mut store = self.db.begin().await?;
-
-        access(
+        let (workspace, item) = access(
             &mut store,
             &Actor::Human(user.clone()),
             id,
@@ -92,7 +94,12 @@ impl App {
         )
         .await?;
 
-        store.list_shares(user, id).await
+        let can_create = workspace.role.can_edit() && shareable(&mut store, &item).await?;
+
+        Ok((
+            store.list_shares(user, id).await?,
+            can_create,
+        ))
     }
 
     pub async fn revoke_share(&self, user: &User, id: &str) -> Result<()> {

@@ -155,6 +155,21 @@ impl Layout {
         self.placements
             .retain(|_, placement| visible(placement));
 
+        let orphans: Vec<_> = self
+            .placements
+            .values()
+            .filter(|place| {
+                !place.group_id.is_empty() && !self.placements.contains_key(&place.group_id)
+            })
+            .map(|place| place.id.clone())
+            .collect();
+
+        for id in orphans {
+            if let Some(place) = self.placements.get_mut(&id) {
+                place.group_id.clear();
+            }
+        }
+
         self.connections.retain(|_, edge| {
             self.placements.contains_key(&edge.source)
                 && self.placements.contains_key(&edge.target)
