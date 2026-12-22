@@ -1,26 +1,76 @@
 import { createClient } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
-import { QueryClient, useQuery } from '@tanstack/react-query'
+import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { McpService } from '@/gen/mind/v1/mcp_pb'
 import { BoardService } from '@/gen/mind/v1/board_pb'
-import { WorkspaceService } from '@/gen/mind/v1/workspace_pb'
+import {
+  WorkspaceService,
+  type GetSessionResponse,
+} from '@/gen/mind/v1/workspace_pb'
+import { canRetry } from './failure'
+import { dismiss, reportQuery } from './notice'
 
 const transport = createConnectTransport({ baseUrl: '/rpc' })
 
 export const workspaceApi = createClient(WorkspaceService, transport)
 export const boardApi = createClient(BoardService, transport)
 export const mcpApi = createClient(McpService, transport)
+const failures = new WeakMap<object, number>()
+
 export const cache = new QueryClient({
+  queryCache: new QueryCache({
+    onError(error, query) {
+      const recoverable = canRetry(error)
+
+      // TanStack retains data after a failed refetch, even for revoked access.
+      if (!recoverable && query.state.data !== undefined) {
+        query.setState({ data: undefined, dataUpdatedAt: 0 })
+      }
+
+      if (query.meta?.page && query.state.data === undefined) return
+
+      const retry = () => {
+        void cache.refetchQueries({
+          queryKey: query.queryKey,
+          exact: true,
+          type: 'active',
+        })
+      }
+      const id = reportQuery(error, recoverable ? retry : undefined)
+
+      failures.set(query, id)
+    },
+    onSuccess(_, query) {
+      const id = failures.get(query)
+
+      if (id) {
+        dismiss(id)
+        failures.delete(query)
+      }
+    },
+  }),
   defaultOptions: {
-    queries: { retry: false, staleTime: 10_000 },
-    mutations: { retry: false },
+    queries: { retry: false, staleTime: 10_000, networkMode: 'always' },
+    mutations: { retry: false, networkMode: 'always' },
   },
 })
 
 export function useSession() {
   return useQuery({
     queryKey: ['session'],
-    queryFn: () => workspaceApi.getSession({}),
+    meta: { page: true },
+    queryFn: async () => {
+      const current = cache.getQueryData<GetSessionResponse>(['session'])
+      const next = await workspaceApi.getSession({})
+
+      if (current?.user && current.user.id !== next.user?.id) {
+        cache.removeQueries({
+          predicate: (query) => query.queryKey[0] !== 'session',
+        })
+      }
+
+      return next
+    },
     staleTime: 0,
     refetchOnWindowFocus: true,
   })

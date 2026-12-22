@@ -4,7 +4,9 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Search as Lens, Share2 } from 'lucide-react'
 import type { GetSessionResponse } from '@/gen/mind/v1/workspace_pb'
 import type { Item } from '@/gen/mind/v1/board_pb'
-import { IconButton, Loading, Failure, Modal } from '@/components/kit'
+import { IconButton, Modal, Panel } from '@/components/kit'
+import { PageShimmer, RowShimmers } from '@/components/Shimmer'
+import { FailurePage } from './FailurePage'
 import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { boardApi, refreshBoard } from '@/lib/api'
@@ -31,6 +33,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
   const itemId = params.get('item')
   const query = useQuery({
     queryKey: ['board', boardId],
+    meta: { page: true },
     queryFn: async () => (await boardApi.getBoard({ id: boardId })).board!,
     staleTime: 0,
   })
@@ -39,6 +42,10 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
   function inspect(id: string) {
     show(undefined)
     setParams({ item: id })
+  }
+
+  function closeInspector() {
+    setParams({}, { replace: true })
   }
 
   function open(item: Item) {
@@ -50,15 +57,20 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
     }
   }
 
-  if (query.error) return <Failure error={query.error} />
-  if (!board) return <Loading />
+  if (!board && query.error) {
+    return (
+      <FailurePage error={query.error} retry={query.refetch} subject="board" />
+    )
+  }
+
+  if (!board) return <PageShimmer board />
 
   const workspace = session.workspaces.find(
     (space) => space.id === board.workspaceId,
   )
   const current = board.board!
 
-  if (!workspace) return <Failure error={new Error('Workspace unavailable')} />
+  if (!workspace) return <FailurePage status={404} subject="board" />
 
   return (
     <>
@@ -133,7 +145,13 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
         </Modal>
       )}
       {itemId && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <Panel title={t('Details', 'Сведения')} close={closeInspector}>
+              <RowShimmers />
+            </Panel>
+          }
+        >
           <Inspector
             key={itemId}
             id={itemId}
@@ -141,7 +159,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
             boardId={boardId}
             workspaceId={workspace.id}
             editable={board.canEdit}
-            close={() => setParams({}, { replace: true })}
+            close={closeInspector}
             open={open}
           />
         </Suspense>

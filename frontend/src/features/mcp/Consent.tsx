@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { GetSessionResponse } from '@/gen/mind/v1/workspace_pb'
 import { Button } from '@/components/ui/button'
-import { Failure, Loading, Mark } from '@/components/kit'
+import { Mark } from '@/components/kit'
+import { PageShimmer } from '@/components/Shimmer'
+import { FailurePage } from '@/app/FailurePage'
 import { LanguageSwitch, useText } from '@/lib/locale'
 import { workspaceName } from '@/features/account/WorkspaceMenu'
 import { report } from '@/lib/notice'
@@ -13,7 +15,7 @@ const url = '/auth/consent' + location.search
 async function request() {
   const response = await fetch(url)
 
-  if (!response.ok) throw new Error('Invalid consent request')
+  if (!response.ok) throw response
 
   return (await response.json()) as {
     name: string
@@ -24,7 +26,12 @@ async function request() {
 
 export function Consent({ session }: { session: GetSessionResponse }) {
   const t = useText()
-  const query = useQuery({ queryKey: ['consent', url], queryFn: request })
+  const query = useQuery({
+    queryKey: ['consent', url],
+    queryFn: request,
+    meta: { page: true },
+    gcTime: 0,
+  })
   const [workspace, setWorkspace] = useState('')
   const [selected, choose] = useState<string[]>(['knowledge:read'])
   const [busy, setBusy] = useState(false)
@@ -40,7 +47,7 @@ export function Consent({ session }: { session: GetSessionResponse }) {
         body: JSON.stringify({ workspace, scopes: selected, approve }),
       })
 
-      if (!response.ok) throw new Error('Authorization failed')
+      if (!response.ok) throw response
 
       const { redirect } = await response.json()
       location.replace(redirect)
@@ -50,8 +57,11 @@ export function Consent({ session }: { session: GetSessionResponse }) {
     }
   }
 
-  if (query.error) return <Failure error={query.error} />
-  if (!data) return <Loading />
+  if (!data && query.error) {
+    return <FailurePage error={query.error} retry={query.refetch} />
+  }
+
+  if (!data) return <PageShimmer />
 
   return (
     <main className="centered dots">
@@ -100,7 +110,7 @@ export function Consent({ session }: { session: GetSessionResponse }) {
             'Доступ распространяется на видимые вам личные материалы в этом пространстве. Подключайте только доверенных клиентов.',
           )}
         </p>
-        <div className="row">
+        <div className="row" aria-busy={busy}>
           <Button
             className="flex-1"
             variant="outline"

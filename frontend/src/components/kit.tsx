@@ -1,5 +1,4 @@
 import type { ComponentProps, ReactNode } from 'react'
-import { LoaderCircle } from 'lucide-react'
 import icon from '../../../assets/icon.svg'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -10,7 +9,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useText } from '@/lib/locale'
-import { describe, notify } from '@/lib/notice'
+import { notify, warn } from '@/lib/notice'
 
 export function Mark() {
   return <img className="mark" src={icon} width={32} height={32} alt="MIND" />
@@ -97,33 +96,6 @@ export function Panel({ title, close, children, className }: Overlay) {
   )
 }
 
-export function Loading() {
-  const t = useText()
-
-  return (
-    <div className="centered">
-      <LoaderCircle
-        aria-label={t('Loading', 'Загрузка')}
-        className="animate-spin"
-      />
-    </div>
-  )
-}
-
-export function Failure({ error }: { error: unknown }) {
-  const t = useText()
-
-  return (
-    <div className="centered">
-      <Mark />
-      <p>{describe(error, t)}</p>
-      <Button asChild>
-        <a href="/">{t('Return home', 'На главную')}</a>
-      </Button>
-    </div>
-  )
-}
-
 export function CopyField({ value }: { value: string }) {
   const t = useText()
 
@@ -147,6 +119,12 @@ export function CopyField({ value }: { value: string }) {
             notify(t('Copied', 'Скопировано'))
           } catch {
             field.focus()
+            warn(
+              t(
+                'Could not copy. Select the text and copy it manually.',
+                'Не удалось скопировать. Выделите текст и скопируйте вручную.',
+              ),
+            )
           }
         }}
       >

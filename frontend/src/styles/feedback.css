@@ -1,0 +1,83 @@
+.shimmer {
+  display: block;
+  background: linear-gradient(
+    100deg,
+    var(--line) 25%,
+    var(--soft) 45%,
+    var(--line) 65%
+  );
+  background-size: 240% 100%;
+  border-radius: 6px;
+  animation: shimmer 1.55s linear infinite;
+}
+
+@keyframes shimmer {
+  from { background-position: 110% 0; }
+  to { background-position: -65% 0; }
+}
+
+.snackbars {
+  position: fixed;
+  inset: auto 0 max(22px, env(safe-area-inset-bottom)) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 110;
+  outline: 0;
+  pointer-events: none;
+}
+
+body:has(.board-root):not(:has([role='dialog'])) .snackbars {
+  bottom: max(92px, env(safe-area-inset-bottom));
+}
+
+.snackbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(460px, 100vw - 24px);
+  padding: 8px 10px 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--float-shadow);
+  pointer-events: auto;
+  animation: snackbar-in .16s ease-out;
+}
+
+.snackbar-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.snackbar[data-tone='error'] > svg,
+.snackbar[data-tone='warning'] > svg {
+  color: var(--danger);
+}
+
+.snackbar > button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding-inline: 5px;
+  border-radius: 8px;
+  color: var(--blue);
+}
+
+.snackbar > button:last-child { color: var(--subtle); }
+.snackbar > button:hover { background: var(--soft); }
+
+@keyframes snackbar-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer, .snackbar { animation: none; }
+}

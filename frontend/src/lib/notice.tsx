@@ -1,44 +1,68 @@
 import { Code, ConnectError } from '@connectrpc/connect'
-import { useEffect } from 'react'
-import { X } from 'lucide-react'
+import { CircleAlert, CircleCheck, TriangleAlert, X } from 'lucide-react'
+import { Toast } from 'radix-ui'
+import { type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { useText, type Translate } from './locale'
+import { failureStatus } from './failure'
 
-type Notice = { text?: string; error?: unknown; time: number }
+type Notice = {
+  id: number
+  tone: 'success' | 'warning' | 'error'
+  text?: string
+  error?: unknown
+  retry?: () => void
+}
 
-const useNotice = create<Notice>(() => ({ time: 0 }))
+const useNotices = create<{ notices: Notice[] }>(() => ({ notices: [] }))
+let nextId = 0
+
+function enqueue(notice: Omit<Notice, 'id'>) {
+  const id = ++nextId
+
+  useNotices.setState(({ notices }) => {
+    const different = notices.filter((item) =>
+      notice.text
+        ? item.text !== notice.text
+        : item.text ||
+          failureStatus(item.error) !== failureStatus(notice.error),
+    )
+
+    return { notices: [...different.slice(-2), { ...notice, id }] }
+  })
+
+  return id
+}
+
+export function dismiss(id: number) {
+  useNotices.setState(({ notices }) => ({
+    notices: notices.filter((notice) => notice.id !== id),
+  }))
+}
 
 export function notify(text: string) {
-  useNotice.setState({ text, error: undefined, time: performance.now() })
+  enqueue({ tone: 'success', text })
+}
+
+export function warn(text: string) {
+  return enqueue({ tone: 'warning', text })
 }
 
 export function report(error: unknown) {
-  useNotice.setState({ text: undefined, error, time: performance.now() })
+  enqueue({ tone: 'error', error })
+}
+
+export function reportQuery(error: unknown, retry?: () => void) {
+  return enqueue({ tone: 'error', error, retry })
 }
 
 export function describe(error: unknown, t: Translate) {
-  if (error instanceof ConnectError) {
-    switch (error.code) {
-      case Code.Unauthenticated:
-        return t('Please sign in again.', 'Войдите снова.')
-      case Code.PermissionDenied:
-        return t(
-          'You do not have permission for this action.',
-          'Для этого действия нет доступа.',
-        )
-      case Code.NotFound:
-        return t('This item is unavailable.', 'Этот объект недоступен.')
-      case Code.Aborted:
-        return t(
-          'This changed since you opened it. Reload and try again.',
-          'Данные изменились. Обновите страницу и повторите попытку.',
-        )
-      case Code.InvalidArgument:
-        return t(
-          'Check the values and try again.',
-          'Проверьте данные и повторите попытку.',
-        )
-    }
+  if (error instanceof ConnectError && error.code === Code.Aborted) {
+    return t(
+      'This changed since you opened it. Reload and try again.',
+      'Данные изменились. Обновите страницу и повторите попытку.',
+    )
   }
 
   if (error instanceof Error && error.message === 'upload') {
@@ -48,36 +72,100 @@ export function describe(error: unknown, t: Translate) {
     )
   }
 
-  return t(
-    'Could not complete the request. Please try again.',
-    'Не удалось выполнить запрос. Попробуйте ещё раз.',
+  switch (failureStatus(error)) {
+    case 400:
+      return t(
+        'Check the values and try again.',
+        'Проверьте данные и повторите попытку.',
+      )
+    case 401:
+      return t('Please sign in again.', 'Войдите снова.')
+    case 403:
+      return t(
+        'You do not have permission for this action.',
+        'Для этого действия нет доступа.',
+      )
+    case 404:
+      return t('This item is unavailable.', 'Этот объект недоступен.')
+    case 429:
+      return t(
+        'Too many requests. Try again in a moment.',
+        'Слишком много запросов. Попробуйте чуть позже.',
+      )
+    case 503:
+      return t(
+        'MIND is temporarily unavailable.',
+        'Сервис MIND временно недоступен.',
+      )
+    default:
+      return t(
+        'Could not complete the request. Please try again.',
+        'Не удалось выполнить запрос. Попробуйте ещё раз.',
+      )
+  }
+}
+
+export function ActionSnackbar({
+  message,
+  children,
+}: {
+  message: string
+  children: ReactNode
+}) {
+  return (
+    <div className="snackbar" data-tone="warning" role="alert">
+      <TriangleAlert size={18} />
+      <span className="snackbar-text">{message}</span>
+      <div className="row gap-1">{children}</div>
+    </div>
   )
 }
 
-function clear() {
-  useNotice.setState({ time: 0 })
-}
-
 export function Notices() {
-  const notice = useNotice()
+  const notices = useNotices((state) => state.notices)
   const t = useText()
+  const label = t('Notifications', 'Уведомления')
+  const retry = t('Retry', 'Повторить')
 
-  useEffect(() => {
-    if (!notice.time) return
+  return createPortal(
+    <Toast.Provider label={label}>
+      {notices.map((notice) => {
+        const { id, tone } = notice
+        const Icon =
+          tone === 'success'
+            ? CircleCheck
+            : tone === 'error'
+              ? CircleAlert
+              : TriangleAlert
 
-    const timer = window.setTimeout(clear, 5500)
-
-    return () => clearTimeout(timer)
-  }, [notice.time])
-
-  if (!notice.time) return null
-
-  return (
-    <div role="status" className="notice">
-      {notice.text ?? describe(notice.error, t)}
-      <button aria-label={t('Dismiss', 'Скрыть')} onClick={clear}>
-        <X size={15} />
-      </button>
-    </div>
+        return (
+          <Toast.Root
+            key={id}
+            className="snackbar"
+            data-tone={tone}
+            type={tone === 'success' ? 'background' : 'foreground'}
+            duration={tone === 'success' ? 3500 : 8500}
+            onOpenChange={(open) => {
+              if (!open) dismiss(id)
+            }}
+          >
+            <Icon size={18} />
+            <Toast.Description className="snackbar-text">
+              {notice.text ?? describe(notice.error, t)}
+            </Toast.Description>
+            {notice.retry && (
+              <Toast.Action altText={retry} onClick={notice.retry}>
+                {retry}
+              </Toast.Action>
+            )}
+            <Toast.Close aria-label={t('Dismiss', 'Скрыть')}>
+              <X size={16} />
+            </Toast.Close>
+          </Toast.Root>
+        )
+      })}
+      <Toast.Viewport className="snackbars" label={label + ' ({hotkey})'} />
+    </Toast.Provider>,
+    document.body,
   )
 }

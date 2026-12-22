@@ -1,0 +1,72 @@
+.failure {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: clamp(16px, 3vw, 36px);
+}
+
+.failure section {
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 440px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 46px 8px max(56px, 10dvh);
+  text-wrap: balance;
+}
+
+.failure-symbol {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 74px;
+  color: var(--blue);
+  margin-bottom: 12px;
+}
+
+.failure-symbol::before,
+.failure-symbol::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--node-shadow);
+  border: 1px solid var(--line-strong);
+  transform: rotate(6deg);
+  z-index: -1;
+}
+
+.failure-symbol::before {
+  background: var(--wash);
+  transform: translate(-8px, -2px) rotate(-12deg);
+}
+
+.failure-code {
+  color: var(--subtle);
+  font-weight: 650;
+  letter-spacing: .12em;
+  font-variant-numeric: tabular-nums;
+}
+
+.failure h1 {
+  font-size: clamp(26px, 5vw, 34px);
+  letter-spacing: -.045em;
+}
+
+.failure p {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--subtle);
+  margin-bottom: 12px;
+}
+
+.failure section .row {
+  flex-wrap: wrap;
+  justify-content: center;
+}

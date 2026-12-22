@@ -4,7 +4,9 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowUpRight, Eye } from 'lucide-react'
 import { Canvas } from '@/features/board/Canvas'
 import type { Item } from '@/gen/mind/v1/board_pb'
-import { Mark, Loading, Modal } from '@/components/kit'
+import { Mark, Modal } from '@/components/kit'
+import { PageShimmer } from '@/components/Shimmer'
+import { FailurePage } from '@/app/FailurePage'
 import { title } from '@/features/board/model'
 import { LanguageSwitch, useText } from '@/lib/locale'
 import { ThemeSwitch } from '@/app/ThemeSwitch'
@@ -14,31 +16,31 @@ export function PublicPage() {
   const { token, id } = useParams()
   const t = useText()
   const navigate = useNavigate()
-  const [preview, setPreview] = useState<Item>()
-  const { data, error } = useQuery({
+  const [previewId, setPreview] = useState<string>()
+  const { data, error, refetch } = useQuery({
     queryKey: ['public', token, id],
+    meta: { page: true },
     queryFn: () => boardApi.readShare({ token, id }),
     staleTime: 0,
     refetchInterval: 30_000,
+    gcTime: 0,
   })
 
   function open(item: Item) {
     if (item.kind === 'document' || item.kind === 'board') {
       navigate('/share/' + token + '/' + item.id)
     } else {
-      setPreview(item)
+      setPreview(item.id)
     }
   }
 
-  if (error)
-    return (
-      <div className="centered">
-        <Mark />
-        {t('This link is no longer available.', 'Ссылка больше недоступна.')}
-      </div>
-    )
-  if (!data) return <Loading />
+  if (!data && error) {
+    return <FailurePage error={error} retry={refetch} subject="share" />
+  }
 
+  if (!data) return <PageShimmer board />
+
+  const preview = data.board?.items.find((item) => item.id === previewId)
   const header = (
     <>
       <div className="float top-left">
