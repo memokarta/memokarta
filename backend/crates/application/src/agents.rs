@@ -84,7 +84,7 @@ impl App {
         Ok(())
     }
 
-    pub async fn authenticate(&self, token: &str) -> Result<Actor> {
+    async fn authenticated_grant(&self, token: &str) -> Result<(Store, AgentIdentity)> {
         let mut store = self.db.begin().await?;
         let agent = store.authenticate_agent(token).await?;
 
@@ -96,7 +96,25 @@ impl App {
         )
         .await?;
 
+        Ok((store, agent))
+    }
+
+    pub async fn authenticate(&self, token: &str) -> Result<Actor> {
+        let (_, agent) = self.authenticated_grant(token).await?;
+
         Ok(Actor::Agent(agent))
+    }
+
+    pub async fn changed_resources(&self, token: &str, item: &str) -> Result<Vec<String>> {
+        let (mut store, agent) = self.authenticated_grant(token).await?;
+
+        store
+            .changed_resources(
+                &agent.workspace_id,
+                &agent.user.id,
+                item,
+            )
+            .await
     }
 
     pub async fn register_client(&self, client: &OAuthClient) -> Result<()> {

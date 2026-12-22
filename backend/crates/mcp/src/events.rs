@@ -159,29 +159,47 @@ impl Mind {
                 change = events.recv() => change,
             };
 
-            let Ok(Event::Changed { workspace, item }) = change else {
+            let item = match change {
+                Ok(Event::Changed { workspace, item })
+                    if workspace == self.agent.workspace_id =>
+                {
+                    item
+                }
+                Ok(Event::AccessChanged) => {
+                    if self
+                        .app
+                        .authenticate(&self.bearer)
+                        .await
+                        .is_err()
+                    {
+                        return Ok(());
+                    }
+
+                    continue;
+                }
+                Ok(_) => continue,
+                Err(_) => return Ok(()),
+            };
+            let Ok(ids) = self
+                .app
+                .changed_resources(&self.bearer, &item)
+                .await
+            else {
                 return Ok(());
             };
 
-            if workspace != self.agent.workspace_id {
-                continue;
-            }
+            for id in ids {
+                let uri = format!("mind://item/{id}");
 
-            let uri = format!("mind://item/{item}");
-
-            if wanted.contains(&uri)
-                && self
-                    .app
-                    .inspect(&self.actor(), &item)
-                    .await
-                    .is_ok()
-                && context
-                    .sink()
-                    .notify_resource_updated(uri)
-                    .await
-                    .is_err()
-            {
-                return Ok(());
+                if wanted.contains(&uri)
+                    && context
+                        .sink()
+                        .notify_resource_updated(uri)
+                        .await
+                        .is_err()
+                {
+                    return Ok(());
+                }
             }
         }
     }

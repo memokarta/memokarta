@@ -138,6 +138,26 @@ impl Store {
         .collect()
     }
 
+    pub async fn changed_resources(
+        &mut self,
+        workspace: &str,
+        user: &str,
+        item: &str,
+    ) -> Result<Vec<String>> {
+        sqlx::query_scalar(visible!(
+            "SELECT id FROM visible WHERE id = $3 OR id IN (
+                SELECT p.board_id FROM placements p JOIN visible v ON v.id = p.item_id
+                WHERE p.item_id = $3
+             )"
+        ))
+        .bind(workspace)
+        .bind(user)
+        .bind(item)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()
+    }
+
     pub async fn backlinks(&mut self, target: &Item, user: &str) -> Result<Vec<Item>> {
         sqlx::query(visible!(
             "SELECT i.* FROM items i JOIN visible v ON v.id = i.id

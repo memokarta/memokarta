@@ -159,6 +159,17 @@ async fn contract(url: &str) -> Result<()> {
     );
 
     let place = post(&app, &me, &org.home).await?;
+    let board = app.get_board(&me, &org.home).await?;
+    let item = &board.layout.placements[&place].item_id;
+    let resources = app.changed_resources(&token, item).await?;
+
+    assert_eq!(resources.len(), 2);
+    assert!(resources.contains(item) && resources.contains(&org.home));
+    assert!(
+        app.changed_resources(&token, &personal.home)
+            .await?
+            .is_empty()
+    );
 
     assert_eq!(
         app.poll_events(&agent, &query).await?.1.len(),
@@ -200,6 +211,11 @@ async fn contract(url: &str) -> Result<()> {
     .await?;
 
     assert!(app.authenticate(&token).await.is_err());
+    assert!(
+        app.changed_resources(&token, item)
+            .await
+            .is_err()
+    );
     assert!(app.get_board(&agent, &org.home).await.is_err());
     assert!(app.poll_events(&agent, &query).await.is_err());
     assert!(app.rules(&me, &org.home).await?.is_empty());

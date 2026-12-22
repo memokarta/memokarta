@@ -21,6 +21,7 @@ use url::Url;
 struct Mind {
     app: App,
     agent: AgentIdentity,
+    bearer: std::sync::Arc<str>,
 }
 
 impl Mind {
@@ -73,7 +74,11 @@ async fn serve(State(app): State<App>, request: Request) -> Response {
         .with_allowed_origins([origin.clone()])
         .with_legacy_session_mode(false)
         .with_max_request_body_bytes(24 * 1024 * 1024);
-    let mind = Mind { app, agent };
+    let mind = Mind {
+        app,
+        agent,
+        bearer: token.into(),
+    };
     let service = StreamableHttpService::<_, NeverSessionManager>::new(
         move || Ok(mind.clone()),
         Default::default(),
