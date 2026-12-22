@@ -1,0 +1,17 @@
+node_modules/
+dist/
+target/
+.vite/
+.playwright/
+playwright-report/
+test-results/
+coverage/
+.env
+.env.*
+!.env.example
+.data/
+*.sqlite*
+*.db
+*.log
+.DS_Store
+frontend/src/gen/

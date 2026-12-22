@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package mind.v1;
+
+service AgentService {
+  rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
+  rpc ConnectAgent(ConnectAgentRequest) returns (ConnectAgentResponse);
+  rpc RevokeAgent(RevokeAgentRequest) returns (RevokeAgentResponse);
+  rpc RequestWork(RequestWorkRequest) returns (RequestWorkResponse);
+  rpc ListWork(ListWorkRequest) returns (ListWorkResponse);
+  rpc CancelWork(CancelWorkRequest) returns (CancelWorkResponse);
+  rpc SetRule(SetRuleRequest) returns (SetRuleResponse);
+}
+
+message Agent {
+  string id = 1;
+  string name = 2;
+  repeated string scopes = 3;
+  double created_at = 4;
+}
+
+message ListAgentsRequest {
+  string workspace_id = 1;
+}
+
+message ListAgentsResponse {
+  repeated Agent agents = 1;
+}
+
+message ConnectAgentRequest {
+  string workspace_id = 1;
+  string name = 2;
+  repeated string scopes = 3;
+}
+
+message ConnectAgentResponse {
+  string token = 1;
+}
+
+message RevokeAgentRequest {
+  string id = 1;
+}
+
+message RevokeAgentResponse {}
+
+message RequestWorkRequest {
+  string board_id = 1;
+  string instruction = 2;
+  repeated string placements = 3;
+  string excerpt = 4;
+  string agent_id = 5;
+  string screenshot_id = 6;
+}
+
+message RequestWorkResponse {
+  string id = 1;
+}
+
+message Work {
+  string id = 1;
+  string instruction = 2;
+  string status = 3;
+  string result = 4;
+  double created_at = 5;
+  repeated string placements = 6;
+  string excerpt = 7;
+  string agent_id = 8;
+}
+
+message Rule {
+  string id = 1;
+  string kind = 2;
+  string instruction = 3;
+  string agent_id = 4;
+  string group_id = 5;
+}
+
+message ListWorkRequest {
+  string board_id = 1;
+}
+
+message ListWorkResponse {
+  repeated Work requests = 1;
+  repeated Rule rules = 2;
+}
+
+message CancelWorkRequest {
+  string id = 1;
+}
+
+message CancelWorkResponse {}
+
+message SetRuleRequest {
+  string board_id = 1;
+  Rule rule = 2;
+  bool remove = 3;
+}
+
+message SetRuleResponse {}

@@ -1,0 +1,131 @@
+syntax = "proto3";
+
+package mind.v1;
+
+service WorkspaceService {
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  rpc CreateOrganization(CreateOrganizationRequest) returns (CreateOrganizationResponse);
+  rpc GetMembers(GetMembersRequest) returns (GetMembersResponse);
+  rpc Invite(InviteRequest) returns (InviteResponse);
+  rpc AcceptInvite(AcceptInviteRequest) returns (AcceptInviteResponse);
+  rpc RevokeInvite(RevokeInviteRequest) returns (RevokeInviteResponse);
+  rpc ChangeMember(ChangeMemberRequest) returns (ChangeMemberResponse);
+  rpc ManageOrganization(ManageOrganizationRequest) returns (ManageOrganizationResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
+}
+
+message User {
+  string id = 1;
+  string name = 2;
+  string email = 3;
+}
+
+message Workspace {
+  string id = 1;
+  string name = 2;
+  string home = 3;
+  string role = 4;
+  bool personal = 5;
+}
+
+message GetSessionRequest {}
+
+message GetSessionResponse {
+  User user = 1;
+  repeated Workspace workspaces = 2;
+  bool local_login = 3;
+  bool google_login = 4;
+  bool open_registration = 5;
+  string origin = 6;
+}
+
+message CreateOrganizationRequest {
+  string name = 1;
+}
+
+message CreateOrganizationResponse {
+  Workspace workspace = 1;
+}
+
+message Member {
+  User user = 1;
+  string role = 2;
+}
+
+message Invitation {
+  string id = 1;
+  string email = 2;
+  string role = 3;
+  double expires_at = 4;
+}
+
+message GetMembersRequest {
+  string workspace_id = 1;
+}
+
+message GetMembersResponse {
+  repeated Member members = 1;
+  repeated Invitation invitations = 2;
+}
+
+message InviteRequest {
+  string workspace_id = 1;
+  string email = 2;
+  string role = 3;
+}
+
+message InviteResponse {
+  string url = 1;
+}
+
+message AcceptInviteRequest {
+  string token = 1;
+}
+
+message AcceptInviteResponse {
+  Workspace workspace = 1;
+}
+
+message RevokeInviteRequest {
+  string workspace_id = 1;
+  string id = 2;
+}
+
+message RevokeInviteResponse {}
+
+message ChangeMemberRequest {
+  string workspace_id = 1;
+  string user_id = 2;
+  // Empty removes the member. Assigning owner transfers ownership.
+  string role = 3;
+}
+
+message ChangeMemberResponse {}
+
+message ManageOrganizationRequest {
+  string workspace_id = 1;
+  string name = 2;
+  bool delete = 3;
+}
+
+message ManageOrganizationResponse {}
+
+message Session {
+  string id = 1;
+  string device = 2;
+  double created_at = 3;
+  bool current = 4;
+}
+
+message ListSessionsRequest {}
+
+message ListSessionsResponse {
+  repeated Session sessions = 1;
+}
+
+message RevokeSessionRequest {
+  string id = 1;
+}
+
+message RevokeSessionResponse {}

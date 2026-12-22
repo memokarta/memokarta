@@ -1,0 +1,16 @@
+{
+  "name": "mind",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "generate": "buf generate",
+    "lint:proto": "buf lint",
+    "build": "pnpm generate && pnpm --filter @mind/web build",
+    "dev": "pnpm generate && pnpm --filter @mind/web dev",
+    "check": "pnpm lint:proto && pnpm generate && pnpm --filter @mind/web check"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.17.0"
+  }
+}
