@@ -37,12 +37,20 @@ export function useCanvas(board: Board, actions: Owner) {
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
-  const [naming, nameNew] = useState<{ kind: Kind; pos: XYPosition }>()
+  const [naming, nameNew] = useState<{
+    kind: Kind
+    pos: XYPosition
+    collectionItemIds?: string[]
+  }>()
   const [bookmark, addBookmark] = useState<XYPosition>()
   const selected = board.placements.filter((place) => ids.includes(place.id))
   const items = new Map(board.items.map((item) => [item.id, item]))
   const places = new Map(board.placements.map((place) => [place.id, place]))
   const editable = board.canEdit
+  const canCollect =
+    selected.length > 0 &&
+    selected.length <= 100 &&
+    selected.every((p) => items.get(p.itemId)?.kind !== 'collection')
 
   function commit(change: Change, done?: () => void) {
     if (!editable) return
@@ -121,6 +129,16 @@ export function useCanvas(board: Board, actions: Owner) {
     })
   }
 
+  function collect() {
+    if (!editable || !canCollect) return
+
+    nameNew({
+      kind: 'collection',
+      pos: vacantSpot(board, center(), 'collection'),
+      collectionItemIds: [...new Set(selected.map((place) => place.itemId))],
+    })
+  }
+
   function createNamed(title: string) {
     if (!naming || !title.trim()) return
 
@@ -128,7 +146,9 @@ export function useCanvas(board: Board, actions: Owner) {
       title: title.trim(),
     })
 
-    commit({ create: [card], place: [place] }, () => {
+    const create = [{ ...card, collectionItemIds: naming.collectionItemIds }]
+
+    commit({ create, place: [place] }, () => {
       nameNew(undefined)
       select([place.id])
       reveal(naming.pos)
@@ -435,6 +455,8 @@ export function useCanvas(board: Board, actions: Owner) {
     edit,
     naming,
     nameNew,
+    canCollect,
+    collect,
     createNamed,
     tool,
     setTool,

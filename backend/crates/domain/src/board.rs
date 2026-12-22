@@ -185,6 +185,8 @@ pub struct NewItem {
     pub content: Content,
     #[serde(default)]
     pub asset_id: String,
+    #[serde(default)]
+    pub collection_item_ids: Vec<String>,
 }
 
 #[derive(schemars::JsonSchema, Default, Debug, Deserialize)]

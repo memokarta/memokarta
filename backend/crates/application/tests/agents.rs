@@ -16,6 +16,7 @@ async fn post(app: &App, actor: &Actor, board: &str) -> Result<String> {
         create: vec![NewItem {
             id: item.clone(),
             kind: "bookmark".into(),
+            collection_item_ids: Vec::new(),
             content: Content {
                 title: "Source".into(),
                 url: "https://example.org".into(),

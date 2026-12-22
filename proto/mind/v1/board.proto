@@ -85,6 +85,7 @@ message NewItem {
   string kind = 2;
   Content content = 3;
   string asset_id = 4;
+  repeated string collection_item_ids = 5;
 }
 
 // All changes are committed together. An operation ID deduplicates retries.

@@ -5,20 +5,60 @@ use mind_persistence::Store;
 
 use crate::{App, access::access, boards::advance};
 
-async fn picked(store: &mut Store, item: &mut Item) -> Result<BTreeSet<String>> {
+fn picked(item: &Item) -> Result<BTreeSet<String>> {
     if item.kind != "collection" {
         return Err(Error::Invalid(
             "Expected a collection",
         ));
     }
 
-    store.load_state(item).await?;
-
     if item.state.is_empty() {
         return Ok(BTreeSet::new());
     }
 
     serde_json::from_slice(&item.state).map_err(Error::internal)
+}
+
+pub(crate) async fn update_picks(
+    store: &mut Store,
+    actor: &Actor,
+    item: &mut Item,
+    add: &[String],
+    remove: &[String],
+) -> Result<()> {
+    if !(1..=100).contains(&(add.len() + remove.len())) {
+        return Err(Error::Invalid(
+            "Choose up to 100 items",
+        ));
+    }
+
+    let mut selected = picked(item)?;
+
+    for entry in add.iter().chain(remove) {
+        let child = store
+            .visible_item(
+                &item.workspace_id,
+                &actor.user().id,
+                entry,
+            )
+            .await?;
+
+        if child.kind == "collection" {
+            return Err(Error::Invalid(
+                "Select a card or document",
+            ));
+        }
+    }
+
+    selected.extend(add.iter().cloned());
+
+    for entry in remove {
+        selected.remove(entry);
+    }
+
+    item.state = serde_json::to_vec(&selected).map_err(Error::internal)?;
+
+    Ok(())
 }
 
 impl App {
@@ -35,7 +75,10 @@ impl App {
             "knowledge:read",
         )
         .await?;
-        let selected = picked(&mut store, &mut item).await?;
+
+        store.load_state(&mut item).await?;
+
+        let selected = picked(&item)?;
         let contents = store
             .collection_items(
                 &item,
@@ -59,12 +102,6 @@ impl App {
         add: &[String],
         remove: &[String],
     ) -> Result<()> {
-        if !(1..=100).contains(&(add.len() + remove.len())) {
-            return Err(Error::Invalid(
-                "Choose up to 100 items",
-            ));
-        }
-
         let mut store = self.db.begin().await?;
         let (_, mut item) = access(
             &mut store,
@@ -73,31 +110,12 @@ impl App {
             "knowledge:write",
         )
         .await?;
-        let mut selected = picked(&mut store, &mut item).await?;
 
-        for entry in add.iter().chain(remove) {
-            let child = store
-                .visible_item(
-                    &item.workspace_id,
-                    &actor.user().id,
-                    entry,
-                )
-                .await?;
-
-            if child.kind == "collection" {
-                return Err(Error::Invalid(
-                    "Select a card or document",
-                ));
-            }
-        }
-
-        selected.extend(add.iter().cloned());
-
-        for entry in remove {
-            selected.remove(entry);
-        }
-
-        item.state = serde_json::to_vec(&selected).map_err(Error::internal)?;
+        store.load_state(&mut item).await?;
+        update_picks(
+            &mut store, actor, &mut item, add, remove,
+        )
+        .await?;
         advance(&mut item);
         store
             .update_item(&item, actor, "collection")

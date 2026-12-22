@@ -27,6 +27,7 @@ async fn insert(app: &App, actor: &Actor, board: &str, kind: &str) -> Result<Str
         create: vec![NewItem {
             id: item_id.clone(),
             kind: kind.into(),
+            collection_item_ids: Vec::new(),
             content: Content {
                 title: "Заголовок".into(),
                 text: "Sample text".into(),

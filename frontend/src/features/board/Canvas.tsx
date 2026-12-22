@@ -20,6 +20,7 @@ import {
   MousePointer2,
   Network,
   PencilLine,
+  Table2,
   Trash2,
 } from 'lucide-react'
 import type { Board, Connection, Item } from '@/gen/mind/v1/board_pb'
@@ -353,6 +354,17 @@ function Surface({
               <PencilLine />
             </IconButton>
           )}
+          {editable && canvas.canCollect && (
+            <IconButton
+              label={t(
+                'Create collection from selection',
+                'Создать коллекцию из выбранного',
+              )}
+              onClick={canvas.collect}
+            >
+              <Table2 />
+            </IconButton>
+          )}
           {selected.length > 0 && (
             <IconButton
               label={t('Zoom to selection', 'Приблизить выбранное')}
@@ -439,7 +451,20 @@ function Surface({
               {t('Name', 'Название')}
               <input autoFocus name="name" required maxLength={120} />
             </label>
-            <Button type="submit">{t('Create', 'Создать')}</Button>
+            {canvas.naming.collectionItemIds && (
+              <p className="hint">
+                {t('Selected cards', 'Выбрано карточек')} ·{' '}
+                {canvas.naming.collectionItemIds.length}
+                <br />
+                {t(
+                  'The originals stay on the board. Edit them in either place.',
+                  'Карточки останутся на доске. Изменения будут видны и там, и в коллекции.',
+                )}
+              </p>
+            )}
+            <Button type="submit" disabled={history.pending}>
+              {t('Create', 'Создать')}
+            </Button>
           </form>
         </Modal>
       )}

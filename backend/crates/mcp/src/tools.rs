@@ -31,6 +31,9 @@ struct Create {
     kind: String,
     content: Content,
     asset_id: Option<String>,
+    /// Existing items to include when creating a collection.
+    #[serde(default)]
+    collection_item_ids: Vec<String>,
     /// Both coordinates are needed to opt out of automatic placement.
     x: Option<f64>,
     y: Option<f64>,
@@ -415,6 +418,7 @@ impl Mind {
             kind: value.kind,
             content: value.content,
             asset_id: value.asset_id.unwrap_or_default(),
+            collection_item_ids: value.collection_item_ids,
         };
 
         if value.x.is_some() != value.y.is_some() {

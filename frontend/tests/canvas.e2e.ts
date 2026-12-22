@@ -77,3 +77,36 @@ test('undo a branch, arrange the mind map and lasso a sketch', async ({
   await expect(page.locator('.kind-frame')).toHaveCount(1)
   await expect(path).toHaveCount(1)
 })
+
+test('collect selected cards and edit an original from the collection', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const text = page.getByLabel('Card text')
+
+  for (const idea of ['Sketch', 'Reference']) {
+    await button(page, 'Note').click()
+    await text.fill(idea)
+    await text.press('Escape')
+    await expect(page.getByText(idea, { exact: true })).toBeVisible()
+  }
+
+  await page.getByText('Sketch', { exact: true }).click()
+  await page
+    .getByText('Reference', { exact: true })
+    .click({ modifiers: ['Shift'] })
+  await button(page, 'Create collection from selection').click()
+  await page.getByLabel('Name', { exact: true }).fill('Ideas')
+  await button(page, 'Create').click()
+  await expect(page.locator('.collection-table tbody tr')).toHaveCount(2)
+  await page.locator('.collection-table').getByText('Sketch').click()
+  await text.fill('Updated sketch')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await button(page, 'Close').click()
+  await expect(page.locator('.kind-note')).toHaveCount(2)
+  await expect(page.getByText('Updated sketch')).toBeVisible()
+  await page.locator('.kind-collection').dblclick()
+  await expect(page.locator('.collection-table')).toContainText('Updated sketch')
+})

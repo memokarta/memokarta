@@ -51,7 +51,7 @@ async fn create(
         _ => Vec::new(),
     };
 
-    let item = Item {
+    let mut item = Item {
         id: new.id,
         kind: new.kind,
         parent: board.id.clone(),
@@ -66,6 +66,17 @@ async fn create(
         updated_at: now(),
         state,
     };
+
+    if !new.collection_item_ids.is_empty() {
+        crate::collections::update_picks(
+            store,
+            actor,
+            &mut item,
+            &new.collection_item_ids,
+            &[],
+        )
+        .await?;
+    }
 
     store.insert_item(&item, actor).await
 }

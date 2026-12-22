@@ -52,6 +52,7 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
             create: vec![NewItem {
                 id: item_id.clone(),
                 kind: "file".into(),
+                collection_item_ids: Vec::new(),
                 asset_id: asset.id.clone(),
                 content: Content::default(),
             }],

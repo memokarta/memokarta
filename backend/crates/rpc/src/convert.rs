@@ -169,6 +169,7 @@ impl From<ApplyChangesRequest> for d::Changes {
                     id: entry.id,
                     kind: entry.kind,
                     asset_id: entry.asset_id,
+                    collection_item_ids: entry.collection_item_ids,
                     content: entry
                         .content
                         .into_option()
