@@ -21,7 +21,9 @@ pub const KINDS: &[&str] = &[
     "text",
 ];
 
-#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(
+    schemars::JsonSchema, Default, Debug, Clone, Serialize, Deserialize, PartialEq,
+)]
 #[serde(default, deny_unknown_fields)]
 pub struct Content {
     pub title: String,
@@ -96,7 +98,7 @@ impl Item {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
     pub id: String,
@@ -130,7 +132,7 @@ impl Placement {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Connection {
     pub id: String,
@@ -160,7 +162,7 @@ impl Layout {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(schemars::JsonSchema, Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewItem {
     pub id: String,
@@ -170,7 +172,7 @@ pub struct NewItem {
     pub asset_id: String,
 }
 
-#[derive(Default, Debug, Deserialize)]
+#[derive(schemars::JsonSchema, Default, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Changes {
     pub board_id: String,
@@ -208,7 +210,8 @@ pub struct Share {
     pub created_at: i64,
 }
 
-#[derive(Default, Debug)]
+#[derive(schemars::JsonSchema, Default, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Search {
     pub query: String,
     pub kind: String,

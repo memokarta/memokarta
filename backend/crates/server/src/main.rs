@@ -50,6 +50,7 @@ async fn main() -> Result<()> {
             web,
             mind_rpc::routes(app.clone()),
         ))
+        .merge(mind_mcp::routes(app.clone()))
         .fallback_service(assets)
         .layer(middleware::from_fn(
             security_headers,

@@ -1,0 +1,87 @@
+mod events;
+mod handler;
+mod tools;
+
+use axum::{
+    Router,
+    extract::{Request, State},
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::any,
+};
+use mind_application::App;
+use mind_domain::{Actor, AgentIdentity};
+use rmcp::transport::streamable_http_server::{
+    StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
+};
+use tower::ServiceExt;
+use url::Url;
+
+#[derive(Clone)]
+struct Mind {
+    app: App,
+    agent: AgentIdentity,
+}
+
+impl Mind {
+    fn actor(&self) -> Actor {
+        Actor::Agent(self.agent.clone())
+    }
+
+    fn allows(&self, scope: &str) -> bool {
+        self.agent
+            .scopes
+            .iter()
+            .any(|value| value == scope)
+    }
+}
+
+pub fn routes(app: App) -> Router {
+    Router::new()
+        .route("/mcp", any(serve))
+        .with_state(app)
+}
+
+async fn serve(State(app): State<App>, request: Request) -> Response {
+    let token = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default();
+
+    let Ok(Actor::Agent(agent)) = app.authenticate(token).await else {
+        let metadata = format!(
+            "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource/mcp\"",
+            app.settings.origin,
+        );
+
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(
+                header::WWW_AUTHENTICATE,
+                metadata,
+            )],
+        )
+            .into_response();
+    };
+
+    let origin = &app.settings.origin;
+    let url = Url::parse(origin).expect("validated application origin");
+    let config = StreamableHttpServerConfig::default()
+        .with_allowed_hosts([url.host_str().expect("application hostname")])
+        .with_allowed_origins([origin.clone()])
+        .with_legacy_session_mode(false)
+        .with_max_request_body_bytes(24 * 1024 * 1024);
+    let mind = Mind { app, agent };
+    let service = StreamableHttpService::<_, NeverSessionManager>::new(
+        move || Ok(mind.clone()),
+        Default::default(),
+        config,
+    );
+
+    match service.oneshot(request).await {
+        Ok(response) => response.into_response(),
+        Err(never) => match never {},
+    }
+}

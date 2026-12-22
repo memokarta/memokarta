@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/domain", "crates/persistence", "crates/collaboration", "crates/application", "crates/rpc", "crates/http", "crates/server"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -36,7 +36,7 @@ tower-http = { version = "0.7", features = ["fs", "trace", "limit"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5"] }
 yrs = { version = "0.28", features = ["sync"] }
 
 [profile.dev]

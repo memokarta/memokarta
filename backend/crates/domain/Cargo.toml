@@ -15,3 +15,4 @@ sha2.workspace = true
 thiserror.workspace = true
 url.workspace = true
 uuid.workspace = true
+schemars = "1"
