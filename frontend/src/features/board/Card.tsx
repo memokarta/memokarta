@@ -25,6 +25,7 @@ import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { Lists, Tabs } from './NavigationBlocks'
 import { BlockFace } from './BlockFace'
 import { displayOf, type Port } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
@@ -184,6 +185,34 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
   }
 
   switch (kind) {
+    case 'tabs':
+    case 'list':
+    case 'columns': {
+      if (data.editing) return <h3>{heading}</h3>
+
+      if (!content.rows.length && !content.columns.length) {
+        return (
+          <button
+            className="empty-block nodrag"
+            disabled={!editable}
+            onClick={() => data.inspect(item)}
+          >
+            <Icon size={17} />
+            {content.title || (kind === 'tabs'
+              ? t('Add a tab', 'Добавить вкладку')
+              : kind === 'list'
+                ? t('Add a row', 'Добавить строку')
+                : t('Add a column', 'Добавить колонку'))}
+          </button>
+        )
+      }
+
+      return kind === 'tabs' ? (
+        <Tabs item={item} shared={!!share} />
+      ) : (
+        <Lists item={item} shared={!!share} />
+      )
+    }
     case 'drawing':
       return (
         <Sketch path={content.properties.path} box={content.properties.box} />

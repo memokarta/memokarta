@@ -26,6 +26,58 @@ impl From<d::Workspace> for Workspace {
     }
 }
 
+impl From<d::BlockRow> for BlockRow {
+    fn from(row: d::BlockRow) -> Self {
+        Self {
+            label: row.label,
+            url: row.url,
+            item_id: row.item_id,
+            board_id: row.board_id,
+            frame_id: row.frame_id,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<BlockRow> for d::BlockRow {
+    fn from(row: BlockRow) -> Self {
+        Self {
+            label: row.label,
+            url: row.url,
+            item_id: row.item_id,
+            board_id: row.board_id,
+            frame_id: row.frame_id,
+        }
+    }
+}
+
+impl From<d::BlockColumn> for BlockColumn {
+    fn from(column: d::BlockColumn) -> Self {
+        Self {
+            title: column.title,
+            rows: column
+                .rows
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            ..Default::default()
+        }
+    }
+}
+
+impl From<BlockColumn> for d::BlockColumn {
+    fn from(column: BlockColumn) -> Self {
+        Self {
+            title: column.title,
+            rows: column
+                .rows
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+        }
+    }
+}
+
 impl From<d::Content> for Content {
     fn from(content: d::Content) -> Self {
         Self {
@@ -34,6 +86,16 @@ impl From<d::Content> for Content {
             color: content.color,
             url: content.url,
             tags: content.tags,
+            rows: content
+                .rows
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            columns: content
+                .columns
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             properties: content.properties.into_iter().collect(),
             ..Default::default()
         }
@@ -48,6 +110,16 @@ impl From<Content> for d::Content {
             color: content.color,
             url: content.url,
             tags: content.tags,
+            rows: content
+                .rows
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            columns: content
+                .columns
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             properties: content.properties.into_iter().collect(),
         }
     }

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result, check_id};
+use crate::{BlockColumn, BlockRow, Error, Result, blocks::validate_link, check_id};
 
 pub const KINDS: &[&str] = &[
     "board",
@@ -16,6 +16,9 @@ pub const KINDS: &[&str] = &[
     "drawing",
     "frame",
     "column",
+    "list",
+    "columns",
+    "tabs",
     "collection",
     "record",
     "text",
@@ -32,6 +35,12 @@ pub struct Content {
     pub color: String,
     pub tags: Vec<String>,
     pub properties: HashMap<String, String>,
+    /// Ordered entries for list and tabs blocks.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<BlockRow>,
+    /// Side-by-side lists for a columns block.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<BlockColumn>,
 }
 
 #[derive(schemars::JsonSchema, Default, PartialEq, Deserialize)]
@@ -43,6 +52,8 @@ pub struct ContentPatch {
     pub color: Option<String>,
     pub tags: Option<Vec<String>>,
     pub properties: Option<HashMap<String, String>>,
+    pub rows: Option<Vec<BlockRow>>,
+    pub columns: Option<Vec<BlockColumn>>,
 }
 
 impl ContentPatch {
@@ -54,6 +65,8 @@ impl ContentPatch {
             color: self.color.unwrap_or(previous.color),
             tags: self.tags.unwrap_or(previous.tags),
             properties: self.properties.unwrap_or(previous.properties),
+            rows: self.rows.unwrap_or(previous.rows),
+            columns: self.columns.unwrap_or(previous.columns),
         }
     }
 }
@@ -67,12 +80,14 @@ impl From<Content> for ContentPatch {
             color: Some(content.color),
             tags: Some(content.tags),
             properties: Some(content.properties),
+            rows: Some(content.rows),
+            columns: Some(content.columns),
         }
     }
 }
 
 impl Content {
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self, kind: &str) -> Result<()> {
         if self.title.len() > 1024
             || self.text.len() > 512_000
             || self.url.len() > 4096
@@ -90,18 +105,9 @@ impl Content {
             ));
         }
 
-        if !self.url.is_empty() {
-            let url =
-                url::Url::parse(&self.url).map_err(|_| Error::Invalid("Invalid link"))?;
+        validate_link(&self.url)?;
 
-            if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-                return Err(Error::Invalid(
-                    "Only web links are supported",
-                ));
-            }
-        }
-
-        Ok(())
+        self.validate_rows(kind)
     }
 }
 
@@ -226,6 +232,7 @@ impl Layout {
 #[serde(deny_unknown_fields)]
 pub struct NewItem {
     pub id: String,
+    #[schemars(schema_with = "crate::kind_schema")]
     pub kind: String,
     pub content: Content,
     /// Document body with Markdown formatting, web citations and [card](mind://item/UUID) links. Omit content.text.

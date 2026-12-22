@@ -15,14 +15,22 @@ type Props = {
   board?: Board
   workspaceId: string
   exclude?: string
+  allowedKinds?: Kind[]
   close: () => void
   open: (item: Item) => void
 }
 
-export function Search({ board, workspaceId, exclude, close, open }: Props) {
+export function Search({
+  board,
+  workspaceId,
+  exclude,
+  allowedKinds,
+  close,
+  open,
+}: Props) {
   const t = useText()
   const [query, setQuery] = useState('')
-  const [kind, setKind] = useState('')
+  const [kind, setKind] = useState(allowedKinds?.length === 1 ? allowedKinds[0] : '')
   const [tag, setTag] = useState('')
   const placement = useApplyChanges(board?.board?.id ?? '')
   const input = {
@@ -38,7 +46,10 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
     placeholderData: keepPreviousData,
   })
 
-  const results = response.data?.items.filter((entry) => entry.id !== exclude)
+  const results = response.data?.items.filter(
+    (entry) => entry.id !== exclude &&
+      (!allowedKinds || allowedKinds.includes(entry.kind as Kind)),
+  )
 
   async function place(item: Item) {
     if (!board) return
@@ -97,8 +108,10 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
           aria-label={t('Type', 'Тип')}
           onChange={(event) => setKind(event.target.value)}
         >
-          <option value="">{t('All types', 'Все типы')}</option>
-          {Object.keys(kinds).map((key) => (
+          {allowedKinds?.length !== 1 && (
+            <option value="">{t('All types', 'Все типы')}</option>
+          )}
+          {(allowedKinds ?? Object.keys(kinds)).map((key) => (
             <option value={key} key={key}>
               {kindName(key, t)}
             </option>
@@ -121,6 +134,7 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
           return (
             <div key={item.id} className="row rounded-xl px-2 hover:bg-muted">
               <button
+                type="button"
                 className="row flex-1 text-left py-3"
                 onClick={() => open(item)}
               >

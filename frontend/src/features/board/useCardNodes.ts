@@ -89,7 +89,9 @@ function nodeFactory(current: () => Actions) {
                 editable &&
                 !displayOf(item) &&
                 inlineField(item.kind) &&
-                !['board', 'document', 'collection'].includes(item.kind)
+                !['board', 'document', 'collection', 'list', 'columns'].includes(
+                  item.kind,
+                )
               ) {
                 canvas.edit(place.id)
               } else {

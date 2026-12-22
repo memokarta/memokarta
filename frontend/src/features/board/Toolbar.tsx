@@ -31,7 +31,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useText } from '@/lib/locale'
 import {
-  boardFit,
   kindName,
   kinds,
   shortcuts,
@@ -214,6 +213,9 @@ export function Toolbar({
             [
               'checklist',
               'record',
+              'list',
+              'columns',
+              'tabs',
               'collection',
               'shape',
               'frame',
@@ -261,7 +263,13 @@ export function Toolbar({
   )
 }
 
-export function Zoom({ history }: { history?: ReturnType<typeof useChanges> }) {
+export function Zoom({
+  history,
+  fit,
+}: {
+  history?: ReturnType<typeof useChanges>
+  fit: () => void
+}) {
   const t = useText()
   const flow = useReactFlow()
   const { zoom } = useViewport()
@@ -311,9 +319,7 @@ export function Zoom({ history }: { history?: ReturnType<typeof useChanges> }) {
       <IconButton
         label={t('Fit board', 'Показать всю доску')}
         shortcut="1"
-        onClick={() =>
-          void flow.fitView({ ...boardFit(), duration: 260 })
-        }
+        onClick={fit}
       >
         <Maximize />
       </IconButton>

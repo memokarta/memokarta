@@ -68,6 +68,17 @@ fn searchable(content: &Content) -> String {
         fields.extend([key.as_str(), value.as_str()]);
     }
 
+    fields.extend(
+        content
+            .columns
+            .iter()
+            .map(|column| column.title.as_str()),
+    );
+
+    for row in content.all_rows() {
+        fields.extend([row.label.as_str(), row.url.as_str()]);
+    }
+
     fields.join(" ").to_lowercase()
 }
 
@@ -129,29 +140,31 @@ impl Store {
         workspace: &str,
         user: &str,
         ids: &BTreeSet<String>,
-    ) -> Result<Vec<String>> {
+    ) -> Result<BTreeMap<String, String>> {
         if ids.is_empty() {
-            return Ok(Vec::new());
+            return Ok(BTreeMap::new());
         }
 
         let query = if self.sqlite {
             visible!(
-                "SELECT i.kind FROM items i JOIN visible v ON v.id = i.id
+                "SELECT i.id, i.kind FROM items i JOIN visible v ON v.id = i.id
                  WHERE i.id IN (SELECT value FROM json_each($3))"
             )
         } else {
             visible!(
-                "SELECT i.kind FROM items i JOIN visible v ON v.id = i.id
+                "SELECT i.id, i.kind FROM items i JOIN visible v ON v.id = i.id
                  WHERE i.id IN (SELECT jsonb_array_elements_text($3::jsonb))"
             )
         };
-        let kinds = sqlx::query_scalar(query)
+        let kinds: BTreeMap<String, String> = sqlx::query_as(query)
             .bind(workspace)
             .bind(user)
             .bind(encode(ids)?)
             .fetch_all(&mut *self.tx)
             .await
-            .db()?;
+            .db()?
+            .into_iter()
+            .collect();
 
         if kinds.len() != ids.len() {
             return Err(Error::Forbidden);
@@ -200,15 +213,15 @@ impl Store {
         .db()
     }
 
-    pub async fn index_document_links(
+    pub async fn index_item_links(
         &mut self,
-        document: &Item,
+        source: &Item,
         user: &str,
         links: &BTreeSet<String>,
     ) -> Result<()> {
         let current: BTreeSet<String> =
             sqlx::query_scalar("SELECT item_id FROM document_links WHERE document_id = $1")
-                .bind(&document.id)
+                .bind(&source.id)
                 .fetch_all(&mut *self.tx)
                 .await
                 .db()?
@@ -217,24 +230,43 @@ impl Store {
 
         let added = links.difference(&current).cloned().collect();
 
-        self.visible_kinds(
-            &document.workspace_id,
-            user,
-            &added,
-        )
-        .await?;
+        let kinds = self
+            .visible_kinds(
+                &source.workspace_id,
+                user,
+                if source.kind == "document" {
+                    &added
+                } else {
+                    links
+                },
+            )
+            .await?;
+
+        for row in source.content.all_rows() {
+            if kinds
+                .get(&row.board_id)
+                .is_some_and(|kind| kind != "board")
+                || kinds
+                    .get(&row.frame_id)
+                    .is_some_and(|kind| kind != "frame")
+            {
+                return Err(Error::Invalid(
+                    "Choose a matching destination",
+                ));
+            }
+        }
 
         for id in &added {
-            if id == &document.id {
+            if id == &source.id {
                 return Err(Error::Invalid(
-                    "A document cannot reference itself",
+                    "An item cannot reference itself",
                 ));
             }
 
             sqlx::query(
                 "INSERT INTO document_links (document_id, item_id) VALUES ($1, $2)",
             )
-            .bind(&document.id)
+            .bind(&source.id)
             .bind(id)
             .execute(&mut *self.tx)
             .await
@@ -245,7 +277,7 @@ impl Store {
             sqlx::query(
                 "DELETE FROM document_links WHERE document_id = $1 AND item_id = $2",
             )
-            .bind(&document.id)
+            .bind(&source.id)
             .bind(id)
             .execute(&mut *self.tx)
             .await

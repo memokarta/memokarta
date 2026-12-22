@@ -1,9 +1,11 @@
 mod account;
+mod blocks;
 mod board;
 mod error;
 mod mcp;
 
 pub use account::*;
+pub use blocks::*;
 pub use board::*;
 pub use error::*;
 pub use mcp::*;

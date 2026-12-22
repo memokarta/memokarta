@@ -1,0 +1,188 @@
+use mind_domain::{Content, KINDS};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+#[derive(Deserialize, rmcp::schemars::JsonSchema)]
+#[schemars(crate = "rmcp::schemars")]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Catalog {
+    /// Optional kind, layout or keyword, for example columns, tabs, source, status or screen.
+    pub query: Option<String>,
+}
+
+pub(crate) fn list(request: Catalog) -> Value {
+    let mut examples = vec![
+        json!({
+            "kind": "list",
+            "use": "Ordered rows of text or links. A row is a label with at most one url, item_id, board_id or frame_id.",
+            "content": {"title": "Requirements", "rows": [
+                {"label": "Design", "url": "https://example.org/design"},
+                {"label": "Findings", "item_id": "<item UUID>"},
+                {"label": "Pending review"}
+            ]}
+        }),
+        json!({
+            "kind": "columns",
+            "use": "Side-by-side titled lists. Use up to 8 columns and 256 total rows.",
+            "content": {"columns": [
+                {"title": "Requirements", "rows": [{"label": "Brief", "url": "https://example.org/brief"}]},
+                {"title": "Decisions", "rows": [{"label": "Review", "item_id": "<item UUID>"}]}
+            ]}
+        }),
+        json!({
+            "kind": "tabs",
+            "use": "Switch boards or focus a frame on the current board. Use frame item IDs. Place the same tabs item on each board with apply_changes.place. Up to 24 tabs.",
+            "content": {"title": "Views", "rows": [
+                {"label": "Overview", "board_id": "<board UUID>"},
+                {"label": "Detail", "frame_id": "<frame UUID>"}
+            ]}
+        }),
+        json!({
+            "kind": "record",
+            "use": "Compact endpoint with a method, path, status and named source links. Status tones are ok, review, gap or neutral.",
+            "content": {"title": "List cards", "url": "https://example.org/spec", "properties": {
+                "display":"endpoint","method":"GET","path":"/cards","status":"Verified","status_tone":"ok","source_label":"Spec","Tests":"https://example.org/tests"
+            }}
+        }),
+        json!({
+            "kind":"document",
+            "use":"Native rich document with optional report summary, citations and linked cards. Omit content.text for Markdown.",
+            "content":{"title":"Findings","properties":{"display":"report","status":"Draft","summary":"A concise conclusion"}},
+            "markdown":"## Finding\n\n[Spec](https://example.org) and [card](mind://item/<item UUID>)"
+        }),
+        json!({
+            "kind":"bookmark",
+            "use":"Compact destination. Use one of properties.board_id, properties.item_id or content.url.",
+            "content":{"title":"Overview","properties":{"display":"destination","board_id":"<board UUID>"}}
+        }),
+        json!({
+            "kind":"image",
+            "use":"Tall screen with linked header and automatic port spacing. Set source_offset or target_offset on a connection from 0 to 1 to override its height.",
+            "asset_id":"<uploaded asset UUID>",
+            "content":{"title":"Design","url":"https://example.org/design","properties":{"display":"screen","source_label":"Design"}}
+        }),
+        json!({
+            "kind":"image",
+            "use":"Linked image preview with method and status. Choose api_id for a card or api_url for a web link.",
+            "asset_id":"<uploaded asset UUID>",
+            "content":{"title":"Preview","properties":{"display":"preview","image_position":"40%","method":"GET","path":"/cards","api_id":"<item UUID>","status":"Review","status_tone":"review"}}
+        }),
+        json!({
+            "kind":"collection",
+            "use":"Searchable table of existing cards, filtered by status. Tags include additional matches.",
+            "collection_item_ids":["<item UUID>"],
+            "content":{"title":"Catalog"}
+        }),
+    ];
+
+    for (kind, usage) in [
+        ("board", "Nested canvas. Set content.properties.start_frame_id to a placed frame item UUID to focus it on entry. Fit board still shows everything."),
+        ("note", "Sticky note"),
+        (
+            "text",
+            "Free-standing text label",
+        ),
+        (
+            "frame",
+            "Named area for grouping placements and focusing a tab",
+        ),
+        (
+            "column",
+            "Vertical container for card placements, distinct from columns of rows",
+        ),
+        (
+            "checklist",
+            "One task per line, prefix completed tasks with [x]",
+        ),
+        (
+            "file",
+            "File attachment with an uploaded asset_id",
+        ),
+        (
+            "shape",
+            "Set properties.shape to ellipse, rectangle or diamond",
+        ),
+        (
+            "drawing",
+            "Freehand stroke with properties.path and properties.box",
+        ),
+    ] {
+        examples.push(json!({"kind":kind, "use":usage}));
+    }
+
+    let needle = request
+        .query
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    examples.retain(|entry| {
+        entry
+            .to_string()
+            .to_lowercase()
+            .contains(&needle)
+    });
+
+    for entry in &mut examples {
+        let kind = entry["kind"].as_str().unwrap_or_default();
+        let content = serde_json::from_value(entry["content"].clone()).unwrap_or_default();
+        let (width, height) = dimensions(kind, &content);
+        entry["width"] = json!(width);
+        entry["height"] = json!(height);
+    }
+
+    json!({
+        "kinds": KINDS,
+        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit display for the standard layout. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
+        "blocks": examples,
+    })
+}
+
+pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
+    let display = content
+        .properties
+        .get("display")
+        .map(String::as_str);
+
+    match (kind, display) {
+        ("tabs", _) => {
+            let width = content
+                .rows
+                .iter()
+                .map(|row| row.label.chars().count() * 9 + 38)
+                .sum::<usize>();
+
+            (
+                width.clamp(320, 1600) as f64,
+                48.,
+            )
+        }
+        ("list", _) => (
+            340.,
+            list_height(content.rows.len()),
+        ),
+        ("columns", _) => {
+            let rows = content
+                .columns
+                .iter()
+                .map(|column| column.rows.len())
+                .max()
+                .unwrap_or(0);
+            let heading = if content.title.is_empty() { 0. } else { 40. };
+
+            (
+                340. * content.columns.len().max(2) as f64,
+                list_height(rows) + heading,
+            )
+        }
+        ("record", Some("endpoint")) => (313., 130.),
+        ("document", Some("report")) => (510., 134.),
+        ("bookmark", Some("destination")) => (160., 40.),
+        ("image", Some("screen")) => (227., 510.),
+        ("image", Some("preview")) => (330., 192.),
+        _ => (252., 196.),
+    }
+}
+
+fn list_height(rows: usize) -> f64 {
+    (64. + rows as f64 * 40.).max(156.)
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Search as Lens, Share2 } from 'lucide-react'
 import type { GetSessionResponse } from '@/gen/mind/v1/workspace_pb'
@@ -40,11 +40,18 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
 
   function inspect(id: string) {
     show(undefined)
-    setParams({ item: id })
+
+    const next = new URLSearchParams(params)
+
+    next.set('item', id)
+    setParams(next)
   }
 
   function closeInspector() {
-    setParams({}, { replace: true })
+    const next = new URLSearchParams(params)
+
+    next.delete('item')
+    setParams(next, { replace: true })
   }
 
   function open(item: Item) {
@@ -70,6 +77,22 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
   const current = board.board!
 
   if (!workspace) return <FailurePage status={404} subject="board" />
+
+  const start = current.content?.properties.start_frame_id
+
+  if (
+    !params.size && start &&
+    board.items.some((entry) => entry.id === start && entry.kind === 'frame')
+  ) {
+    const query = new URLSearchParams({ frame: start })
+    const tabs = board.items.find((entry) =>
+      entry.kind === 'tabs' && entry.content?.rows.some((row) => row.frameId === start),
+    )
+
+    if (tabs) query.set('tabs', tabs.id)
+
+    return <Navigate to={'?' + query.toString()} replace />
+  }
 
   return (
     <>

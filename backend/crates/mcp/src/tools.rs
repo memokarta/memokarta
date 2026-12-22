@@ -27,7 +27,8 @@ struct Create {
     board_id: String,
     /// Reuse this UUID for safe retries.
     operation_id: Option<String>,
-    /// board, note, document, bookmark, image, file, checklist, record, text, frame, column, collection, or shape.
+    /// Use list_blocks for supported layouts, examples and dimensions.
+    #[schemars(schema_with = "mind_domain::kind_schema")]
     kind: String,
     content: Content,
     /// Document Markdown with headings, emphasis, lists, [web citations](https://example.org) and [cards](mind://item/UUID). Omit content.text.
@@ -117,6 +118,11 @@ pub(crate) fn item_result(item: Item, backlinks: Vec<Item>) -> Result<Value> {
 impl Mind {
     pub(crate) fn tools(&self) -> Vec<Tool> {
         let mut available = vec![
+            tool::<crate::catalog::Catalog>(
+                "list_blocks",
+                "Discover native card kinds, layouts, tabs, lists, columns, fields, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
+            )
+            .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
                 "get_collection",
                 "Read the visible cards in a collection, including tag matches.",
@@ -156,7 +162,7 @@ impl Mind {
                 ),
                 tool::<Create>(
                     "create_item",
-                    "Place a new item on a board. Use kind board for nested boards. Omit coordinates to place beside existing items.",
+                    "Place a new item. See list_blocks for examples including tabs, list, columns and diagram cards. Omit coordinates to place beside existing items.",
                 ),
                 tool::<Changes>(
                     "apply_changes",
@@ -188,6 +194,9 @@ impl Mind {
         let workspace = &self.connection.workspace_id;
 
         match name {
+            "list_blocks" => Ok(crate::catalog::list(args(
+                input,
+            )?)),
             "delete_unused_item" => {
                 let deletion: DeleteUnused = args(input)?;
 
@@ -383,13 +392,14 @@ impl Mind {
             ));
         }
 
+        let (width, height) = crate::catalog::dimensions(&item.kind, &item.content);
         let place = Placement {
             id: placement_id.clone(),
             item_id: item.id.clone(),
             x: value.x.unwrap_or(x),
             y: value.y.unwrap_or(y),
-            width: value.width.unwrap_or(252.),
-            height: value.height.unwrap_or(196.),
+            width: value.width.unwrap_or(width),
+            height: value.height.unwrap_or(height),
             group_id: String::new(),
             layer: 0,
         };

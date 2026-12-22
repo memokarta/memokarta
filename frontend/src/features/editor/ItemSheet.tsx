@@ -129,6 +129,7 @@ export function ItemSheet({
   const details = (
     <Details
       key={detailsKey}
+      workspaceId={workspaceId}
       boardId={boardId}
       item={item}
       editable={enabled}

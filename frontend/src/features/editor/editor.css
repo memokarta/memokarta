@@ -146,3 +146,69 @@
 .collection-filters select {
   flex: 1 1 148px;
 }
+
+.list-editor,
+.list-entry,
+.list-column {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.list-entry {
+  padding: 8px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+
+.list-column {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.list-column summary {
+  display: flex;
+  align-items: center;
+  font-weight: 580;
+  gap: 9px;
+  padding: 4px 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.list-column[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.list-column summary small {
+  margin-left: auto;
+  color: var(--subtle);
+}
+
+.list-column > * + * {
+  margin-top: 8px;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.row-actions button {
+  width: 28px;
+  height: 30px;
+  color: var(--subtle);
+}
+
+.row-actions button:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+:is(.list-entry, .list-column) input {
+  min-width: 0;
+  flex: 1;
+  background: var(--surface);
+}

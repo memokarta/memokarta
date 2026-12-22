@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import {
   Background,
   MarkerType,
@@ -8,6 +9,7 @@ import {
   ViewportPortal,
   useReactFlow,
   type Edge,
+  type Viewport,
 } from '@xyflow/react'
 import {
   AlignStartVertical,
@@ -26,9 +28,11 @@ import {
 import type { Board, Connection, Item } from '@/gen/mind/v1/board_pb'
 import { IconButton, Modal } from '@/components/kit'
 import { Button } from '@/components/ui/button'
+import { cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card } from './Card'
+import { ViewNavigation } from './NavigationBlocks'
 import { displayOf, connectionPorts } from './blocks'
 import { boardFit, inlineField } from './model'
 import { useCardNodes } from './useCardNodes'
@@ -63,7 +67,60 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
   const [hovered, hover] = useState<string>()
   const [focused, focus] = useState<string>()
   const active = hovered ?? focused
-  const [fitOnLoad] = useState(board.placements.length > 0)
+  const [params] = useSearchParams()
+  const frameId = params.get('frame')
+  const workspaceId = board.workspaceId
+  const [viewport] = useState(() =>
+    share || frameId || params.has('fit')
+      ? undefined
+      : cache.getQueryData<Viewport>(['viewport', workspaceId, boardId]),
+  )
+  const [fitOnLoad] = useState(!viewport && board.placements.length > 0)
+  const [initialFit] = useState(() => {
+    const fit = boardFit()
+    const frame = board.placements.find((place) => place.itemId === frameId)
+
+    if (frame) {
+      return {
+        nodes: [{ id: frame.id }],
+        padding: { ...fit.padding, top: 138 },
+        maxZoom: 1.5,
+      }
+    }
+
+    if (params.has('fit') || !window.matchMedia('(max-width: 719px)').matches) {
+      return fit
+    }
+
+    const screens = board.items.filter((item) => displayOf(item) === 'screen')
+    const screen = screens.length === 1 && board.placements.find(
+      (place) => place.itemId === screens[0].id,
+    )
+
+    if (!screen || !board.connections.some((edge) =>
+      edge.source === screen.id || edge.target === screen.id,
+    )) return fit
+
+    return {
+      nodes: [{ id: screen.id }],
+      padding: { ...fit.padding, top: 124 },
+      maxZoom: 1.3,
+    }
+  })
+
+  // Capture the actual view before navigation, even mid-zoom. A frame's
+  // focused view must never replace the board's independent viewport.
+  useLayoutEffect(() => {
+    if (share || frameId || !flow.viewportInitialized) return
+
+    return () => {
+      cache.setQueryData(
+        ['viewport', workspaceId, boardId],
+        flow.getViewport(),
+      )
+    }
+  }, [share, frameId, flow, workspaceId, boardId])
+
   const { tool, selected, items, ids, history } = canvas
   const editable = board.canEdit
   const hand = tool === 'hand'
@@ -174,92 +231,95 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           canvas.link(event.dataTransfer.getData('text/uri-list'), point)
       }}
     >
-      <ReactFlow<CanvasNode, Edge>
-        nodes={canvas.uploads.length ? [...nodes, ...canvas.uploads] : nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onNodesChange={canvas.onNodesChange}
-        onEdgesChange={(changes) => {
-          for (const entry of changes.getByType('select')) {
-            canvas.chooseLines((lines) =>
-              entry.selected
-                ? [...new Set([...lines, entry.id])]
-                : lines.filter((id) => id !== entry.id),
-            )
+      <ViewNavigation board={board} shared={!!share}>
+        <ReactFlow<CanvasNode, Edge>
+          nodes={canvas.uploads.length ? [...nodes, ...canvas.uploads] : nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={canvas.onNodesChange}
+          onEdgesChange={(changes) => {
+            for (const entry of changes.getByType('select')) {
+              canvas.chooseLines((lines) =>
+                entry.selected
+                  ? [...new Set([...lines, entry.id])]
+                  : lines.filter((id) => id !== entry.id),
+              )
+            }
+          }}
+          onNodeMouseEnter={(_, node) => hover(node.id)}
+          onNodeMouseLeave={() => hover(undefined)}
+          onNodeClick={(_, node) => {
+            if (share && node.type === 'card') open(node.data.item)
+          }}
+          onEdgeDoubleClick={(_, line) => {
+            if (editable)
+              setEdge(board.connections.find((value) => value.id === line.id))
+          }}
+          onConnect={(line) =>
+            canvas.commit({
+              connect: [
+                {
+                  id: crypto.randomUUID(),
+                  source: line.source,
+                  target: line.target,
+                  semantic: true,
+                },
+              ],
+            })
           }
-        }}
-        onNodeMouseEnter={(_, node) => hover(node.id)}
-        onNodeMouseLeave={() => hover(undefined)}
-        onNodeClick={(_, node) => {
-          if (share && node.type === 'card') open(node.data.item)
-        }}
-        onEdgeDoubleClick={(_, line) => {
-          if (editable)
-            setEdge(board.connections.find((value) => value.id === line.id))
-        }}
-        onConnect={(line) =>
-          canvas.commit({
-            connect: [
-              {
-                id: crypto.randomUUID(),
-                source: line.source,
-                target: line.target,
-                semantic: true,
-              },
-            ],
-          })
-        }
-        onDoubleClick={(event) => {
-          if (
-            (event.target as Element).classList.contains('react-flow__pane')
-          ) {
-            canvas.add('note', mouse(event.clientX, event.clientY))
-          }
-        }}
-        onPaneClick={() => {
-          canvas.edit(undefined)
-          canvas.select([])
-          canvas.chooseLines([])
-        }}
-        nodesDraggable={editable && !hand}
-        nodesConnectable={editable && !hand}
-        connectOnClick={editable}
-        elementsSelectable={!hand && !share}
-        selectionOnDrag={!hand && !share}
-        selectionMode={SelectionMode.Partial}
-        multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
-        panOnDrag={hand || share ? true : [1, 2]}
-        panOnScroll
-        zoomOnDoubleClick={false}
-        snapToGrid={canvas.snap}
-        snapGrid={[12, 12]}
-        minZoom={0.08}
-        maxZoom={3}
-        fitView={fitOnLoad}
-        fitViewOptions={boardFit()}
-        deleteKeyCode={null}
-        proOptions={{ hideAttribution: true }}
-      >
-        <Background color="var(--dots)" gap={24} size={1} />
-        <ViewportPortal>
-          {presence.peers.map((peer, index) => (
-            <div
-              className="peer"
-              key={peer.peer}
-              style={{
-                left: peer.x,
-                top: peer.y,
-                color: peerColors[index % peerColors.length],
-              }}
-            >
-              <MousePointer2 fill="currentColor" size={22} />
-              <span style={{ background: 'currentColor' }}>
-                <b>{peer.name}</b>
-              </span>
-            </div>
-          ))}
-        </ViewportPortal>
-      </ReactFlow>
+          onDoubleClick={(event) => {
+            if (
+              (event.target as Element).classList.contains('react-flow__pane')
+            ) {
+              canvas.add('note', mouse(event.clientX, event.clientY))
+            }
+          }}
+          onPaneClick={() => {
+            canvas.edit(undefined)
+            canvas.select([])
+            canvas.chooseLines([])
+          }}
+          nodesDraggable={editable && !hand}
+          nodesConnectable={editable && !hand}
+          connectOnClick={editable}
+          elementsSelectable={!hand && !share}
+          selectionOnDrag={!hand && !share}
+          selectionMode={SelectionMode.Partial}
+          multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
+          panOnDrag={hand || share ? true : [1, 2]}
+          panOnScroll
+          zoomOnDoubleClick={false}
+          snapToGrid={canvas.snap}
+          snapGrid={[12, 12]}
+          minZoom={0.08}
+          maxZoom={3}
+          defaultViewport={viewport}
+          fitView={fitOnLoad}
+          fitViewOptions={initialFit}
+          deleteKeyCode={null}
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background color="var(--dots)" gap={24} size={1} />
+          <ViewportPortal>
+            {presence.peers.map((peer, index) => (
+              <div
+                className="peer"
+                key={peer.peer}
+                style={{
+                  left: peer.x,
+                  top: peer.y,
+                  color: peerColors[index % peerColors.length],
+                }}
+              >
+                <MousePointer2 fill="currentColor" size={22} />
+                <span style={{ background: 'currentColor' }}>
+                  <b>{peer.name}</b>
+                </span>
+              </div>
+            ))}
+          </ViewportPortal>
+        </ReactFlow>
+      </ViewNavigation>
       {(tool === 'draw' || tool === 'lasso') && (
         <Sketch
           tool={tool}
@@ -284,7 +344,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           ))}
         </div>
       )}
-      <Zoom history={editable ? history : undefined} />
+      <Zoom fit={canvas.fit} history={editable ? history : undefined} />
       {editable && (
         <Toolbar
           tool={tool}

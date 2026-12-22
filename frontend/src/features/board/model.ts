@@ -17,6 +17,9 @@ import {
   Frame,
   Image,
   Kanban,
+  Columns3,
+  List,
+  PanelsTopLeft,
   Link2,
   Pencil,
   Shapes,
@@ -129,6 +132,27 @@ export const kinds = {
     height: 418,
     color: 'paper',
   },
+  tabs: {
+    label: ['Tabs', 'Вкладки'],
+    icon: PanelsTopLeft,
+    width: 460,
+    height: 48,
+    color: 'paper',
+  },
+  list: {
+    label: ['List', 'Список'],
+    icon: List,
+    width: 340,
+    height: 264,
+    color: 'paper',
+  },
+  columns: {
+    label: ['Columns', 'Колонки'],
+    icon: Columns3,
+    width: 760,
+    height: 304,
+    color: 'paper',
+  },
   column: {
     label: ['Column', 'Колонка'],
     icon: Kanban,
@@ -167,6 +191,7 @@ export function inlineField(kind: string) {
       return 'text'
     case 'bookmark':
       return 'url'
+    case 'tabs':
     case 'drawing':
     case 'file':
     case 'image':

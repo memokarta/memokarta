@@ -103,15 +103,19 @@ pub(crate) async fn update_links(
     item: &Item,
     actor: &Actor,
 ) -> Result<()> {
-    if item.kind == "document" {
-        let links = document_links(&item.state)?;
+    let links = match item.kind.as_str() {
+        "document" => document_links(&item.state)?,
+        "tabs" | "list" | "columns" => item
+            .content
+            .all_rows()
+            .filter_map(|row| row.target().map(str::to_owned))
+            .collect(),
+        _ => return Ok(()),
+    };
 
-        store
-            .index_document_links(item, &actor.user().id, &links)
-            .await?;
-    }
-
-    Ok(())
+    store
+        .index_item_links(item, &actor.user().id, &links)
+        .await
 }
 
 impl App {
@@ -192,7 +196,10 @@ impl App {
             store.load_state(&mut item).await?;
         }
 
-        if item.kind == "document" {
+        if matches!(
+            item.kind.as_str(),
+            "document" | "tabs" | "list" | "columns"
+        ) {
             item.references = store
                 .references(&item, &actor.user().id)
                 .await?;
@@ -293,7 +300,7 @@ impl App {
         }
 
         item.content = patch.merge(item.content);
-        item.content.validate()?;
+        item.content.validate(&item.kind)?;
 
         if markdown.is_some()
             || (text_changed
@@ -307,6 +314,11 @@ impl App {
             }
 
             item.epoch += 1;
+            update_links(&mut store, &item, actor).await?;
+        } else if matches!(
+            item.kind.as_str(),
+            "tabs" | "list" | "columns"
+        ) {
             update_links(&mut store, &item, actor).await?;
         }
 
@@ -354,7 +366,7 @@ impl App {
 
         item.state = state;
         item.content.text = text;
-        item.content.validate()?;
+        item.content.validate(&item.kind)?;
         advance(&mut item);
 
         update_links(&mut store, &item, actor).await?;

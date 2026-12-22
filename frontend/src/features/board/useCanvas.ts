@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import {
   useReactFlow,
   type OnNodesChange,
@@ -44,6 +45,7 @@ type CardDraft = {
 export function useCanvas(board: Board, actions: Owner) {
   const flow = useReactFlow<CanvasNode>()
   const t = useText()
+  const [params, setParams] = useSearchParams()
   const history = useChanges(board)
   const { toggle, update } = useCardEdits(board.board!.id)
   const [tool, setTool] = useState<Tool>('select')
@@ -89,6 +91,20 @@ export function useCanvas(board: Board, actions: Owner) {
 
         report(error)
       })
+  }
+
+  function fit() {
+    if (params.has('frame')) {
+      const next = new URLSearchParams(params)
+
+      next.delete('frame')
+
+      if (board.board!.content?.properties.start_frame_id) next.set('fit', 'all')
+
+      setParams(next, { replace: true })
+    }
+
+    void flow.fitView({ ...boardFit(), duration: 260 })
   }
 
   function center() {
@@ -445,7 +461,7 @@ export function useCanvas(board: Board, actions: Owner) {
       if (key === 'h') setTool('hand')
       if (key === 'v') setTool('select')
       if (key === 'p') setTool('draw')
-      if (key === '1') void flow.fitView({ ...boardFit(), duration: 260 })
+      if (key === '1') fit()
 
       const kind = shortcutKind(key)
 
@@ -490,6 +506,7 @@ export function useCanvas(board: Board, actions: Owner) {
     collect,
     update,
     tool,
+    fit,
     setTool,
     history,
     ids,

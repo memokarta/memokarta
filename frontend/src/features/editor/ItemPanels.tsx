@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { equals } from '@bufbuild/protobuf'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ArrowUpRight,
@@ -11,10 +12,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { QueryPlaceholder } from '@/components/Shimmer'
 import { IconButton } from '@/components/kit'
-import type { Item, Content } from '@/gen/mind/v1/board_pb'
+import { ContentSchema, type Item, type Content } from '@/gen/mind/v1/board_pb'
 import { boardApi, rememberItem } from '@/lib/api'
 import { notify, report, warn } from '@/lib/notice'
 import { useText } from '@/lib/locale'
+import { ListEditor } from './ListEditor'
 import { colors, kinds, title, type Kind } from '../board/model'
 
 export function RevisionList({
@@ -105,14 +107,48 @@ export function RevisionList({
   )
 }
 
+function StartFrame({
+  boardId,
+  value,
+  change,
+}: {
+  boardId: string
+  value?: string
+  change: (id: string) => void
+}) {
+  const t = useText()
+  const query = useQuery({
+    queryKey: ['board', boardId],
+    queryFn: async () => (await boardApi.getBoard({ id: boardId })).board!,
+  })
+  const frames = query.data?.items.filter((entry) => entry.kind === 'frame')
+
+  if (!frames) return <QueryPlaceholder query={query} />
+  if (!frames.length && !value) return null
+
+  return (
+    <label className="field">
+      {t('Opening view', 'При открытии доски')}
+      <select value={value || ''} onChange={(event) => change(event.target.value)}>
+        <option value="">{t('Automatic', 'Автоматически')}</option>
+        {frames.map((item) => (
+          <option value={item.id} key={item.id}>{title(item, t)}</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 export function Details({
   item,
   boardId,
+  workspaceId,
   refresh,
   editable,
 }: {
   item: Item
   boardId: string
+  workspaceId: string
   refresh: () => void
   editable: boolean
 }) {
@@ -131,6 +167,7 @@ export function Details({
   const [tags, setTags] = useState(draft.tags.join(', '))
   const [fields, setFields] = useState(Object.entries(draft.properties))
   const [saving, setSaving] = useState(false)
+  const list = ['tabs', 'list', 'columns'].includes(item.kind)
   const textLive = ['note', 'text', 'record', 'checklist', 'document'].includes(
     item.kind,
   )
@@ -149,14 +186,17 @@ export function Details({
       const current = (await boardApi.getItem({ id: item.id })).item!
       const latest = current.content!
 
-      if (
-        initial.color !== latest.color ||
-        initial.url !== latest.url ||
-        JSON.stringify(initial.tags) !== JSON.stringify(latest.tags) ||
-        JSON.stringify(initial.properties) !==
-          JSON.stringify(latest.properties) ||
-        (!textLive && initial.text !== latest.text)
-      ) {
+      const expected = {
+        ...initial,
+        title: latest.title,
+        text: textLive ? latest.text : initial.text,
+      }
+
+      if (!equals(
+        ContentSchema,
+        expected,
+        latest,
+      )) {
         warn(
           t(
             'The details changed. Reopen this card before saving.',
@@ -210,6 +250,28 @@ export function Details({
         void save()
       }}
     >
+      {item.kind === 'board' && editable && (
+        <StartFrame
+          boardId={item.id}
+          value={Object.fromEntries(fields).start_frame_id}
+          change={(id) => {
+            const next = fields.filter(([key]) => key !== 'start_frame_id')
+
+            if (id) next.push(['start_frame_id', id])
+
+            setFields(next)
+          }}
+        />
+      )}
+      {list && (
+        <ListEditor
+          workspaceId={workspaceId}
+          item={item}
+          editable={editable}
+          draft={draft}
+          change={setDraft}
+        />
+      )}
       {!textLive && ['bookmark', 'collection'].includes(item.kind) && (
         <label className="field">
           {t('Description', 'Описание')}
@@ -234,7 +296,7 @@ export function Details({
           <option value="diamond">{t('Diamond', 'Ромб')}</option>
         </select>
       )}
-      {editable && !['image', 'text'].includes(item.kind) && (
+      {editable && !list && !['image', 'text'].includes(item.kind) && (
         <fieldset className="item-colors">
           <legend>{t('Card color', 'Цвет карточки')}</legend>
           <div className="swatches">
@@ -254,30 +316,32 @@ export function Details({
           </div>
         </fieldset>
       )}
-      <div className="row items-end">
-        <label className="field flex-1">
-          {t('Source link', 'Источник')}
-          <input
-            type="url"
-            placeholder="https://"
-            value={draft.url}
-            readOnly={!editable}
-            onChange={(event) => set('url', event.target.value)}
-          />
-        </label>
-        {item.content!.url && (
-          <Button size="icon" variant="outline" asChild>
-            <a
-              aria-label={t('Open source', 'Открыть источник')}
-              href={item.content!.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <ArrowUpRight />
-            </a>
-          </Button>
-        )}
-      </div>
+      {!list && (
+        <div className="row items-end">
+          <label className="field flex-1">
+            {t('Source link', 'Источник')}
+            <input
+              type="url"
+              placeholder="https://"
+              value={draft.url}
+              readOnly={!editable}
+              onChange={(event) => set('url', event.target.value)}
+            />
+          </label>
+          {item.content!.url && (
+            <Button size="icon" variant="outline" asChild>
+              <a
+                aria-label={t('Open source', 'Открыть источник')}
+                href={item.content!.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ArrowUpRight />
+              </a>
+            </Button>
+          )}
+        </div>
+      )}
       <label className="field">
         {item.kind === 'collection'
           ? t(

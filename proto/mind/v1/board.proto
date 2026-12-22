@@ -26,6 +26,21 @@ message Content {
   string color = 4;
   repeated string tags = 5;
   map<string, string> properties = 6;
+  repeated BlockRow rows = 7;
+  repeated BlockColumn columns = 8;
+}
+
+message BlockRow {
+  string label = 1;
+  string url = 2;
+  string item_id = 3;
+  string board_id = 4;
+  string frame_id = 5;
+}
+
+message BlockColumn {
+  string title = 1;
+  repeated BlockRow rows = 2;
 }
 
 message Item {

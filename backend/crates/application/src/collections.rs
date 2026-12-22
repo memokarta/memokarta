@@ -43,7 +43,7 @@ pub(crate) async fn update_picks(
         )
         .await?;
 
-    if kinds.iter().any(|kind| kind == "collection") {
+    if kinds.values().any(|kind| kind == "collection") {
         return Err(Error::Invalid(
             "Select a card or document",
         ));

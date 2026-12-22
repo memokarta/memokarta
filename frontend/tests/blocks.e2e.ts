@@ -186,3 +186,61 @@ test('block faces, sources, edge ports and fit work together', async ({
     'https://example.org/test',
   )
 })
+
+test('create, edit and reorder list rows and columns without a placement dialog', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  async function place(kind: string) {
+    await button(page, 'More tools').click()
+    await page.getByRole('menuitem', { name: kind, exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    if (kind !== 'Tabs') {
+      await page.getByLabel('Name', { exact: true }).press('Escape')
+    }
+
+    await button(page, 'Details').click()
+  }
+
+  async function save() {
+    await button(page, 'Save details').click()
+    await expect(page.getByText('Details saved').first()).toBeVisible()
+    await button(page, 'Close').click()
+  }
+
+  const sheet = page.getByRole('dialog')
+  const add = sheet.getByRole('button', { name: 'Add a row' })
+
+  await place('List')
+  await add.click()
+  await sheet.getByLabel('Row label').fill('Guide')
+  await sheet.getByLabel('Web link').fill('https://example.org/guide')
+  await add.click()
+  await sheet.getByLabel('Row label').last().fill('Read this first')
+  await button(page, 'Move up').last().click()
+  await save()
+  await expect(page.locator('.kind-list li')).toHaveText(['Read this first', 'Guide'])
+  await place('Columns')
+  await sheet.getByRole('button', { name: 'Add a column' }).click()
+  await sheet.getByLabel('Column heading').fill('Sources')
+  await add.click()
+  await sheet.getByLabel('Row label').fill('Design')
+  await sheet.getByRole('button', { name: 'Add a column' }).click()
+  await sheet.getByLabel('Column heading').last().fill('Decisions')
+  await add.click()
+  await sheet.getByLabel('Row label').last().fill('Release on Friday')
+  await save()
+  await expect(page.locator('.kind-columns li')).toHaveText(['Design', 'Release on Friday'])
+  await place('Tabs')
+  await sheet.getByRole('button', { name: 'Add a tab' }).click()
+  await page.getByRole('button', { name: 'Home Board' }).click()
+  await page.getByLabel('Tab name').fill('Workspace')
+  await save()
+  await page.reload()
+  await expect(page.locator('.block-tabs [aria-current]')).toHaveText('Workspace')
+  await expect(page.locator('.kind-list li')).toHaveCount(2)
+  await expect(page.locator('.kind-columns section')).toHaveCount(2)
+})

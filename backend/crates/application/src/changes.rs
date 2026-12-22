@@ -17,9 +17,9 @@ async fn create(
     actor: &Actor,
     board: &Item,
     mut new: NewItem,
-) -> Result<()> {
+) -> Result<Item> {
     check_id(&new.id)?;
-    new.content.validate()?;
+    new.content.validate(&new.kind)?;
 
     if !KINDS.contains(&new.kind.as_str()) {
         return Err(Error::Invalid(
@@ -55,7 +55,7 @@ async fn create(
         {
             let (state, text) = from_markdown(markdown)?;
             new.content.text = text;
-            new.content.validate()?;
+            new.content.validate(&new.kind)?;
 
             state
         }
@@ -100,11 +100,7 @@ async fn create(
 
     store.insert_item(&item, actor).await?;
 
-    if new.markdown.is_some() {
-        update_links(store, &item, actor).await?;
-    }
-
-    Ok(())
+    Ok(item)
 }
 
 fn verify_group(layout: &Layout, id: &str, visible: &HashSet<String>) -> Result<()> {
@@ -238,6 +234,8 @@ impl App {
             .map(|item| item.id)
             .collect();
 
+        let mut linked = Vec::new();
+
         for item in changes.create.drain(..) {
             if !changes
                 .place
@@ -250,10 +248,19 @@ impl App {
             }
 
             allowed.insert(item.id.clone());
-            create(
+            let created = create(
                 &mut store, actor, &board, item,
             )
             .await?;
+
+            if created.kind == "document" || created.content.all_rows().next().is_some() {
+                linked.push(created);
+            }
+        }
+
+        // Resolve links only after every item in the atomic batch exists.
+        for item in linked {
+            update_links(&mut store, &item, actor).await?;
         }
 
         let references = changes

@@ -16,6 +16,30 @@ fn redact(item: &mut Item) {
     item.workspace_id.clear();
     item.parent.clear();
     item.state.clear();
+
+    // A public board link never grants access to workspace destinations.
+    for row in item.content.rows.iter_mut().chain(
+        item.content
+            .columns
+            .iter_mut()
+            .flat_map(|column| &mut column.rows),
+    ) {
+        row.item_id.clear();
+        row.board_id.clear();
+        row.frame_id.clear();
+    }
+
+    if matches!(
+        item.content
+            .properties
+            .get("display")
+            .map(String::as_str),
+        Some("destination" | "preview")
+    ) {
+        for key in ["api_id", "item_id", "board_id"] {
+            item.content.properties.remove(key);
+        }
+    }
 }
 
 async fn shareable(store: &mut Store, item: &Item) -> Result<bool> {

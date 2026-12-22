@@ -1,3 +1,4 @@
+mod catalog;
 mod events;
 mod handler;
 mod tools;

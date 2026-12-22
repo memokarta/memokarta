@@ -230,6 +230,7 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     'get_history',
     'get_item',
     'get_workspace',
+    'list_blocks',
     'restore_revision',
     'search',
     'update_item',
@@ -557,4 +558,116 @@ test('Markdown imports open as native documents and metadata edits preserve cita
   await expect(body.locator('h2')).toHaveText('Published')
   await expect(body.locator('ol li')).toHaveText('Revised')
   expect((await tool('get_item', { id })).sources).toEqual([])
+})
+
+test('discover lists and columns, protect linked items and switch between board and frame tabs', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { call, tool, rejected, boardId } = await connect(page)
+  const catalog = await tool('list_blocks')
+  const listed = (await call('tools/list')).tools
+  const create = listed.find((entry: { name: string }) => entry.name === 'create_item')
+  const kinds = ['tabs', 'list', 'columns']
+
+  expect(catalog.kinds).toEqual(expect.arrayContaining(kinds))
+  expect(create.inputSchema.properties.kind.enum).toEqual(catalog.kinds)
+  expect((await tool('list_blocks', { query: 'columns' })).blocks).toContainEqual(
+    expect.objectContaining({ kind: 'columns' }),
+  )
+
+  const add = (kind: string, content: object, x = 0, y = 0) =>
+    tool('create_item', { kind, board_id: boardId, content, x, y })
+  const other = await add(
+    'board',
+    { title: 'Reports' },
+    700,
+    90,
+  )
+  const frame = await add(
+    'frame',
+    { title: 'Choices' },
+    1900,
+    380,
+  )
+  const tabs = await add('tabs', {
+    title: 'Sections',
+    rows: [
+      { label: 'Overview', board_id: boardId },
+      { label: 'Reports', board_id: other.item_id },
+      { label: 'Decisions', frame_id: frame.item_id },
+    ],
+  })
+  const columns = await add(
+    'columns',
+    {
+      columns: [
+        { title: 'Requirements', rows: [{ label: 'Brief', url: 'https://example.org/brief' }] },
+        { title: 'Notes', rows: [{ label: 'Handover', item_id: tabs.item_id }] },
+        { title: 'Conclusions', rows: [{ label: 'Approved' }] },
+      ],
+    },
+    0,
+    420,
+  )
+
+  expect((await tool('get_item', { id: columns.item_id })).item.references).toEqual([
+    tabs.item_id,
+  ])
+  expect((await tool('search', { query: 'Handover' })).items).toHaveLength(1)
+
+  for (const row of [
+    { label: 'Wrong type', board_id: frame.item_id },
+    { label: 'Missing', item_id: randomUUID() },
+    { label: 'Unsafe', url: 'javascript:alert()' },
+    { label: 'Ambiguous', board_id: boardId, item_id: frame.item_id },
+  ]) {
+    await rejected('create_item', {
+      board_id: boardId,
+      kind: 'list',
+      content: { rows: [row] },
+    })
+  }
+
+  await page.reload()
+  await expect(page.locator('.list-columns section')).toHaveCount(3)
+  await expect(page.getByRole('link', { name: 'Brief' })).toHaveAttribute(
+    'href',
+    'https://example.org/brief',
+  )
+  await expect(page.getByText('Approved', { exact: true })).toBeVisible()
+
+  const rail = page.getByRole('navigation', { name: 'Sections' })
+  const zoom = button(page, 'Reset zoom')
+
+  await expect(rail.locator('[aria-current]')).toHaveText('Overview')
+  await button(page, 'Zoom in').click()
+  await expect(zoom).toHaveText('69%')
+
+  await rail.getByText('Decisions').click()
+  await expect(zoom).toHaveText('150%')
+  await expect(page.locator('.floating-tabs [aria-current]')).toHaveText('Decisions')
+  await page.locator('.floating-tabs').getByText('Reports').click()
+  await expect(page).toHaveURL(new RegExp('/b/' + other.item_id))
+  await expect(rail.locator('[aria-current]')).toHaveText('Reports')
+  await rail.getByText('Overview').click()
+  await expect(page).toHaveURL(new RegExp('/b/' + boardId))
+  await expect(zoom).toHaveText('69%')
+  await expect(rail.locator('[aria-current]')).toHaveText('Overview')
+
+  const { item } = await tool('get_item', { id: boardId })
+
+  await tool('update_item', {
+    id: boardId,
+    version: item.version,
+    content: { properties: { start_frame_id: frame.item_id } },
+  })
+  await page.goto('/b/' + boardId)
+  await expect(page).toHaveURL(new RegExp('frame=' + frame.item_id))
+  await expect(zoom).toHaveText('150%')
+  await button(page, 'Fit board').click()
+  await expect(zoom).toHaveText('57%')
+  expect(new URL(page.url()).searchParams.has('frame')).toBe(false)
 })
