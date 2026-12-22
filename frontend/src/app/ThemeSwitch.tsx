@@ -1,6 +1,6 @@
 import { useTheme } from './preferences'
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
-import { useText } from '@/lib/locale'
+import { useText, type Translate } from '@/lib/locale'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -9,14 +9,17 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-export function ThemeSwitch() {
-  const t = useText()
-  const themes = [
+export function themeOptions(t: Translate) {
+  return [
     { id: 'system', label: t('System', 'Как в системе'), icon: Monitor },
     { id: 'light', label: t('Light', 'Светлая'), icon: Sun },
     { id: 'dark', label: t('Dark', 'Тёмная'), icon: Moon },
   ]
+}
 
+export function ThemeSwitch() {
+  const t = useText()
+  const themes = themeOptions(t)
   const theme = useTheme((state) => state.theme)
 
   return (

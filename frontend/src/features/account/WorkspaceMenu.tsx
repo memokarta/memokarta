@@ -1,15 +1,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
   Building2,
   Check,
   ChevronDown,
   Copy,
-  LogOut,
   Plug,
   Plus,
-  Settings2,
   Trash2,
   Users,
   UserRound,
@@ -37,10 +35,9 @@ import {
   Modal,
   Panel,
 } from '@/components/kit'
-import { LanguageSwitch, useText, type Translate } from '@/lib/locale'
-import { notify, report } from '@/lib/notice'
+import { useText, type Translate } from '@/lib/locale'
+import { report } from '@/lib/notice'
 import { cache, refreshSession, workspaceApi } from '@/lib/api'
-import { ThemeSwitch } from '@/app/ThemeSwitch'
 import { Connections } from '../mcp/Connections'
 
 type Account = {
@@ -488,115 +485,6 @@ export function WorkspaceMenu({
           close={() => setView(undefined)}
         />
       )}
-    </>
-  )
-}
-
-function Sessions({ user, close }: { user: User; close: () => void }) {
-  const t = useText()
-  const devices = useQuery({
-    queryKey: ['sessions'],
-    queryFn: () => workspaceApi.listSessions({}),
-    staleTime: 0,
-  })
-  const revoke = useMutation({
-    mutationFn: (id: string) => workspaceApi.revokeSession({ id }),
-    onSuccess() {
-      notify(t('Signed out', 'Сеанс завершён'))
-
-      return devices.refetch()
-    },
-    onError: report,
-  })
-
-  return (
-    <Panel title={t('Your account', 'Ваш аккаунт')} close={close}>
-      <div className="row">
-        <Avatar name={user.name} />
-        <div>
-          <p>{user.name}</p>
-          <small>{user.email}</small>
-        </div>
-      </div>
-      <div className="between">
-        <span>{t('Language and theme', 'Язык и тема')}</span>
-        <div className="row">
-          <LanguageSwitch />
-          <ThemeSwitch />
-        </div>
-      </div>
-      <hr className="rule" />
-      <h3>{t('Signed-in devices', 'Активные сеансы')}</h3>
-      <QueryPlaceholder query={devices} />
-      {devices.data?.sessions.map((session) => (
-        <div className="stack" key={session.id}>
-          <div className="between">
-            <strong>{new Date(session.createdAt).toLocaleString()}</strong>
-            {session.current ? (
-              <small>{t('This device', 'Этот сеанс')}</small>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={revoke.isPending}
-                aria-busy={revoke.isPending && revoke.variables === session.id}
-                onClick={() => revoke.mutate(session.id)}
-              >
-                {t('End session', 'Завершить')}
-              </Button>
-            )}
-          </div>
-          <small className="break-all">{session.device}</small>
-        </div>
-      ))}
-      <form method="post" action="/auth/logout">
-        <Button variant="outline" className="w-full">
-          <LogOut />
-          {t('Sign out', 'Выйти')}
-        </Button>
-      </form>
-    </Panel>
-  )
-}
-
-export function AccountMenu({ user }: { user: User }) {
-  const t = useText()
-  const [open, setOpen] = useState(false)
-
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={t('Account', 'Аккаунт')}
-          className="rounded-full"
-        >
-          <Avatar name={user.name} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={12} className="w-60">
-          <div className="px-3 py-2">
-            <p className="font-semibold truncate">{user.name}</p>
-            <small className="block truncate">{user.email}</small>
-          </div>
-          <div className="between pl-2">
-            <LanguageSwitch />
-            <ThemeSwitch />
-          </div>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setOpen(true)}>
-            <Settings2 />
-            {t('Account settings', 'Настройки аккаунта')}
-          </DropdownMenuItem>
-          <form action="/auth/logout" method="post">
-            <DropdownMenuItem asChild>
-              <button type="submit" className="w-full">
-                <LogOut />
-                {t('Sign out', 'Выйти')}
-              </button>
-            </DropdownMenuItem>
-          </form>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {open && <Sessions user={user} close={() => setOpen(false)} />}
     </>
   )
 }
