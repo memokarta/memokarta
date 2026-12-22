@@ -1,4 +1,5 @@
 mod auth;
+mod files;
 mod google;
 
 use axum::{
@@ -27,6 +28,15 @@ pub struct Web {
 pub fn routes(web: Web, rpc: Router) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route(
+            "/files/{id}",
+            post(files::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(mind_application::MAX_UPLOAD)),
+        )
+        .route(
+            "/files/{id}/content",
+            get(files::download),
+        )
         .route(
             "/auth/google",
             get(auth::google),

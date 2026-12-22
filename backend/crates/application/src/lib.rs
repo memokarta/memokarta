@@ -1,3 +1,4 @@
+pub use assets::MAX_UPLOAD;
 mod access;
 mod assets;
 mod boards;
@@ -10,7 +11,7 @@ mod organizations;
 use std::sync::Arc;
 
 use mind_domain::{Actor, Content, Item, Result, Role, Workspace, id, now};
-use mind_persistence::{Database, Store};
+use mind_persistence::{Blobs, Database, Store};
 use tokio::sync::broadcast;
 
 #[derive(Clone, Debug)]
@@ -31,14 +32,16 @@ pub enum Event {
 #[derive(Clone)]
 pub struct App {
     db: Database,
+    blobs: Blobs,
     pub settings: Arc<Settings>,
     events: broadcast::Sender<Event>,
 }
 
 impl App {
-    pub fn new(db: Database, settings: Settings) -> Self {
+    pub fn new(db: Database, settings: Settings, blobs: Blobs) -> Self {
         Self {
             db,
+            blobs,
             settings: Arc::new(settings),
             events: broadcast::channel(512).0,
         }

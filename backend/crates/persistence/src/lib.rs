@@ -1,3 +1,5 @@
+mod blobs;
+pub use blobs::Blobs;
 mod accounts;
 mod assets;
 mod grants;

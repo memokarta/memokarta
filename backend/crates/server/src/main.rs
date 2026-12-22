@@ -10,7 +10,7 @@ use axum::{
 };
 use mind_application::App;
 use mind_http::Web;
-use mind_persistence::Database;
+use mind_persistence::{Blobs, Database};
 use tokio::net::TcpListener;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
@@ -28,7 +28,15 @@ async fn main() -> Result<()> {
 
     let config = Config::from_env()?;
     let db = Database::connect(&config.database).await?;
-    let app = App::new(db, config.settings);
+    let storage = match std::env::var("MIND_S3_BUCKET") {
+        Ok(bucket) if !bucket.is_empty() => Blobs::s3(&bucket)?,
+        _ => {
+            let root = std::env::var("MIND_ASSET_DIR").unwrap_or_else(|_| ".data".into());
+
+            Blobs::filesystem(std::path::Path::new(&root))?
+        }
+    };
+    let app = App::new(db, config.settings, storage);
     let web = Web {
         app: app.clone(),
         google: config.google,

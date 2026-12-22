@@ -23,6 +23,7 @@ pub async fn setup(url: &str) -> Result<(App, User)> {
             google: true,
             operators: vec![owner.email.clone()],
         },
+        mind_persistence::Blobs::memory(),
     );
     let (token, _) = app
         .sign_in(&owner, "", "Owner's browser")

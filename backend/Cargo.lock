@@ -1962,6 +1962,7 @@ dependencies = [
 name = "mind-application"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "mind-collaboration",
  "mind-domain",
  "mind-persistence",
@@ -2008,7 +2009,6 @@ dependencies = [
  "futures-util",
  "mind-application",
  "mind-domain",
- "object_store",
  "openidconnect",
  "serde",
  "serde_json",
@@ -2021,7 +2021,9 @@ dependencies = [
 name = "mind-persistence"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "mind-domain",
+ "object_store",
  "serde",
  "serde_json",
  "sqlx",
