@@ -61,7 +61,7 @@ pub fn document_links(state: &[u8]) -> Result<BTreeSet<String>> {
     Ok(links)
 }
 
-fn plain_text(doc: &Doc) -> String {
+pub(crate) fn plain_text(doc: &Doc) -> String {
     let root = doc.get_or_insert_xml_fragment("default");
     let txn = doc.transact();
     let mut result = String::new();
@@ -69,6 +69,10 @@ fn plain_text(doc: &Doc) -> String {
     for node in root.successors(&txn) {
         match node {
             XmlOut::Element(element) => {
+                if element.tag().as_ref() == "hardBreak" {
+                    result.push('\n');
+                }
+
                 if matches!(
                     element.tag().as_ref(),
                     "paragraph" | "heading" | "codeBlock"

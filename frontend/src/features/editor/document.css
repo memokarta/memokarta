@@ -179,6 +179,7 @@
   padding: 16px;
 }
 .prose-body a {
+  cursor: pointer;
   color: var(--blue);
   text-decoration: underline;
 }

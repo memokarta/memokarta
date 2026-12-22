@@ -436,3 +436,125 @@ test('cleanup protects placements, other editors, collection members and shared 
     blob: 'no_file',
   })
 })
+
+test('Markdown imports open as native documents and metadata edits preserve citations', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, rejected, call, boardId } = await connect(page)
+  const target = await tool('create_item', {
+    board_id: boardId,
+    kind: 'note',
+    content: { title: 'Source card' },
+  })
+  const input = {
+    board_id: boardId,
+    kind: 'document',
+    content: { title: 'Analysis', tags: ['draft'] },
+    markdown: [
+      '## Findings',
+      '',
+      '**Verified** by [spec](https://example.org/a) and [tests][b].',
+      '',
+      '- First step',
+      '- Read [source](mind://item/' + target.item_id + ')',
+      '',
+      '[b]: https://example.org/b',
+    ].join('\n'),
+  }
+  const { item_id: id } = await tool('create_item', input)
+  const initial = await rpc(
+    page,
+    'BoardService/GetItem',
+    { id },
+  )
+  const updated = await tool('update_item', {
+    id,
+    version: 1,
+    content: { title: 'Results' },
+  })
+  const current = await rpc(
+    page,
+    'BoardService/GetItem',
+    { id },
+  )
+  const { item, sources } = await tool('get_item', { id })
+  const uri = 'mind://item/' + id
+  const result = await call('resources/read', { uri })
+
+  expect(JSON.parse(result.contents[0].text).sources).toEqual(sources)
+  expect(sources).toEqual(['https://example.org/a', 'https://example.org/b'])
+  expect(item.references).toEqual([target.item_id])
+  expect(updated.item.content.tags).toEqual(['draft'])
+  expect(item.content.text).toContain('Verified by spec and tests.')
+  expect(current.state).toBe(initial.state)
+  expect(current.item.epoch).toBe(initial.item.epoch)
+
+  for (const markdown of [
+    '[bad](javascript:alert)',
+    '[missing](mind://item/' + randomUUID() + ')',
+    '<script>bad</script>',
+  ]) {
+    await rejected('update_item', { id, version: 2, markdown })
+  }
+
+  await rejected('create_item', { ...input, kind: 'note' })
+  await rejected('update_item', {
+    id,
+    version: 2,
+    content: { text: 'Conflicting body' },
+    markdown: '# Report',
+  })
+  await tool('apply_changes', {
+    board_id: boardId,
+    operation_id: randomUUID(),
+    remove: [target.placement_id],
+  })
+  await rejected('delete_unused_item', {
+    id: target.item_id,
+    version: 1,
+    confirm: true,
+  })
+  await page.goto('/b/' + boardId + '?item=' + id)
+
+  const body = page.getByLabel('Document text')
+
+  await expect(body.locator('h2')).toHaveText('Findings')
+  await expect(body.locator('strong')).toHaveText('Verified')
+  await expect(body.locator('li')).toHaveCount(2)
+  await expect(body.locator('.card-reference')).toHaveText('Source card')
+  await expect(body.getByRole('link', { name: 'tests' })).toHaveAttribute(
+    'href',
+    'https://example.org/b',
+  )
+  await page.context().route('https://example.org/**', (route) =>
+    route.fulfill({ body: 'Spec' }),
+  )
+
+  const popup = page.context().waitForEvent('page')
+
+  await body.getByRole('link', { name: 'spec' }).click()
+
+  const citation = await popup
+
+  await expect(citation).toHaveURL('https://example.org/a')
+  await citation.close()
+  await body.locator('.card-reference').click()
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue(
+    'Source card',
+  )
+
+  const before = await tool('get_item', { id })
+
+  await tool('update_item', {
+    id,
+    version: before.item.version,
+    markdown: '## Published\n\n1. Revised',
+  })
+  await page.goto('/b/' + boardId + '?item=' + id)
+  await expect(body.locator('h2')).toHaveText('Published')
+  await expect(body.locator('ol li')).toHaveText('Revised')
+  expect((await tool('get_item', { id })).sources).toEqual([])
+})

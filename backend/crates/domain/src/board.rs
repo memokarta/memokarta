@@ -34,6 +34,43 @@ pub struct Content {
     pub properties: HashMap<String, String>,
 }
 
+#[derive(schemars::JsonSchema, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ContentPatch {
+    pub title: Option<String>,
+    pub text: Option<String>,
+    pub url: Option<String>,
+    pub color: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub properties: Option<HashMap<String, String>>,
+}
+
+impl ContentPatch {
+    pub fn merge(self, previous: Content) -> Content {
+        Content {
+            title: self.title.unwrap_or(previous.title),
+            text: self.text.unwrap_or(previous.text),
+            url: self.url.unwrap_or(previous.url),
+            color: self.color.unwrap_or(previous.color),
+            tags: self.tags.unwrap_or(previous.tags),
+            properties: self.properties.unwrap_or(previous.properties),
+        }
+    }
+}
+
+impl From<Content> for ContentPatch {
+    fn from(content: Content) -> Self {
+        Self {
+            title: Some(content.title),
+            text: Some(content.text),
+            url: Some(content.url),
+            color: Some(content.color),
+            tags: Some(content.tags),
+            properties: Some(content.properties),
+        }
+    }
+}
+
 impl Content {
     pub fn validate(&self) -> Result<()> {
         if self.title.len() > 1024
@@ -185,6 +222,9 @@ pub struct NewItem {
     pub id: String,
     pub kind: String,
     pub content: Content,
+    /// Document body with Markdown formatting, web citations and [card](mind://item/UUID) links. Omit content.text.
+    #[serde(default)]
+    pub markdown: Option<String>,
     #[serde(default)]
     pub asset_id: String,
     #[serde(default)]

@@ -186,6 +186,7 @@ impl From<ApplyChangesRequest> for d::Changes {
                 .create
                 .into_iter()
                 .map(|entry| d::NewItem {
+                    markdown: None,
                     id: entry.id,
                     kind: entry.kind,
                     asset_id: entry.asset_id,

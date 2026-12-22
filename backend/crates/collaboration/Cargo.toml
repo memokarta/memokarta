@@ -10,3 +10,5 @@ mind-domain.workspace = true
 yrs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+markdown = "1.0"
+url.workspace = true

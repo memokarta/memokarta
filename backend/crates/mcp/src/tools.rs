@@ -1,5 +1,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
-use mind_domain::{Changes, Content, Error, NewItem, Placement, Result, Search, id};
+use mind_domain::{
+    Changes, Content, ContentPatch, Error, Item, NewItem, Placement, Result, Search, id,
+};
 use rmcp::{
     model::{JsonObject, Tool, ToolAnnotations},
     schemars::{self, JsonSchema},
@@ -28,6 +30,8 @@ struct Create {
     /// board, note, document, bookmark, image, file, checklist, record, text, frame, column, collection, or shape.
     kind: String,
     content: Content,
+    /// Document Markdown with headings, emphasis, lists, [web citations](https://example.org) and [cards](mind://item/UUID). Omit content.text.
+    markdown: Option<String>,
     asset_id: Option<String>,
     /// Existing items to include when creating a collection.
     #[serde(default)]
@@ -44,7 +48,11 @@ struct Create {
 struct Update {
     id: String,
     version: u32,
-    content: Content,
+    /// Only supplied fields change. Arrays and maps replace their previous values.
+    #[serde(default)]
+    content: ContentPatch,
+    /// Explicitly replace the document body with formatted Markdown. Use [card](mind://item/UUID) for a card reference. Omit content.text.
+    markdown: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -94,6 +102,16 @@ fn tool<T: JsonSchema + 'static>(name: &'static str, description: &'static str) 
 
 fn args<T: DeserializeOwned>(input: Value) -> Result<T> {
     serde_json::from_value(input).map_err(|_| Error::Invalid("Invalid tool arguments"))
+}
+
+pub(crate) fn item_result(item: Item, backlinks: Vec<Item>) -> Result<Value> {
+    let sources = if item.kind == "document" {
+        mind_collaboration::document_sources(&item.state)?
+    } else {
+        Default::default()
+    };
+
+    Ok(json!({"item": item, "backlinks": backlinks, "sources": sources}))
 }
 
 impl Mind {
@@ -146,7 +164,7 @@ impl Mind {
                 ),
                 tool::<Update>(
                     "update_item",
-                    "Replace item content using its latest version. Preserve unchanged fields. Changing document text replaces its formatting.",
+                    "Patch item content at its current version. Omitted fields and rich formatting are preserved. Set markdown to replace a document, or text for plain text.",
                 ),
                 tool::<Restore>(
                     "restore_revision",
@@ -255,7 +273,7 @@ impl Mind {
                 let Target { id } = args(input)?;
                 let (item, backlinks) = self.app.inspect(&actor, &id).await?;
 
-                Ok(json!({"item": item, "backlinks": backlinks}))
+                item_result(item, backlinks)
             }
             "get_history" => {
                 let Target { id } = args(input)?;
@@ -273,11 +291,12 @@ impl Mind {
                 let update: Update = args(input)?;
                 let item = self
                     .app
-                    .update(
+                    .patch(
                         &actor,
                         &update.id,
                         update.version,
                         update.content,
+                        update.markdown.as_deref(),
                     )
                     .await?;
 
@@ -353,6 +372,7 @@ impl Mind {
             id: item_id.clone(),
             kind: value.kind,
             content: value.content,
+            markdown: value.markdown,
             asset_id: value.asset_id.unwrap_or_default(),
             collection_item_ids: value.collection_item_ids,
         };

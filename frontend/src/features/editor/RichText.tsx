@@ -51,6 +51,25 @@ export function useRichEditor(doc: Y.Doc, editable: boolean) {
       ],
       autofocus: editable ? 'start' : false,
       editorProps: {
+        handleClick(_, __, event) {
+          if (!editable || event.button !== 0) return false
+          if (!(event.target instanceof Element)) return false
+
+          const link = event.target.closest<HTMLAnchorElement>(
+            'a[href^="https://" i], a[href^="http://" i]',
+          )
+
+          if (!link) return false
+
+          event.preventDefault()
+          window.open(
+            link.href,
+            '_blank',
+            'noopener,noreferrer',
+          )
+
+          return true
+        },
         attributes: {
           class: 'prose-body',
           role: 'textbox',

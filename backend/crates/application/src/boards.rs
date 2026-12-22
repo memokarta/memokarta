@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use mind_collaboration::{apply_text, document_links, initial_text, layout};
+use mind_collaboration::{apply_text, document_links, from_markdown, initial_text, layout};
 use mind_domain::{
-    Actor, Board, CollectionPreview, Content, Error, Item, Layout, Result, Revision,
-    Search, now,
+    Actor, Board, CollectionPreview, Content, ContentPatch, Error, Item, Layout, Result,
+    Revision, Search, now,
 };
 use mind_persistence::Store;
 
@@ -98,7 +98,11 @@ fn collect_targets(item: &Item, ids: &mut BTreeSet<String>) -> Result<Option<Lay
     Ok(None)
 }
 
-async fn update_links(store: &mut Store, item: &Item, actor: &Actor) -> Result<()> {
+pub(crate) async fn update_links(
+    store: &mut Store,
+    item: &Item,
+    actor: &Actor,
+) -> Result<()> {
     if item.kind == "document" {
         let links = document_links(&item.state)?;
 
@@ -237,7 +241,29 @@ impl App {
         version: u32,
         next: Content,
     ) -> Result<Item> {
-        next.validate()?;
+        self.patch(
+            actor,
+            id,
+            version,
+            next.into(),
+            None,
+        )
+        .await
+    }
+
+    pub async fn patch(
+        &self,
+        actor: &Actor,
+        id: &str,
+        version: u32,
+        patch: ContentPatch,
+        markdown: Option<&str>,
+    ) -> Result<Item> {
+        if markdown.is_none() && patch == ContentPatch::default() {
+            return Err(Error::Invalid(
+                "Supply content or Markdown",
+            ));
+        }
 
         let mut store = self.db.begin().await?;
         let (_, mut item) = access(
@@ -251,18 +277,39 @@ impl App {
         check_version(&item, version)?;
         store.load_state(&mut item).await?;
 
-        if next.text != item.content.text
-            && matches!(
-                item.kind.as_str(),
-                "note" | "document" | "text" | "record" | "checklist"
-            )
+        let text_changed = patch
+            .text
+            .as_ref()
+            .is_some_and(|text| text != &item.content.text);
+
+        if let Some(source) = markdown {
+            if item.kind != "document" || patch.text.is_some() {
+                return Err(Error::Invalid(
+                    "Supply Markdown only for documents and omit text",
+                ));
+            }
+
+            (item.state, item.content.text) = from_markdown(source)?;
+        }
+
+        item.content = patch.merge(item.content);
+        item.content.validate()?;
+
+        if markdown.is_some()
+            || (text_changed
+                && matches!(
+                    item.kind.as_str(),
+                    "note" | "document" | "text" | "record" | "checklist"
+                ))
         {
-            item.state = initial_text(&item.kind, &next.text)?;
+            if markdown.is_none() {
+                item.state = initial_text(&item.kind, &item.content.text)?;
+            }
+
             item.epoch += 1;
             update_links(&mut store, &item, actor).await?;
         }
 
-        item.content = next;
         advance(&mut item);
 
         store.update_item(&item, actor, "edit").await?;

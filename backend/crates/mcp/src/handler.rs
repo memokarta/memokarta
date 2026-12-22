@@ -131,7 +131,7 @@ impl ServerHandler for Mind {
                         .map_err(unavailable)?
                 )
             } else {
-                json!({"item": item, "backlinks": backlinks})
+                crate::tools::item_result(item, backlinks).map_err(unavailable)?
             };
 
             ResourceContents::text(value.to_string(), uri)

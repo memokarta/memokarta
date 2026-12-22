@@ -1,18 +1,22 @@
 use std::collections::HashSet;
 
-use mind_collaboration::{initial_text, layout, save_layout};
+use mind_collaboration::{from_markdown, initial_text, layout, save_layout};
 use mind_domain::{
     Actor, Changes, Error, Item, KINDS, Layout, NewItem, Result, check_id, now,
 };
 use mind_persistence::Store;
 
-use crate::{App, access::access, boards::advance};
+use crate::{
+    App,
+    access::access,
+    boards::{advance, update_links},
+};
 
 async fn create(
     store: &mut Store,
     actor: &Actor,
     board: &Item,
-    new: NewItem,
+    mut new: NewItem,
 ) -> Result<()> {
     check_id(&new.id)?;
     new.content.validate()?;
@@ -45,6 +49,21 @@ async fn create(
     }
 
     let state = match new.kind.as_str() {
+        "document"
+            if let Some(markdown) = &new.markdown
+                && new.content.text.is_empty() =>
+        {
+            let (state, text) = from_markdown(markdown)?;
+            new.content.text = text;
+            new.content.validate()?;
+
+            state
+        }
+        _ if new.markdown.is_some() => {
+            return Err(Error::Invalid(
+                "Supply Markdown only for documents and omit text",
+            ));
+        }
         "note" | "document" | "text" | "record" | "checklist" => {
             initial_text(&new.kind, &new.content.text)?
         }
@@ -79,7 +98,13 @@ async fn create(
         .await?;
     }
 
-    store.insert_item(&item, actor).await
+    store.insert_item(&item, actor).await?;
+
+    if new.markdown.is_some() {
+        update_links(store, &item, actor).await?;
+    }
+
+    Ok(())
 }
 
 fn verify_group(layout: &Layout, id: &str, visible: &HashSet<String>) -> Result<()> {
