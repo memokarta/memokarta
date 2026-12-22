@@ -109,13 +109,24 @@ pub(crate) async fn update_links(
     actor: &Actor,
 ) -> Result<()> {
     let links = match item.kind.as_str() {
-        "board" => ["sections_id", "legend_id", "start_frame_id"]
-            .iter()
-            .filter_map(|key| item.content.properties.get(*key))
-            .filter(|id| !id.is_empty())
-            .cloned()
-            .collect(),
+        "board" => [
+            "sections_id",
+            "legend_id",
+            "start_frame_id",
+            "mobile_focus_id",
+        ]
+        .iter()
+        .filter_map(|key| item.content.properties.get(*key))
+        .filter(|id| !id.is_empty())
+        .cloned()
+        .collect(),
         "document" => document_links(&item.state)?,
+        "image" | "bookmark" => item
+            .content
+            .destination(&item.kind)
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
         "tabs" | "list" | "columns" => item
             .content
             .all_rows()
@@ -209,7 +220,7 @@ impl App {
 
         if matches!(
             item.kind.as_str(),
-            "board" | "document" | "tabs" | "list" | "columns"
+            "board" | "document" | "tabs" | "list" | "columns" | "image" | "bookmark"
         ) {
             item.references = store
                 .references(&item, &actor.user().id)
@@ -315,6 +326,10 @@ impl App {
         let mut next = patch.merge(item.content.clone());
         next.prepare_notes(Some(&item.content))?;
 
+        let destination_changed = next.destination(&item.kind)
+            != item.content.destination(&item.kind)
+            || next.properties.get("board_id") != item.content.properties.get("board_id");
+
         if item.master.is_some() {
             item.content.notes.clone_from(&next.notes);
             item.content.color.clone_from(&next.color);
@@ -346,10 +361,12 @@ impl App {
 
             item.epoch += 1;
             update_links(&mut store, &item, actor).await?;
-        } else if matches!(
-            item.kind.as_str(),
-            "board" | "tabs" | "list" | "columns"
-        ) {
+        } else if destination_changed
+            || matches!(
+                item.kind.as_str(),
+                "board" | "tabs" | "list" | "columns"
+            )
+        {
             update_links(&mut store, &item, actor).await?;
         }
 

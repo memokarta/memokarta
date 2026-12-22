@@ -83,7 +83,11 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
   if (!workspace) return <FailurePage status={404} subject="board" />
 
   const settings = current.content!.properties
-  const start = settings.start_frame_id
+  const mobile = window.matchMedia('(max-width: 719px)').matches
+  const focus = mobile && board.placements.find(
+    (place) => !place.tabId && place.itemId === settings.mobile_focus_id,
+  )
+  const start = focus ? focus.itemId : settings.start_frame_id
   const hasLegend = Boolean(settings.sections_id || settings.legend_id)
   const legend = hasLegend && legendOpen
 

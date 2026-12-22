@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 #[schemars(crate = "rmcp::schemars")]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Catalog {
-    /// Optional kind, layout or keyword, for example columns, tabs, source, status or screen.
+    /// Optional kind, layout or keyword, for example columns, tabs, source, status or cover.
     pub query: Option<String>,
 }
 
@@ -15,9 +15,9 @@ pub(crate) fn list(request: Catalog) -> Value {
         json!({
             "kind":"record",
             "auto_height":true,
-            "use":"Composable card or note. Order or hide fields with composition. Empty shows all. Each field can cite a source_url with an optional source_label. Types are text, status, badge, code, link, solid or dashed. Tones are neutral, ok, review or gap.",
-            "content":{"title":"Release decision","color":"paper","fields":[
-                {"name":"Status","kind":"status","value":"Approved","tone":"ok","source_label":"Review","source_url":"https://example.org/review"},
+            "use":"Composable card or note. Order or hide fields with composition. Empty shows all. Each field can cite a source_url with an optional source_label. Types are text, status, badge, code, link, solid or dashed. Use short_value for optional canvas text. Tones are neutral, green, blue or red.",
+            "content":{"title":"Overview","color":"paper","fields":[
+                {"name":"Status","kind":"status","value":"Approved","tone":"green","source_label":"Review","source_url":"https://example.org/review"},
                 {"name":"Version","kind":"code","value":"1.0"},
                 {"name":"Spec","kind":"link","value":"https://example.org/spec"}
             ],"composition":["Status","Version","Spec"]}
@@ -32,7 +32,7 @@ pub(crate) fn list(request: Catalog) -> Value {
         }),
         json!({
             "kind":"record",
-            "use":"Attach notes to any card. Use info for context or action for a resolvable task. Supply attribution and a source_url with optional source_label. For a line note add anchor with target text, before or after and a one-based line number in that version. MIND captures the quote. get_item returns note IDs and flags detached lines. update_item replaces content.notes as a list, so preserve existing entries and IDs. set_note_resolved resolves or reopens one action. Board summaries show note_count and open_actions.",
+            "use":"Attach notes to any card. Use info for context or action for a resolvable task. Only open actions count toward the badge. Supply attribution and a source_url with optional source_label. For a line note add anchor with target text, before or after and a one-based line number in that version. MIND captures the quote. get_item returns note IDs and flags detached lines. update_item replaces content.notes as a list, so preserve existing entries and IDs. set_note_resolved resolves or reopens one action. Board summaries show note_count and open_actions.",
             "content":{"title":"Checklist","text":"First step\nSecond step","notes":[
                 {"kind":"info","text":"See the guide","source_url":"https://example.org/guide","source_label":"Guide"},
                 {"kind":"action","text":"Confirm this step","anchor":{"target":"text","line":2}}
@@ -77,34 +77,41 @@ pub(crate) fn list(request: Catalog) -> Value {
             ]}
         }),
         json!({
-            "kind": "record",
-            "use": "Compact endpoint with a method, path, status and named source links. Status tones are ok, review, gap or neutral.",
-            "content": {"title": "List cards", "url": "https://example.org/spec", "properties": {
-                "display":"endpoint","method":"GET","path":"/cards","status":"Verified","status_tone":"ok","source_label":"Spec","Tests":"https://example.org/tests"
-            }}
+            "kind":"record",
+            "use":"Compact layout for a card or note. Fields are shown inline, with statuses beside the source. Field names become table headings. Set composition to choose fields and their order. The inspector retains every full value, including fields hidden on the canvas.",
+            "content":{"title":"Field guide","color":"paper","url":"https://example.org/guide",
+                "properties":{"display":"compact","source_label":"Guide","source_icon":"file"},
+                "fields":[
+                    {"name":"Edition","kind":"badge","value":"2nd","tone":"blue"},
+                    {"name":"Location","kind":"code","value":"shelf/section/4","short_value":"Section 4"},
+                    {"name":"Availability","kind":"status","value":"Available","tone":"green"}
+                ],
+                "composition":["Edition","Location","Availability"]
+            }
         }),
         json!({
             "kind":"document",
-            "use":"Native rich document with optional report summary, citations and linked cards. Omit content.text for Markdown.",
-            "content":{"title":"Findings","properties":{"display":"report","status":"Draft","summary":"A concise conclusion"}},
-            "markdown":"## Finding\n\n[Spec](https://example.org) and [card](mind://item/<item UUID>)"
+            "use":"Native rich text with an optional summary layout, typed fields, citations and linked cards. Omit content.text for Markdown. Use a fenced code block with a language ID or alias for syntax highlighting.",
+            "content":{"title":"Findings","properties":{"display":"summary","summary":"A concise conclusion"}},
+            "markdown":"## Finding\n\n[Source](https://example.org) and [card](mind://item/<item UUID>)"
         }),
         json!({
             "kind":"bookmark",
-            "use":"Compact destination. Use one of properties.board_id, properties.item_id or content.url.",
+            "use":"Button destination. Choose properties.board_id, properties.item_id or content.url. Set active to the string true to highlight.",
             "content":{"title":"Overview","properties":{"display":"destination","board_id":"<board UUID>"}}
         }),
         json!({
             "kind":"image",
-            "use":"Tall screen with linked header and automatic port spacing. Set source_offset or target_offset on a connection from 0 to 1 to override its height.",
+            "use":"Image cover with clickable heading and spaced connections. image_position sets the vertical crop (0% to 100%). Set source_offset or target_offset on an edge (0 to 1) to choose a height. Points near the heading or rounded corners stay on the image edge.",
             "asset_id":"<uploaded asset UUID>",
-            "content":{"title":"Design","url":"https://example.org/design","properties":{"display":"screen","source_label":"Design"}}
+            "content":{"title":"Sketch","url":"https://example.org/sketch","properties":{"display":"cover","image_position":"0%","source_icon":"pen"}}
         }),
         json!({
             "kind":"image",
-            "use":"Linked image preview with method and status. Choose api_id for a card or api_url for a web link.",
+            "use":"Preview with a thumbnail, named fields and a link below the image. Choose item_id, board_id or link_url. The link shows link_label or the visible fields. The primary source uses content.url.",
             "asset_id":"<uploaded asset UUID>",
-            "content":{"title":"Preview","properties":{"display":"preview","image_position":"40%","method":"GET","path":"/cards","api_id":"<item UUID>","status":"Review","status_tone":"review"}}
+            "content":{"title":"Preview","properties":{"display":"preview","image_position":"40%","item_id":"<item UUID>","link_label":"Open guide"},
+                "fields":[{"name":"Edition","kind":"badge","value":"2nd","tone":"blue"}]}
         }),
         json!({
             "kind":"collection",
@@ -117,7 +124,7 @@ pub(crate) fn list(request: Catalog) -> Value {
     for (kind, usage) in [
         (
             "board",
-            "Nested canvas. Set content.properties.start_frame_id to a placed frame item UUID. Pin a legend using sections_id for a list or columns of frame_id links and legend_id for a record with status, solid and dashed fields. Fit board shows everything.",
+            "Nested canvas. Set content.properties.start_frame_id to a placed frame item UUID. Set mobile_focus_id to an item on this canvas for an optional phone starting view. Pin a legend using sections_id for a list or columns of frame_id links and legend_id for a record with status, solid and dashed fields. Fit board shows everything.",
         ),
         ("note", "Sticky note"),
         (
@@ -174,7 +181,7 @@ pub(crate) fn list(request: Catalog) -> Value {
 
     json!({
         "kinds": KINDS,
-        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit display for the standard layout. Use auto_height on a note, record or derivative placement to wrap with a fixed width. Height is the layout fallback. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
+        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit properties.display for the standard layout. Set content.url with properties.source_label and properties.source_icon (link, globe, file, code, pen or none). Additional named web links can be stored in properties. Use auto_height on a note, record or derivative placement to wrap with a fixed width. Height is the layout fallback. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
         "blocks": examples,
     })
 }
@@ -217,6 +224,7 @@ pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
                 list_height(rows) + heading,
             )
         }
+        ("record" | "note", Some("compact")) => (320., 132.),
         ("record" | "note", _) if !content.fields.is_empty() => {
             let count = if content.composition.is_empty() {
                 content.fields.len()
@@ -231,11 +239,10 @@ pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
             )
         }
         ("derivative", _) => (320., 196.),
-        ("record", Some("endpoint")) => (313., 130.),
-        ("document", Some("report")) => (510., 134.),
+        ("document", Some("summary")) => (480., 144.),
         ("bookmark", Some("destination")) => (160., 40.),
-        ("image", Some("screen")) => (227., 510.),
-        ("image", Some("preview")) => (330., 192.),
+        ("image", Some("cover")) => (260., 420.),
+        ("image", Some("preview")) => (320., 192.),
         _ => (252., 196.),
     }
 }

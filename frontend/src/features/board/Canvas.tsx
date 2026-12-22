@@ -107,20 +107,16 @@ function Surface({
       return fit
     }
 
-    const screens = board.items.filter((item) => displayOf(item) === 'screen')
-    const screen = screens.length === 1 && board.placements.find(
-      (place) => place.itemId === screens[0].id,
+    const target = board.board?.content?.properties.mobile_focus_id
+    const focus = canvas.view.placements.find((place) => place.itemId === target)
+
+    if (!focus) return fit
+
+    return frameFit(
+      canvas.view,
+      focus.id,
+      legend,
     )
-
-    if (!screen || !board.connections.some((edge) =>
-      edge.source === screen.id || edge.target === screen.id,
-    )) return fit
-
-    return {
-      nodes: [{ id: screen.id }],
-      padding: { ...fit.padding, top: 124 },
-      maxZoom: 1.3,
-    }
   })
 
   // Capture the actual view before navigation, even mid-zoom. A frame's

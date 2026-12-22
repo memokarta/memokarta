@@ -71,6 +71,7 @@ message CardField {
   string tone = 4;
   string source_url = 5;
   string source_label = 6;
+  string short_value = 7;
 }
 
 message BlockRow {

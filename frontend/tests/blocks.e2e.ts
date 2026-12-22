@@ -122,7 +122,7 @@ test('block faces, sources, edge ports and fit work together', async ({
   )
   await page.reload()
 
-  const phone = page.locator('.block-phone img')
+  const phone = page.locator('.block-cover img')
   const preview = page.locator('.block-overview img')
   const nodes = page.locator('.react-flow__node-card')
   const first = nodes.filter({ hasText: 'Update' })
@@ -156,7 +156,7 @@ test('block faces, sources, edge ports and fit work together', async ({
   await button(page, 'Fit board').click()
   await expect.poll(clearOfControls).toBe(true)
 
-  const ports = nodes.filter({ has: phone }).locator('.screen-port')
+  const ports = nodes.filter({ has: phone }).locator('.edge-port')
 
   await expect(ports).toHaveCount(3)
   expect(
@@ -166,7 +166,7 @@ test('block faces, sources, edge ports and fit work together', async ({
   ).toEqual(['25%', '30%', '75%'])
   await phone.hover()
 
-  const cover = page.locator('.block-phone')
+  const cover = page.locator('.block-cover')
 
   await expect(cover).toHaveCSS('outline-style', 'solid')
   await expect(cover).toHaveCSS('overflow', 'hidden')
@@ -209,11 +209,12 @@ test('block faces, sources, edge ports and fit work together', async ({
   expect(current.board.connections.find(
     (edge: { id: string }) => edge.id === outward.id,
   ).sourceOffset).toBe(0.01)
-  await page.locator('.block-api').click()
+  await page.locator('.block-action').click()
 
   const summary = page.locator('.block-summary-details')
 
-  await expect(summary).toContainText('PUT/api/v1/card')
+  await expect(summary).toContainText('PUT')
+  await expect(summary).toContainText('/api/v1/card')
   await expect(summary).toContainText('Verified')
   await expect(summary.getByRole('link', { name: 'Spec' })).toHaveAttribute(
     'href',

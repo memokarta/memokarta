@@ -16,7 +16,9 @@ import { ContentSchema, type Item, type Content } from '@/gen/mind/v1/board_pb'
 import { boardApi, rememberItem } from '@/lib/api'
 import { notify, report, warn } from '@/lib/notice'
 import { useText } from '@/lib/locale'
-import { sourceUrl } from '../board/blocks'
+import { layoutKeys, layoutOptions, sourceUrl } from '../board/blocks'
+import { layoutContent } from '../board/legacyLayouts'
+import { LayoutEditor, SourceEditor } from './LayoutEditor'
 import { TargetPicker } from './TargetPicker'
 import { ComparisonEditor } from './ComparisonEditor'
 import { FieldEditor } from './FieldEditor'
@@ -111,35 +113,70 @@ export function RevisionList({
   )
 }
 
-function StartFrame({
+function OpeningView({
   boardId,
-  value,
+  properties,
   change,
 }: {
   boardId: string
-  value?: string
-  change: (id: string) => void
+  properties: Record<string, string>
+  change: (patch: Record<string, string>) => void
 }) {
   const t = useText()
   const query = useQuery({
     queryKey: ['board', boardId],
     queryFn: async () => (await boardApi.getBoard({ id: boardId })).board!,
   })
-  const frames = query.data?.items.filter((entry) => entry.kind === 'frame')
 
-  if (!frames) return <QueryPlaceholder query={query} />
-  if (!frames.length && !value) return null
+  if (!query.data) return <QueryPlaceholder query={query} />
+
+  const placed = new Set(
+    query.data.placements
+      .filter((place) => !place.tabId)
+      .map((place) => place.itemId),
+  )
+  const items = query.data.items.filter((item) => placed.has(item.id))
+  const frames = items.filter((entry) => entry.kind === 'frame')
 
   return (
-    <label className="field">
-      {t('Opening view', 'При открытии доски')}
-      <select value={value || ''} onChange={(event) => change(event.target.value)}>
-        <option value="">{t('Automatic', 'Автоматически')}</option>
-        {frames.map((item) => (
-          <option value={item.id} key={item.id}>{title(item, t)}</option>
-        ))}
-      </select>
-    </label>
+    <>
+      {(frames.length > 0 || properties.start_frame_id) && (
+        <label className="field">
+          {t('Opening view', 'При открытии доски')}
+          <select
+            value={properties.start_frame_id || ''}
+            onChange={(event) => change({ start_frame_id: event.target.value })}
+          >
+            <option value="">{t('Automatic', 'Автоматически')}</option>
+            {frames.map((item) => (
+              <option value={item.id} key={item.id}>
+                {title(item, t)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {(items.length > 0 || properties.mobile_focus_id) && (
+        <label className="field">
+          {t('Opening view on phones', 'На телефоне')}
+          <select
+            value={properties.mobile_focus_id || ''}
+            onChange={(event) =>
+              change({ mobile_focus_id: event.target.value })
+            }
+          >
+            <option value="">
+              {t('Same as desktop', 'Как на компьютере')}
+            </option>
+            {items.map((item) => (
+              <option value={item.id} key={item.id}>
+                {title(item, t)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
   )
 }
 
@@ -167,12 +204,21 @@ export function Details({
     ink: t('Ink', 'Чернильный'),
   }
   const [initial] = useState(item.content!)
-  const [draft, setDraft] = useState(initial)
+  const [presentation] = useState(() =>
+    item.master ? initial : layoutContent(initial),
+  )
+  const [draft, setDraft] = useState(presentation)
   const [tags, setTags] = useState(draft.tags.join(', '))
   const [fields, setFields] = useState(Object.entries(draft.properties))
   const [saving, setSaving] = useState(false)
   const locked = Boolean(item.master)
-  const composable = ['note', 'record'].includes(item.kind)
+  const properties = Object.fromEntries(fields)
+  const layout = properties.display
+  const composable =
+    ['note', 'record'].includes(item.kind) ||
+    ['summary', 'preview'].includes(layout) ||
+    draft.fields.length > 0
+  const supportsLayout = layoutOptions(item.kind).length > 0
   const list = ['tabs', 'list', 'columns'].includes(item.kind)
   const textLive = ['note', 'text', 'record', 'checklist', 'document'].includes(
     item.kind,
@@ -180,8 +226,6 @@ export function Details({
   const structured = ['record', 'note', 'document', 'collection'].includes(
     item.kind,
   )
-
-  const properties = Object.fromEntries(fields)
 
   function setProperties(patch: Record<string, string>) {
     const next = fields.filter(([key]) => !Object.hasOwn(patch, key))
@@ -200,9 +244,22 @@ export function Details({
   async function save() {
     const diff = draft.diff
 
-    if (diff && !diff.before && !diff.after &&
-        (diff.language || diff.title || diff.badge || diff.beforeLabel || diff.afterLabel)) {
-      warn(t('Enter text on at least one side.', 'Введите текст хотя бы с одной стороны.'))
+    if (
+      diff &&
+      !diff.before &&
+      !diff.after &&
+      (diff.language ||
+        diff.title ||
+        diff.badge ||
+        diff.beforeLabel ||
+        diff.afterLabel)
+    ) {
+      warn(
+        t(
+          'Enter text on at least one side.',
+          'Введите текст хотя бы с одной стороны.',
+        ),
+      )
 
       return
     }
@@ -210,16 +267,21 @@ export function Details({
     const names = new Set(draft.fields.map((field) => field.name.trim()))
 
     if (names.has('') || names.size < draft.fields.length) {
-      warn(t('Give each field a unique name.', 'Укажите разные названия полей.'))
+      warn(
+        t('Give each field a unique name.', 'Укажите разные названия полей.'),
+      )
 
       return
     }
 
-    if (draft.fields.some((field) => (
-      field.kind === 'link' && !sourceUrl(field.value) ||
-      field.sourceUrl && !sourceUrl(field.sourceUrl) ||
-      field.sourceLabel && !field.sourceUrl
-    ))) {
+    if (
+      draft.fields.some(
+        (field) =>
+          (field.kind === 'link' && !sourceUrl(field.value)) ||
+          (field.sourceUrl && !sourceUrl(field.sourceUrl)) ||
+          (field.sourceLabel && !field.sourceUrl),
+      )
+    ) {
       warn(t('Use web links for sources.', 'Укажите веб-ссылку на источник.'))
 
       return
@@ -238,11 +300,7 @@ export function Details({
         text: textLive ? latest.text : initial.text,
       }
 
-      if (!equals(
-        ContentSchema,
-        expected,
-        latest,
-      )) {
+      if (!equals(ContentSchema, expected, latest)) {
         warn(
           t(
             'The details changed. Reopen this card before saving.',
@@ -260,27 +318,42 @@ export function Details({
       if (item.kind === 'shape')
         properties.shape = draft.properties.shape || 'ellipse'
 
+      const preserveLayout =
+        presentation !== initial &&
+        equals(ContentSchema, presentation, {
+          ...presentation,
+          fields: draft.fields,
+          composition: draft.composition,
+          properties,
+        })
+
       const { item: saved } = await boardApi.updateItem({
         id: item.id,
         version: current.version,
         content: {
           ...draft,
-          fields: draft.fields.map((field) => ({
-            ...field,
-            name: field.name.trim(),
-          })),
-          composition: draft.composition.map((name) => name.trim()),
+          fields: preserveLayout
+            ? initial.fields
+            : draft.fields.map((field) => ({
+                ...field,
+                name: field.name.trim(),
+              })),
+          composition: preserveLayout
+            ? initial.composition
+            : draft.composition.map((name) => name.trim()),
           title: latest.title,
           text: textLive ? latest.text : draft.text,
-          properties,
-          tags: locked ? initial.tags : Array.from(
-            new Set(
-              tags
-                .split(',')
-                .map((tag) => tag.trim())
-                .filter(Boolean),
-            ),
-          ),
+          properties: preserveLayout ? initial.properties : properties,
+          tags: locked
+            ? initial.tags
+            : Array.from(
+                new Set(
+                  tags
+                    .split(',')
+                    .map((tag) => tag.trim())
+                    .filter(Boolean),
+                ),
+              ),
         },
       })
       rememberItem(saved!, boardId)
@@ -301,12 +374,16 @@ export function Details({
         void save()
       }}
     >
-      {editable && (composable || (locked && draft.fields.length > 0)) && (
-        <FieldEditor
-          draft={draft}
-          locked={locked}
-          change={setDraft}
+      {editable && supportsLayout && !locked && (
+        <LayoutEditor
+          item={item}
+          properties={properties}
+          workspaceId={workspaceId}
+          change={setProperties}
         />
+      )}
+      {editable && composable && (
+        <FieldEditor draft={draft} locked={locked} change={setDraft} />
       )}
       {editable && item.kind === 'record' && (
         <ComparisonEditor
@@ -316,10 +393,10 @@ export function Details({
       )}
       {item.kind === 'board' && editable && (
         <>
-          <StartFrame
+          <OpeningView
             boardId={item.id}
-            value={properties.start_frame_id}
-            change={(id) => setProperties({ start_frame_id: id })}
+            properties={properties}
+            change={setProperties}
           />
           <fieldset className="board-settings">
             <legend>{t('Pinned legend', 'Закреплённая легенда')}</legend>
@@ -329,7 +406,9 @@ export function Details({
               label={t('Section list', 'Список разделов')}
               allowed={['list', 'columns']}
               value={properties.sections_id}
-              change={(entry) => setProperties({ sections_id: entry?.id ?? '' })}
+              change={(entry) =>
+                setProperties({ sections_id: entry?.id ?? '' })
+              }
             />
             <TargetPicker
               workspaceId={workspaceId}
@@ -398,7 +477,11 @@ export function Details({
       {!list && !locked && (
         <div className="row items-end">
           <label className="field flex-1">
-            {t('Source link', 'Источник')}
+            {layout === 'destination' &&
+            !properties.board_id &&
+            !properties.item_id
+              ? t('Button URL', 'Адрес кнопки')
+              : t('Source link', 'Источник')}
             <input
               type="url"
               placeholder="https://"
@@ -421,6 +504,13 @@ export function Details({
           )}
         </div>
       )}
+      {editable &&
+        !locked &&
+        supportsLayout &&
+        draft.url &&
+        layout !== 'destination' && (
+          <SourceEditor properties={properties} change={setProperties} />
+        )}
       {!locked && (
         <label className="field">
           {item.kind === 'collection'
@@ -440,46 +530,48 @@ export function Details({
       )}
       {structured && (
         <>
-          {fields.map(([name, value], index) => (
-            <div className="row" key={index}>
-              <input
-                aria-label={t('Property', 'Свойство')}
-                placeholder={t('Property', 'Свойство')}
-                value={name}
-                onChange={(event) =>
-                  setFields(
-                    fields.map((entry, i) =>
-                      i === index ? [event.target.value, value] : entry,
-                    ),
-                  )
-                }
-                readOnly={!editable}
-              />
-              <input
-                aria-label={t('Value', 'Значение')}
-                value={value}
-                onChange={(event) =>
-                  setFields(
-                    fields.map((entry, i) =>
-                      i === index ? [name, event.target.value] : entry,
-                    ),
-                  )
-                }
-                readOnly={!editable}
-              />
-              {editable && (
-                <IconButton
-                  type="button"
-                  label={t('Remove property', 'Удалить свойство')}
-                  onClick={() =>
-                    setFields(fields.filter((_, i) => i !== index))
+          {fields.map(([name, value], index) =>
+            supportsLayout && layoutKeys.has(name) ? null : (
+              <div className="row" key={index}>
+                <input
+                  aria-label={t('Property', 'Свойство')}
+                  placeholder={t('Property', 'Свойство')}
+                  value={name}
+                  onChange={(event) =>
+                    setFields(
+                      fields.map((entry, i) =>
+                        i === index ? [event.target.value, value] : entry,
+                      ),
+                    )
                   }
-                >
-                  <X />
-                </IconButton>
-              )}
-            </div>
-          ))}
+                  readOnly={!editable}
+                />
+                <input
+                  aria-label={t('Value', 'Значение')}
+                  value={value}
+                  onChange={(event) =>
+                    setFields(
+                      fields.map((entry, i) =>
+                        i === index ? [name, event.target.value] : entry,
+                      ),
+                    )
+                  }
+                  readOnly={!editable}
+                />
+                {editable && (
+                  <IconButton
+                    type="button"
+                    label={t('Remove property', 'Удалить свойство')}
+                    onClick={() =>
+                      setFields(fields.filter((_, i) => i !== index))
+                    }
+                  >
+                    <X />
+                  </IconButton>
+                )}
+              </div>
+            ),
+          )}
         </>
       )}
       {editable && (

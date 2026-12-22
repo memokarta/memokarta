@@ -9,7 +9,8 @@ import {
   type Content,
 } from '@/gen/mind/v1/board_pb'
 import { useText } from '@/lib/locale'
-import { visibleFields } from '../board/FieldValues'
+import { visibleFields } from '../board/blocks'
+import { fieldColor } from '../board/legacyLayouts'
 import { RowActions } from './RowActions'
 
 function EditValue({
@@ -20,6 +21,7 @@ function EditValue({
   change: (field: CardField) => void
 }) {
   const t = useText()
+  const [short, setShort] = useState(Boolean(field.shortValue))
   const [cite, setCite] = useState(Boolean(field.sourceUrl))
   const link = field.kind === 'link'
 
@@ -64,17 +66,25 @@ function EditValue({
         {!link && (
           <select
             aria-label={t('Field color', 'Цвет поля')}
-            value={field.tone || 'neutral'}
+            value={fieldColor(field.tone) || 'neutral'}
             onChange={(event) => update({ tone: event.target.value })}
           >
             <option value="neutral">{t('Default', 'Обычный')}</option>
-            <option value="ok">{t('Green', 'Зелёный')}</option>
-            <option value="review">{t('Blue', 'Синий')}</option>
-            <option value="gap">{t('Red', 'Красный')}</option>
+            <option value="green">{t('Green', 'Зелёный')}</option>
+            <option value="blue">{t('Blue', 'Синий')}</option>
+            <option value="red">{t('Red', 'Красный')}</option>
           </select>
         )}
       </div>
-      {cite ? (
+      {short && (
+        <input
+          aria-label={t('Short value on canvas', 'Краткое значение на холсте')}
+          placeholder={t('Short value on canvas', 'Краткое значение на холсте')}
+          value={field.shortValue}
+          onChange={(event) => update({ shortValue: event.target.value })}
+        />
+      )}
+      {cite && (
         <div className="row">
           <input
             type="url"
@@ -101,18 +111,32 @@ function EditValue({
             <X />
           </IconButton>
         </div>
-      ) : (
-        <Button
-          className="self-start"
-          size="sm"
-          type="button"
-          variant="ghost"
-          onClick={() => setCite(true)}
-        >
-          <Link2 />
-          {t('Cite a source', 'Указать источник')}
-        </Button>
       )}
+      <div className="row flex-wrap">
+        {!short && (
+          <Button
+            size="sm"
+            type="button"
+            variant="ghost"
+            onClick={() => setShort(true)}
+          >
+            <Plus />
+            {t('Short value', 'Краткое значение')}
+          </Button>
+        )}
+        {!cite && (
+          <Button
+            className="self-start"
+            size="sm"
+            type="button"
+            variant="ghost"
+            onClick={() => setCite(true)}
+          >
+            <Link2 />
+            {t('Cite a source', 'Указать источник')}
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
@@ -153,14 +177,12 @@ export function FieldEditor({
     change({
       ...draft,
       fields: locked ? draft.fields : next.map((row) => row.field),
-      composition: locked || names.length !== next.length
-        ? names
-        : [],
+      composition: locked || names.length !== next.length ? names : [],
     })
   }
 
   function update(index: number, patch: Partial<Row>) {
-    commit(rows.map((row, i) => index === i ? { ...row, ...patch } : row))
+    commit(rows.map((row, i) => (index === i ? { ...row, ...patch } : row)))
   }
 
   return (
@@ -175,7 +197,10 @@ export function FieldEditor({
             disabled={rows.length >= 64}
             onClick={() => {
               edit(rows.length)
-              commit([...rows, { field: create(CardFieldSchema), visible: true }])
+              commit([
+                ...rows,
+                { field: create(CardFieldSchema), visible: true },
+              ])
             }}
           >
             <Plus />
@@ -203,9 +228,11 @@ export function FieldEditor({
               </button>
               <IconButton
                 type="button"
-                label={visible
-                  ? t('Hide field', 'Скрыть поле') + ' ' + name
-                  : t('Show field', 'Показать поле') + ' ' + name}
+                label={
+                  visible
+                    ? t('Hide field', 'Скрыть поле') + ' ' + name
+                    : t('Show field', 'Показать поле') + ' ' + name
+                }
                 aria-pressed={visible}
                 disabled={visible && shown === 1}
                 onClick={() => update(index, { visible: !visible })}
@@ -223,7 +250,10 @@ export function FieldEditor({
               />
             </div>
             {expanded && !locked && (
-              <EditValue field={field} change={(field) => update(index, { field })} />
+              <EditValue
+                field={field}
+                change={(field) => update(index, { field })}
+              />
             )}
           </div>
         )

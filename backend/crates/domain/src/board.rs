@@ -39,6 +39,7 @@ pub struct Content {
     pub url: String,
     pub color: String,
     pub tags: Vec<String>,
+    /// Optional layout settings. See list_blocks for display, source icons, image crop and link targets.
     pub properties: HashMap<String, String>,
     /// Ordered entries for list and tabs blocks.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -46,7 +47,7 @@ pub struct Content {
     /// Side-by-side lists for a columns block.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<BlockColumn>,
-    /// Ordered, independently cited values on a record or note.
+    /// Named, individually cited values on cards, notes, images and documents.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<CardField>,
     /// Names to show on the canvas, in display order. Empty shows every field.
@@ -148,6 +149,7 @@ impl Content {
 
         validate_link(&self.url)?;
         self.validate_fields(kind)?;
+        self.validate_display(kind)?;
 
         self.validate_rows(kind)
     }

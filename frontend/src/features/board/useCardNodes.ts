@@ -65,7 +65,7 @@ function nodeFactory(current: () => Actions) {
     const reuseHandles = sameSize && prior?.item === item && prior.ports === view.ports
     const cover = reuseHandles
       ? prior.cover
-      : displayOf(item) === 'screen'
+      : displayOf(item) === 'cover'
         ? coverGeometry(
             width,
             height,

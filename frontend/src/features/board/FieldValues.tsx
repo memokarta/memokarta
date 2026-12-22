@@ -1,32 +1,34 @@
 import type { CardField, Content } from '@/gen/mind/v1/board_pb'
-import { sourceUrl } from './blocks'
+import { sourceUrl, visibleFields } from './blocks'
+import { fieldColor } from './legacyLayouts'
 import { Source } from './Sources'
 
-export function visibleFields(content: Content) {
-  if (!content.composition.length) return content.fields
-
-  const values = new Map(content.fields.map((field) => [field.name, field]))
-
-  return content.composition.flatMap((name) => values.get(name) ?? [])
-}
-
-export function FieldValue({ field }: { field: CardField }) {
+export function FieldValue({
+  field,
+  compact = false,
+}: {
+  field: CardField
+  compact?: boolean
+}) {
   const { name, value, kind, tone } = field
 
   if (kind === 'link') {
     const href = sourceUrl(value)
 
-    if (href) return <Source href={href} label={name} />
+    if (href)
+      return (
+        <Source href={href} label={(compact && field.shortValue) || name} />
+      )
   }
 
   return (
     <span
       className="field-value"
       data-type={kind}
-      data-tone={tone}
-      title={value}
+      data-tone={fieldColor(tone)}
+      title={compact ? name + ' · ' + value : value}
     >
-      <span>{value}</span>
+      <span>{(compact && field.shortValue) || value}</span>
     </span>
   )
 }
@@ -55,7 +57,7 @@ export function FieldValues({
               {field.name}
             </dt>
             <dd>
-              <FieldValue field={field} />
+              <FieldValue field={field} compact={!full} />
             </dd>
             {href && (
               <dd className="field-citation">

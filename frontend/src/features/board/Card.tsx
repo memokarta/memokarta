@@ -483,6 +483,7 @@ export const Card = memo(function Card({
 }: NodeProps<CardNode>) {
   const t = useText()
   const { item, place, editable } = data
+  const display = data.editing ? undefined : displayOf(item)
   const showControls = selected && editable && !data.editing
   const onResizeEnd = useCallback<OnResizeEnd>(
     (_, rect) => data.resize({ ...place, ...rect }),
@@ -507,7 +508,7 @@ export const Card = memo(function Card({
           color="var(--blue)"
           isVisible={showControls}
           minWidth={place.tabs.length ? 240 : 62}
-          minHeight={place.tabs.length ? 132 : displayOf(item) === 'destination' ? 32 : 42}
+          minHeight={place.tabs.length ? 132 : display === 'destination' ? 32 : 42}
           onResizeEnd={onResizeEnd}
         />
       )}
@@ -520,7 +521,7 @@ export const Card = memo(function Card({
       <div
         id={place.tabId ? 'panel-card-' + place.id : undefined}
         className={'card-face kind-' + item.kind}
-        data-color={item.content?.color || kinds[item.kind as Kind].color}
+        data-color={item.content?.color || (display ? 'paper' : kinds[item.kind as Kind].color)}
         data-auto-height={place.autoHeight || undefined}
         style={{
           '--peer': data.highlight,
@@ -528,7 +529,7 @@ export const Card = memo(function Card({
           '--cover-radius': data.cover && data.cover.radius + 'px',
           maxHeight: data.maxHeight,
         } as CSSProperties}
-        data-display={data.editing ? undefined : displayOf(item)}
+        data-display={display}
         data-peer={Boolean(data.highlight)}
         data-editing={!!data.editing}
         onDoubleClick={(event) => {
@@ -571,7 +572,7 @@ export const Card = memo(function Card({
           key={id}
           id={id}
           type={type}
-          className="screen-port"
+          className="edge-port"
           position={type === 'source' ? Position.Right : Position.Left}
           style={{ ...portSize, top: offset * 100 + '%' }}
           isConnectable={false}

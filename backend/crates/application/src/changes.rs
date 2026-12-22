@@ -328,6 +328,10 @@ impl App {
 
             if created.kind == "document"
                 || created.content.all_rows().next().is_some()
+                || created
+                    .content
+                    .destination(&created.kind)
+                    .is_some()
                 || (created.is_board() && !created.content.properties.is_empty())
             {
                 linked.push(created);

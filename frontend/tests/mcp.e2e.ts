@@ -1112,7 +1112,7 @@ test('record comparisons preserve the baseline, isolate cited notes, highlight c
   expect(fromBoard.content.diff).toBeUndefined()
   expect((await tool('get_item', { id })).item.content.diff).toEqual(diff)
   await page.reload()
-  await expect(page.locator('.block-route')).toHaveText('GET/items')
+  await expect(page.locator('.block-inline')).toHaveText('GET/items')
   await expect(page.locator('.card-face')).not.toContainText('Include a total')
   await page.locator('.block-title').click()
 
@@ -1124,7 +1124,7 @@ test('record comparisons preserve the baseline, isolate cited notes, highlight c
   await expect(comparison.locator('.comparison-line[data-change="+"]')).toHaveCount(1)
   await expect(comparison.locator('.comparison-line[data-change="-"]')).toHaveCount(1)
   await expect(syntax).toBeVisible()
-  await page.locator('.endpoint-notes summary').click()
+  await page.locator('.block-more-fields summary').click()
   await expect(page.getByRole('link', { name: 'Cite' })).toHaveAttribute(
     'href',
     'https://example.org/review',
@@ -1268,4 +1268,162 @@ test('MCP notes keep their source lines, counts and citations through patches', 
   expect((await get()).content.notes[2].anchor.detached).toBe(true)
   await tool('update_item', { id, version: 5, content: { notes: [] } })
   expect((await get()).open_actions).toBe(0)
+})
+
+test('compact card styling comes from fields, with editable labels and full values in collections', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, boardId } = await connect(page)
+  const { blocks } = await tool('list_blocks', { query: 'compact' })
+  const card = blocks.find((block: { kind: string }) => block.kind === 'record')
+
+  expect(card.content.properties.display).toBe('compact')
+
+  const fields = [
+    { name: 'Category', kind: 'badge', value: 'Mixed Case', tone: 'red' },
+    { name: 'Shelf', kind: 'code', value: 'shelf/section/4', short_value: 'Section 4' },
+    { name: 'Availability', kind: 'status', value: 'In stock', tone: 'green' },
+    { name: 'Details', value: 'An extra field' },
+  ]
+  const { item_id: id } = await tool('create_item', {
+    board_id: boardId,
+    kind: 'record',
+    content: {
+      title: 'Field guide',
+      url: 'https://example.org/guide',
+      properties: { display: 'compact', source_label: 'Guide', source_icon: 'file' },
+      fields,
+      composition: ['Category', 'Shelf', 'Availability'],
+    },
+  })
+  const table = await tool('create_item', {
+    board_id: boardId,
+    kind: 'collection',
+    content: { title: 'Catalogue' },
+    collection_item_ids: [id],
+  })
+
+  await page.reload()
+
+  const face = page.locator('.card-face[data-display=compact]')
+
+  await expect(face.locator('[data-type=badge]')).toHaveText('Mixed Case')
+  await expect(face.locator('[data-type=badge]')).toHaveAttribute('data-tone', 'red')
+  await expect(face.locator('[data-type=code]')).toHaveText('Section 4')
+  await expect(face).not.toContainText('An extra field')
+  await face.locator('.block-title').click()
+
+  const dialog = page.getByRole('dialog')
+
+  await expect(dialog).toContainText('shelf/section/4')
+  await dialog.getByRole('button', { name: 'Details' }).click()
+  await button(page, 'Shelf').click()
+  await page.getByLabel('Short value on canvas').fill('Row four')
+  await dialog.getByRole('group', { name: 'Source icon' }).getByRole('button', { name: 'Pen' }).click()
+  await button(page, 'Save details').click()
+  await expect(page.getByText('Details saved')).toBeVisible()
+
+  const saved = (await tool('get_item', { id })).item.content
+
+  expect(saved.properties.source_icon).toBe('pen')
+  expect(saved.fields[1]).toEqual({ ...fields[1], short_value: 'Row four' })
+  await page.goto('/b/' + boardId + '?item=' + table.item_id)
+  await expect(page.locator('th')).toHaveText(['Card', 'Category', 'Shelf', 'Availability', ''])
+  await expect(page.locator('tbody')).toContainText('shelf/section/4')
+  await expect(page.locator('tbody')).not.toContainText('Row four')
+  await page.getByLabel('Status', { exact: true }).selectOption('In stock')
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+})
+
+test('old display properties survive an unrelated edit and never infer badge or source styling', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, boardId } = await connect(page)
+  const properties = {
+    display: 'endpoint',
+    method: 'Get',
+    path: '/api/v12/test',
+    status: 'Visible',
+    source_label: 'Source',
+  }
+  const { item_id: id } = await tool('create_item', {
+    board_id: boardId,
+    kind: 'record',
+    content: {
+      title: 'Existing card',
+      properties,
+      url: 'https://example.org',
+    },
+  })
+
+  await page.reload()
+
+  const face = page.locator('[data-display=compact]')
+
+  await expect(face.locator('[data-type=badge]')).toHaveText('Get')
+  await expect(face.locator('[data-type=badge]')).toHaveAttribute('data-tone', '')
+  await expect(face.locator('[data-type=code]')).toHaveText(properties.path)
+  await face.locator('.block-title').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Details' }).click()
+  await page.getByLabel('Tags separated by commas').fill('new-tag')
+  await button(page, 'Save details').click()
+  await expect(page.getByText('Details saved')).toBeVisible()
+
+  const { item } = await tool('get_item', { id })
+
+  expect(item.content.tags).toEqual(['new-tag'])
+  expect(item.content.properties).toEqual(properties)
+  expect(item.content.fields).toBeUndefined()
+})
+
+test('button targets are checked, indexed and removed from public links', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, rejected, boardId } = await connect(page)
+  const target = await tool('create_item', {
+    kind: 'note',
+    board_id: boardId,
+    content: { title: 'Target', notes: [{ kind: 'action', text: 'Internal' }] },
+  })
+  const link = { display: 'destination', item_id: target.item_id }
+  const create = {
+    board_id: boardId,
+    kind: 'bookmark',
+    content: { title: 'Shortcut', properties: link },
+  }
+
+  for (const properties of [
+    { ...link, board_id: boardId },
+    { ...link, item_id: randomUUID() },
+    { display: 'destination', board_id: target.item_id },
+  ]) {
+    await rejected('create_item', { ...create, content: { properties } })
+  }
+
+  const { item_id: id } = await tool('create_item', create)
+
+  expect((await tool('get_item', { id })).item.references).toEqual([target.item_id])
+  const { url } = await rpc(
+    page,
+    'BoardService/CreateShare',
+    { id: boardId },
+  )
+  const shared = await rpc(
+    page,
+    'BoardService/ReadShare',
+    { token: new URL(url).pathname.split('/').pop() },
+  )
+  const shortcut = shared.board.items.find((entry: { id: string }) => entry.id === id)
+  const entry = shared.board.items.find((entry: { id: string }) => entry.id === target.item_id)
+
+  expect(shortcut.content.properties.item_id).toBeUndefined()
+  expect(entry.openActions).toBeFalsy()
+  expect(entry.content.notes).toBeUndefined()
 })

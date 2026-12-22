@@ -31,7 +31,7 @@ struct Create {
     #[schemars(schema_with = "mind_domain::kind_schema")]
     kind: String,
     content: Content,
-    /// Required for kind derivative. Copy this exact card version. Only color and composition can differ.
+    /// Required for kind derivative. Copy this exact card version. Only color and composition can differ. Notes belong to the snapshot.
     master: Option<mind_domain::CardMaster>,
     /// Document Markdown with headings, emphasis, lists, [web citations](https://example.org) and [cards](mind://item/UUID). Omit content.text.
     markdown: Option<String>,
@@ -186,7 +186,7 @@ impl Mind {
                 ),
                 tool::<Create>(
                     "create_item",
-                    "Place a new item. See list_blocks for examples including tabs, list, columns and diagram cards. Omit coordinates to place beside existing items.",
+                    "Place a new item. See list_blocks for examples including compact cards, image previews, tabs, lists and columns. Omit coordinates to place beside existing items.",
                 ),
                 tool::<Changes>(
                     "apply_changes",

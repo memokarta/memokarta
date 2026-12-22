@@ -83,6 +83,7 @@ impl From<d::CardField> for CardField {
         Self {
             name: field.name,
             value: field.value,
+            short_value: field.short_value,
             kind: field.kind,
             tone: field.tone,
             source_url: field.source_url,
@@ -97,6 +98,7 @@ impl From<CardField> for d::CardField {
         Self {
             name: field.name,
             value: field.value,
+            short_value: field.short_value,
             kind: field.kind,
             tone: field.tone,
             source_url: field.source_url,

@@ -83,6 +83,79 @@ pub(crate) fn validate_link(value: &str) -> Result<()> {
 }
 
 impl Content {
+    pub fn destination(&self, kind: &str) -> Option<&str> {
+        if !matches!(
+            (
+                kind,
+                self.properties
+                    .get("display")
+                    .map(String::as_str)
+            ),
+            ("image", Some("preview"))
+                | (
+                    "bookmark",
+                    Some("destination")
+                )
+        ) {
+            return None;
+        }
+
+        ["board_id", "item_id"]
+            .iter()
+            .filter_map(|key| self.properties.get(*key))
+            .find(|value| !value.is_empty())
+            .map(String::as_str)
+    }
+
+    pub(crate) fn validate_display(&self, kind: &str) -> Result<()> {
+        let display = self
+            .properties
+            .get("display")
+            .map(String::as_str);
+        let value = |key| {
+            self.properties
+                .get(key)
+                .map(String::as_str)
+                .unwrap_or_default()
+        };
+
+        if kind == "image"
+            && matches!(
+                display,
+                Some("cover" | "preview")
+            )
+        {
+            let crop = value("image_position");
+
+            if !crop.is_empty()
+                && !crop
+                    .strip_suffix('%')
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .is_some_and(|n| n <= 100)
+            {
+                return Err(Error::Invalid(
+                    "Use an image position from 0% to 100%",
+                ));
+            }
+
+            validate_link(value("link_url"))?;
+        }
+
+        if let Some(target) = self.destination(kind) {
+            check_id(target)?;
+
+            if (!value("item_id").is_empty() && !value("board_id").is_empty())
+                || (kind == "image" && !value("link_url").is_empty())
+            {
+                return Err(Error::Invalid(
+                    "Choose one link destination",
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
     pub fn all_rows(&self) -> impl Iterator<Item = &BlockRow> {
         self.rows.iter().chain(
             self.columns

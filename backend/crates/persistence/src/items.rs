@@ -328,6 +328,21 @@ impl Store {
             }
         }
 
+        if let Some(target) = source.content.destination(&source.kind)
+            && source
+                .content
+                .properties
+                .get("board_id")
+                .is_some_and(|id| id == target)
+            && kinds
+                .get(target)
+                .is_some_and(|kind| kind != "board")
+        {
+            return Err(Error::Invalid(
+                "Choose a board as the destination",
+            ));
+        }
+
         for row in source.content.all_rows() {
             if kinds
                 .get(&row.board_id)

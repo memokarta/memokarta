@@ -128,13 +128,13 @@
   border-top-style: dashed;
 }
 
-.field-value[data-tone='ok'] { --field-color: #187640; }
-.field-value[data-tone='review'] { --field-color: #315cd5; }
-.field-value[data-tone='gap'] { --field-color: #bc3445; }
+.field-value[data-tone='green'] { --field-color: #187640; }
+.field-value[data-tone='blue'] { --field-color: #315cd5; }
+.field-value[data-tone='red'] { --field-color: #bc3445; }
 
-.dark .field-value[data-tone='ok'] { --field-color: #8edcac; }
-.dark .field-value[data-tone='review'] { --field-color: var(--blue); }
-.dark .field-value[data-tone='gap'] { --field-color: #ff9a9f; }
+.dark .field-value[data-tone='green'] { --field-color: #8edcac; }
+.dark .field-value[data-tone='blue'] { --field-color: var(--blue); }
+.dark .field-value[data-tone='red'] { --field-color: #ff9a9f; }
 
 .card-face[data-display='composed']:not([data-color='paper'],[data-color='ink']) .field-value {
   --field-color: currentColor;
@@ -254,7 +254,7 @@
   flex-shrink: 0;
 }
 
-.card-face[data-auto-height][data-display='endpoint'] {
+.card-face[data-auto-height][data-display='compact'] {
   gap: 12px;
 }
 
@@ -285,14 +285,14 @@
   border-radius: 6px;
 }
 
-.endpoint-notes {
+.block-more-fields {
   width: 100%;
   padding: 9px 13px;
   background: var(--soft);
   border-radius: 10px;
 }
 
-.endpoint-notes summary {
+.block-more-fields summary {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -302,37 +302,37 @@
   list-style: none;
 }
 
-.endpoint-notes summary small {
+.block-more-fields summary small {
   color: var(--subtle);
 }
 
-.endpoint-notes[open] summary svg {
+.block-more-fields[open] summary svg {
   transform: rotate(90deg);
 }
 
-.endpoint-notes .field-pair {
+.block-more-fields .field-pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 12px;
   margin-top: 9px;
 }
 
-.endpoint-notes .field-pair dt:not(.sr-only) {
+.block-more-fields .field-pair dt:not(.sr-only) {
   font-weight: 600;
   opacity: 1;
 }
 
-.endpoint-notes .field-pair dd:first-of-type {
+.block-more-fields .field-pair dd:first-of-type {
   grid-column: 1 / -1;
   grid-row: 2;
 }
 
-.endpoint-notes .field-citation {
+.block-more-fields .field-citation {
   grid-area: 1 / 2;
   max-width: 100%;
 }
 
-.endpoint-notes .field-value {
+.block-more-fields .field-value {
   font-weight: 440;
   line-height: 1.55;
 }

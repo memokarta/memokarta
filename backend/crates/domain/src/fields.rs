@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Content, Error, Result, blocks::validate_link};
 
 const KINDS: &[&str] = &["text", "badge", "code", "status", "link", "solid", "dashed"];
-const TONES: &[&str] = &["neutral", "ok", "review", "gap"];
+const TONES: &[&str] = &["neutral", "green", "blue", "red", "ok", "review", "gap"];
 
 fn kind_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type":"string", "enum": KINDS })
@@ -23,6 +23,9 @@ pub struct CardField {
     pub name: String,
     /// For links, use the full HTTP(S) URL. For line swatches, use the legend caption.
     pub value: String,
+    /// Optional shorter text on the canvas. Tables and inspectors keep the full value.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub short_value: String,
     /// Defaults to text. Solid and dashed draw line samples.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[schemars(schema_with = "kind_schema")]
@@ -96,10 +99,10 @@ impl Content {
 
         if !matches!(
             kind,
-            "note" | "record" | "derivative"
+            "note" | "record" | "derivative" | "document" | "image"
         ) {
             return Err(Error::Invalid(
-                "Use fields on a card or note",
+                "Use fields on cards, notes, documents or images",
             ));
         }
 
@@ -117,6 +120,7 @@ impl Content {
                 || field.name.len() > 128
                 || !names.insert(&field.name)
                 || field.value.len() > 8192
+                || field.short_value.len() > 512
                 || field.source_label.len() > 128
             {
                 return Err(Error::Invalid(

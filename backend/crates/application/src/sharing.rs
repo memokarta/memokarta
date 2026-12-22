@@ -22,7 +22,12 @@ fn redact(item: &mut Item) {
     item.open_actions = 0;
 
     if item.is_board() {
-        for key in ["sections_id", "legend_id", "start_frame_id"] {
+        for key in [
+            "sections_id",
+            "legend_id",
+            "start_frame_id",
+            "mobile_focus_id",
+        ] {
             item.content.properties.remove(key);
         }
     }
@@ -40,15 +45,12 @@ fn redact(item: &mut Item) {
     }
 
     if matches!(
-        item.content
-            .properties
-            .get("display")
-            .map(String::as_str),
-        Some("destination" | "preview")
+        item.kind.as_str(),
+        "image" | "bookmark"
     ) {
-        for key in ["api_id", "item_id", "board_id"] {
-            item.content.properties.remove(key);
-        }
+        item.content.properties.retain(|name, value| {
+            !name.ends_with("_id") || mind_domain::check_id(value).is_err()
+        });
     }
 }
 

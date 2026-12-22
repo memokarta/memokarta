@@ -8,9 +8,9 @@ import type { GetCollectionResponse, Item } from '@/gen/mind/v1/board_pb'
 import { boardApi, cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
-import { Method, Status } from '../board/BlockFace'
 import { FieldValue } from '../board/FieldValues'
-import { tableFields } from '../board/blocks'
+import { displayOf, layoutKeys, visibleFields } from '../board/blocks'
+import { layoutContent } from '../board/legacyLayouts'
 import { kindName, kinds, type Kind } from '../board/model'
 
 type Props = {
@@ -20,14 +20,25 @@ type Props = {
   open: (item: Item) => void
 }
 
+function columns(item: Item) {
+  if (item.kind === 'drawing' || item.kind === 'shape') return []
+
+  const content = layoutContent(item.content!)
+
+  if (content.fields.length)
+    return visibleFields(content).map((field) => field.name)
+  if (displayOf(item)) return []
+
+  return Object.keys(content.properties).filter((key) => !layoutKeys.has(key))
+}
+
 function statusOf(item: Item) {
-  const status = item.content!.fields.find((field) =>
-    field.kind === 'status' || /^(status|статус)$/i.test(field.name),
-  )
+  const { fields, properties } = layoutContent(item.content!)
+  const status = fields.find((field) => field.kind === 'status')
 
   if (status) return status.value.trim()
 
-  const match = Object.entries(item.content!.properties).find(([key]) =>
+  const match = Object.entries(properties).find(([key]) =>
     /^(status|статус)$/i.test(key.trim()),
   )
 
@@ -118,12 +129,20 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
 
         const { title, text, url, tags, properties, fields } = entry.content!
         const values = fields.flatMap((field) => [
-          field.name, field.value, field.sourceLabel, field.sourceUrl,
+          field.name,
+          field.value,
+          field.sourceLabel,
+          field.sourceUrl,
         ])
 
-        return [title, text, url, ...tags, ...values, ...Object.values(properties)].some(
-          (value) => value.toLowerCase().includes(needle),
-        )
+        return [
+          title,
+          text,
+          url,
+          ...tags,
+          ...values,
+          ...Object.values(properties),
+        ].some((value) => value.toLowerCase().includes(needle))
       }) ?? [],
     [data, status, needle],
   )
@@ -133,12 +152,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
         entry.kind !== 'collection' &&
         !items.some((existing) => entry.id === existing.id),
     ) ?? []
-  const fields = [...new Set(items.flatMap(tableFields))].slice(0, 8)
-  const headers: Record<string, string> = {
-    method: t('Method', 'Метод'),
-    path: t('Path', 'Путь'),
-    status: t('Status', 'Статус'),
-  }
+  const fields = [...new Set(items.flatMap(columns))].slice(0, 8)
 
   function name(entry: Item) {
     return (
@@ -278,7 +292,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
               <tr>
                 <th>{t('Card', 'Карточка')}</th>
                 {fields.map((field) => (
-                  <th key={field}>{headers[field] ?? field}</th>
+                  <th key={field}>{field}</th>
                 ))}
                 <th />
               </tr>
@@ -286,6 +300,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
             <tbody>
               {matching.map((entry) => {
                 const Icon = kinds[entry.kind as Kind].icon
+                const content = layoutContent(entry.content!)
 
                 return (
                   <tr key={entry.id}>
@@ -299,7 +314,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
                       </button>
                     </td>
                     {fields.map((field) => {
-                      const value = entry.content!.fields.find(
+                      const value = content.fields.find(
                         (value) => value.name === field,
                       )
 
@@ -307,12 +322,8 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
                         <td key={field}>
                           {value ? (
                             <FieldValue field={value} />
-                          ) : field === 'method' ? (
-                            <Method value={entry.content!.properties.method} />
-                          ) : field === 'status' ? (
-                            <Status fields={entry.content!.properties} />
                           ) : (
-                            entry.content!.properties[field]
+                            !layoutKeys.has(field) && content.properties[field]
                           )}
                         </td>
                       )
