@@ -50,6 +50,7 @@ function KeyboardHelp({ close }: { close: () => void }) {
   const actions = [
     [t('Search workspace', 'Поиск в пространстве'), '⌘ K'],
     [t('Select all cards', 'Выбрать все карточки'), '⌘ A'],
+    [t('Edit on canvas', 'Изменить на доске'), 'F2'],
     [
       t('Select multiple cards', 'Выбрать несколько карточек'),
       t('Shift + click', 'Shift + клик'),
@@ -217,7 +218,17 @@ export function Toolbar({
             <Plus />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="end" sideOffset={14}>
+        <DropdownMenuContent
+          className="tool-menu"
+          side="top"
+          align="end"
+          sideOffset={14}
+          onCloseAutoFocus={(event) => {
+            if (document.activeElement?.closest('.card-face')) {
+              event.preventDefault()
+            }
+          }}
+        >
           {(
             [
               'checklist',

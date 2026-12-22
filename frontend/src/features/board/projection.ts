@@ -71,25 +71,42 @@ export function projectLayout(
   }
 }
 
-export type TaskEdit = {
+export type CardEdit = {
   id: string
-  index: number
   before: string
   after: string
-}
+} & (
+  | { field: 'title' | 'url' }
+  | { field: 'text'; index: number }
+)
 
-export function projectTask(item: Item, edit: TaskEdit): Item {
+export function projectCard(item: Item, edit: CardEdit): Item {
   if (item.id !== edit.id) return item
 
-  const lines = item.content!.text.split('\n')
-  const index = lines.flatMap((line, i) => (line ? [i] : []))[edit.index]
+  const content = item.content!
 
-  if (lines[index] !== edit.before) return item
+  if (edit.field === 'text') {
+    const lines = content.text.split('\n')
+    const index = lines.flatMap((line, i) => line ? [i] : [])[edit.index]
 
-  lines[index] = edit.after
+    if (lines[index] !== edit.before) return item
 
-  return {
-    ...item,
-    content: { ...item.content!, text: lines.join('\n') },
+    lines[index] = edit.after
+
+    return { ...item, content: { ...content, text: lines.join('\n') } }
   }
+
+  if (content[edit.field] !== edit.before) return item
+
+  const next = { ...content, [edit.field]: edit.after }
+
+  if (edit.field === 'url' && edit.after) {
+    const oldHost = content.url && new URL(content.url).hostname
+
+    if (!content.title || content.title === oldHost) {
+      next.title = new URL(edit.after).hostname
+    }
+  }
+
+  return { ...item, content: next }
 }

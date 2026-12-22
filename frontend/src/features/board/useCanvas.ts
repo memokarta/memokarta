@@ -14,13 +14,15 @@ import {
   makeCard,
   shortcutKind,
   vacantSpot,
+  webLink,
+  inlineField,
   type Change,
   type Fields,
   type Kind,
   type Tool,
 } from './model'
 import { arrange } from './layout'
-import { useChanges, useToggleTask } from './useChanges'
+import { useChanges, useCardEdits } from './useChanges'
 import type { CardNode } from './Card'
 
 type Owner = {
@@ -38,7 +40,7 @@ export function useCanvas(board: Board, actions: Owner) {
   const flow = useReactFlow<CardNode>()
   const t = useText()
   const history = useChanges(board)
-  const toggle = useToggleTask(board.board!.id)
+  const { toggle, update } = useCardEdits(board.board!.id)
   const [tool, setTool] = useState<Tool>('select')
   const [snap, setSnap] = useState(true)
   const [shortcutsOpen, showShortcuts] = useState(false)
@@ -46,7 +48,6 @@ export function useCanvas(board: Board, actions: Owner) {
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
-  const [draft, setDraft] = useState<CardDraft>()
   const [uploading, setUploading] = useState(false)
   const selected = board.placements.filter((place) => ids.includes(place.id))
   const items = new Map(board.items.map((item) => [item.id, item]))
@@ -65,6 +66,13 @@ export function useCanvas(board: Board, actions: Owner) {
       .then(done)
       .catch((error) => {
         move({})
+
+        if (change.create?.length) {
+          const failed = new Set(change.place?.map((place) => place.id))
+          select((current) => current.filter((id) => !failed.has(id)))
+          edit((id) => failed.has(id) ? undefined : id)
+        }
+
         report(error)
       })
   }
@@ -136,61 +144,43 @@ export function useCanvas(board: Board, actions: Owner) {
 
     const create = [{ ...card, collectionItemIds }]
 
-    commit({ create, place: [place] }, () => {
-      setDraft(undefined)
-      select([place.id])
-      chooseLines([])
+    commit({ create, place: [place] })
+    select([place.id])
+    chooseLines([])
+    edit(content.url ? undefined : place.id)
 
-      if (!point) reveal(pos)
-
-      if (['note', 'text', 'checklist'].includes(kind)) {
-        edit(place.id)
-      } else if (['document', 'collection', 'shape', 'record'].includes(kind)) {
-        actions.inspect(card.id)
-      }
-    })
+    if (!point) reveal(pos)
   }
 
   function add(kind: Kind, point?: XYPosition) {
     if (!editable) return
 
     setTool('select')
-
-    if (['bookmark', 'board', 'collection', 'column', 'frame'].includes(kind)) {
-      setDraft({ kind, point })
-    } else {
-      createCard({ kind, point })
-    }
+    createCard({ kind, point })
   }
 
   function collect() {
     if (!editable || !canCollect) return
 
-    setDraft({
+    createCard({
       kind: 'collection',
       collectionItemIds: [...new Set(selected.map((place) => place.itemId))],
     })
   }
 
-  function createNamed(title: string) {
-    if (!draft || !title.trim()) return
+  function link(url: string, point?: XYPosition) {
+    const parsed = webLink(url)
 
-    createCard(draft, { title: title.trim() })
-  }
-
-  function link(url: string, point = draft?.point) {
-    try {
-      const parsed = new URL(url)
-
-      if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error()
-
-      createCard(
-        { kind: 'bookmark', point },
-        { url: parsed.href, title: parsed.hostname },
-      )
-    } catch {
+    if (!parsed) {
       warn(t('Enter a valid web link.', 'Введите корректную ссылку.'))
+
+      return
     }
+
+    createCard(
+      { kind: 'bookmark', point },
+      { url: parsed.href, title: parsed.hostname },
+    )
   }
 
   async function upload(files: File[], drop?: XYPosition) {
@@ -467,6 +457,16 @@ export function useCanvas(board: Board, actions: Owner) {
       }
 
       if (key === 'delete' || key === 'backspace') remove()
+
+      if (key === 'f2' && selected.length === 1) {
+        const item = items.get(selected[0].itemId)
+
+        if (item && inlineField(item.kind)) {
+          event.preventDefault()
+          edit(selected[0].id)
+        }
+      }
+
       if (
         key === 'enter' &&
         selected.length === 1 &&
@@ -517,11 +517,9 @@ export function useCanvas(board: Board, actions: Owner) {
     items,
     editing,
     edit,
-    naming: draft?.kind === 'bookmark' ? undefined : draft,
-    cancelDraft: () => setDraft(undefined),
     canCollect,
     collect,
-    createNamed,
+    update,
     tool,
     setTool,
     history,
@@ -542,7 +540,6 @@ export function useCanvas(board: Board, actions: Owner) {
     group,
     snap,
     setSnap,
-    bookmark: draft?.kind === 'bookmark',
     link,
     uploading,
     upload: (files: File[], point?: XYPosition) =>

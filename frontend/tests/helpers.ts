@@ -19,6 +19,13 @@ export async function newSpace(page: Page) {
   await expect(page.locator('.react-flow__node')).toHaveCount(0)
 }
 
+export async function openNewDocument(page: Page) {
+  await button(page, 'Document').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByLabel('Name', { exact: true }).press('Escape')
+  await button(page, 'Details').click()
+}
+
 export async function rpc(
   page: Page,
   method: string,

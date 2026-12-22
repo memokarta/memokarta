@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import { button, login, newSpace, rpc } from './helpers'
+import { button, login, newSpace, openNewDocument, rpc } from './helpers'
 
 test('write, share and restore a formatted document without losing details', async ({
   page,
@@ -8,7 +8,7 @@ test('write, share and restore a formatted document without losing details', asy
 }) => {
   await login(page)
   await newSpace(page)
-  await button(page, 'Document').click()
+  await openNewDocument(page)
 
   const title = page.getByLabel('Document title')
   const body = page.getByLabel('Document text')
@@ -80,7 +80,7 @@ test('closing a document saves its title and preserves conflicting drafts', asyn
 }) => {
   await login(page)
   await newSpace(page)
-  await button(page, 'Document').click()
+  await openNewDocument(page)
 
   const title = page.getByLabel('Document title')
 
@@ -147,7 +147,7 @@ test('a viewer on a phone can follow live edits without editing controls', async
   await button(reader, 'Switch workspace').click()
   await expect(reader.getByText('MCP connections')).toHaveCount(0)
   await reader.keyboard.press('Escape')
-  await button(page, 'Document').click()
+  await openNewDocument(page)
   await expect(page.getByLabel('Document text')).toBeVisible()
   await reader.goto(page.url())
 

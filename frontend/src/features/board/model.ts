@@ -148,6 +148,40 @@ export const shortcuts: Partial<Record<Kind, string>> = {
   shape: 'S',
 }
 
+export function inlineField(kind: string) {
+  switch (kind) {
+    case 'note':
+    case 'record':
+    case 'checklist':
+    case 'text':
+      return 'text'
+    case 'bookmark':
+      return 'url'
+    case 'drawing':
+    case 'file':
+    case 'image':
+      return undefined
+    default:
+      return 'title'
+  }
+}
+
+export function webLink(value: string) {
+  const url = value.trim()
+  const address = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : 'https://' + url
+
+  try {
+    const parsed = new URL(address)
+
+    if (!['https:', 'http:'].includes(parsed.protocol)) return
+    if (!parsed.hostname || /[%\s]/.test(parsed.hostname)) return
+
+    return parsed
+  } catch {
+    return undefined
+  }
+}
+
 export function shortcutKind(key: string) {
   return (Object.keys(shortcuts) as Kind[]).find(
     (kind) => shortcuts[kind] === key.toUpperCase(),

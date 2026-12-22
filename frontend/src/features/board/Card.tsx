@@ -1,4 +1,4 @@
-import { memo, type CSSProperties } from 'react'
+import { memo, useRef, useState, type CSSProperties } from 'react'
 import {
   Handle,
   NodeResizer,
@@ -17,17 +17,21 @@ import {
   Square,
 } from 'lucide-react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
+import { Shimmer } from '@/components/Shimmer'
+import { dismiss, warn } from '@/lib/notice'
+import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
-import { kinds, type Kind, title } from './model'
+import { kindName, kinds, type Kind, title, webLink } from './model'
 
 export type CardNode = Node<
   {
     item: Item
     place: Placement
     editable: boolean
-    editing: boolean
+    editing?: CardEdit['field']
+    update: (edit: CardEdit) => void
     finish: () => void
     share?: string
     highlight?: string
@@ -77,11 +81,84 @@ function Sketch({ path, box }: { path: string; box: string }) {
   )
 }
 
+function InlineField({
+  data,
+  field,
+}: {
+  data: CardNode['data']
+  field: 'title' | 'url'
+}) {
+  const t = useText()
+  const { item, finish, update } = data
+  const [before] = useState(item.content![field])
+  const warning = useRef<number>(undefined)
+  const link = field === 'url'
+
+  function clearWarning() {
+    if (!warning.current) return
+
+    dismiss(warning.current)
+    warning.current = undefined
+  }
+
+  function commit(value: string) {
+    const next = value.trim()
+    const url = link && next ? webLink(next) : undefined
+
+    if (link && next && !url) {
+      warning.current = warn(
+        t('Enter a valid web link.', 'Введите корректную ссылку.'),
+      )
+
+      return
+    }
+
+    const after = url?.href ?? next
+
+    if (before !== after) update({ id: item.id, field, before, after })
+
+    finish()
+  }
+
+  return (
+    <input
+      autoFocus
+      className="card-field nodrag nowheel nopan"
+      aria-label={link ? 'URL' : t('Name', 'Название')}
+      inputMode={link ? 'url' : 'text'}
+      maxLength={link ? 4096 : 256}
+      placeholder={link ? 'https://' : kindName(item.kind, t)}
+      defaultValue={before}
+      onFocus={(event) => event.currentTarget.select()}
+      onInput={clearWarning}
+      onBlur={(event) => commit(event.currentTarget.value)}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+
+        if (event.nativeEvent.isComposing) return
+
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          clearWarning()
+          finish()
+        } else if (event.key === 'Enter') {
+          event.preventDefault()
+          commit(event.currentTarget.value)
+        }
+      }}
+    />
+  )
+}
+
 function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
   const t = useText()
   const { item, share, editable } = data
   const content = item.content!
-  const heading = title(item, t)
+  const label = title(item, t)
+  const heading = data.editing === 'title'
+    ? <InlineField data={data} field="title" />
+    : label
   const { kind } = item
   const Icon = (kinds[kind as Kind] || kinds.record).icon
 
@@ -103,7 +180,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
         <div
           className={'shape shape-' + (content.properties.shape || 'ellipse')}
         >
-          {content.title}
+          {data.editing === 'title' ? heading : content.title}
         </div>
       )
     case 'text':
@@ -113,7 +190,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
         <figure>
           <img
             src={fileUrl(item.assetId, share)}
-            alt={heading}
+            alt={label}
             loading="lazy"
             draggable={false}
           />
@@ -135,6 +212,18 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
         </>
       )
     case 'bookmark':
+      if (data.editing === 'url') {
+        return (
+          <>
+            <h3 className="card-heading">
+              <Link2 size={17} />
+              {t('Link', 'Ссылка')}
+            </h3>
+            <InlineField data={data} field="url" />
+          </>
+        )
+      }
+
       return (
         <>
           <div className="between">
@@ -270,15 +359,26 @@ export const Card = memo(function Card({
         data-color={item.content?.color || kinds[item.kind as Kind].color}
         style={{ '--peer': data.highlight } as CSSProperties}
         data-peer={Boolean(data.highlight)}
-        onDoubleClick={() => {
-          if (!data.editing) data.inspect(item)
+        onDoubleClick={(event) => {
+          const target = event.target as Element
+
+          if (target.closest('button, a, input, textarea')) return
+
+          data.inspect(item)
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') data.inspect(item)
         }}
       >
-        {data.editing ? (
-          <InlineText id={item.id} finish={data.finish} />
+        {data.editing === 'text' ? (
+          item.version ? (
+            <InlineText id={item.id} finish={data.finish} />
+          ) : (
+            <div className="stack gap-3" aria-busy="true">
+              <Shimmer className="h-3 w-2/3" />
+              <Shimmer className="h-3 w-full" />
+            </div>
+          )
         ) : (
           <Face data={data} />
         )}

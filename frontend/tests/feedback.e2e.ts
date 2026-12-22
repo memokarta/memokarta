@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { button, login } from './helpers'
+import { button, login, newSpace } from './helpers'
 
 const session = '**/mind.v1.WorkspaceService/GetSession'
 const board = '**/mind.v1.BoardService/GetBoard'
@@ -109,8 +109,10 @@ test('warnings are localized and do not capture Escape from a dialog', async ({
   await expect(alert).toHaveCount(0)
 
   await login(page)
-  await button(page, 'Board').click()
-  await button(page, 'Create').click()
+  await newSpace(page)
+  await button(page, 'Switch workspace').click()
+  await page.getByRole('menuitem', { name: 'Manage members' }).click()
+  await button(page, 'Create link').click()
   await expect(alert).toHaveText('Fill in this field.')
   await expect(alert).toBeInViewport()
   await button(page, 'Dismiss').focus()
@@ -118,7 +120,7 @@ test('warnings are localized and do not capture Escape from a dialog', async ({
   await page.keyboard.press('Enter')
   await expect(alert).toHaveCount(0)
   await expect(page.getByRole('dialog')).toBeVisible()
-  await button(page, 'Create').click()
+  await button(page, 'Create link').click()
   await expect(alert).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)

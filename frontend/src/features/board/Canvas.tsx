@@ -19,6 +19,7 @@ import {
   MousePointer2,
   Network,
   PencilLine,
+  SlidersHorizontal,
   Table2,
   Trash2,
 } from 'lucide-react'
@@ -29,7 +30,7 @@ import { Button } from '@/components/ui/button'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card, cardHandles, type CardNode } from './Card'
-import { kindName } from './model'
+import { inlineField } from './model'
 import { useCanvas } from './useCanvas'
 import { Toolbar, Zoom } from './Toolbar'
 import { Sketch } from './Sketch'
@@ -82,11 +83,22 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           editable,
           share,
           inspect: () => {
-            if (editable && ['note', 'text', 'checklist'].includes(item.kind))
+            if (!item.version) return
+
+            if (
+              editable &&
+              inlineField(item.kind) &&
+              !['board', 'document', 'collection'].includes(item.kind)
+            ) {
               canvas.edit(place.id)
-            else open(item)
+            } else {
+              open(item)
+            }
           },
-          editing: editable && canvas.editing === place.id,
+          editing: editable && canvas.editing === place.id
+            ? inlineField(item.kind)
+            : undefined,
+          update: canvas.update,
           finish: () => canvas.edit(undefined),
           resize: canvas.resize,
           branch: canvas.branch,
@@ -275,7 +287,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       )}
       {!share && (selected.length > 0 || canvas.lines.length > 0) && (
         <div className="selection-bar float">
-          {first && (
+          {first && first.version > 0 && (
             <>
               {first.kind === 'board' && (
                 <Button variant="ghost" onClick={() => open(first)}>
@@ -284,11 +296,20 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
                   <ChevronRight />
                 </Button>
               )}
+              {editable && inlineField(first.kind) && (
+                <IconButton
+                  label={t('Edit on canvas', 'Изменить на доске')}
+                  shortcut="F2"
+                  onClick={() => canvas.edit(selected[0].id)}
+                >
+                  <PencilLine />
+                </IconButton>
+              )}
               <IconButton
                 label={t('Details', 'Сведения')}
                 onClick={() => inspect(first.id)}
               >
-                <PencilLine />
+                <SlidersHorizontal />
               </IconButton>
               {first.content?.url && (
                 <IconButton
@@ -409,65 +430,6 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
               {t('Show in backlinks', 'Показывать в обратных ссылках')}
             </label>
             <Button>{t('Save', 'Сохранить')}</Button>
-          </form>
-        </Modal>
-      )}
-      {canvas.naming && (
-        <Modal
-          title={kindName(canvas.naming.kind, t)}
-          close={canvas.cancelDraft}
-        >
-          <form
-            className="stack"
-            onSubmit={(event) => {
-              event.preventDefault()
-              canvas.createNamed(
-                String(new FormData(event.currentTarget).get('name')),
-              )
-            }}
-          >
-            <label className="field">
-              {t('Name', 'Название')}
-              <input autoFocus name="name" required maxLength={120} />
-            </label>
-            {canvas.naming.collectionItemIds && (
-              <p className="hint">
-                {t('Selected cards', 'Выбрано карточек')} ·{' '}
-                {canvas.naming.collectionItemIds.length}
-                <br />
-                {t(
-                  'The originals stay on the board. Edit them in either place.',
-                  'Карточки останутся на доске. Изменения будут видны и там, и в коллекции.',
-                )}
-              </p>
-            )}
-            <Button type="submit" disabled={history.pending}>
-              {t('Create', 'Создать')}
-            </Button>
-          </form>
-        </Modal>
-      )}
-      {canvas.bookmark && (
-        <Modal
-          title={t('Add link', 'Добавить ссылку')}
-          close={canvas.cancelDraft}
-        >
-          <form
-            className="stack"
-            onSubmit={(event) => {
-              event.preventDefault()
-              canvas.link(String(new FormData(event.currentTarget).get('url')))
-            }}
-          >
-            <input
-              autoFocus
-              name="url"
-              aria-label="URL"
-              type="url"
-              placeholder="https://"
-              required
-            />
-            <Button>{t('Add link', 'Добавить ссылку')}</Button>
           </form>
         </Modal>
       )}

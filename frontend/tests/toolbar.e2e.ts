@@ -45,7 +45,8 @@ test('place tools on a zoomed board and keep cards inside their frame', async ({
   )
 
   await page.getByLabel('Name', { exact: true }).fill('Reference')
-  await button(page, 'Create').click()
+  await page.getByLabel('Name', { exact: true }).press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(nodes).toHaveCount(1)
   await expect.poll(() => nodes.boundingBox()).toEqual(target)
 

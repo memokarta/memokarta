@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { button, login, newSpace, rpc } from './helpers'
+import { button, login, newSpace, openNewDocument, rpc } from './helpers'
 
 test('invite an editor, collaborate, share a nested board, revoke access', async ({
   browser,
@@ -27,7 +27,7 @@ test('invite an editor, collaborate, share a nested board, revoke access', async
 
   await button(page, 'Board').click()
   await page.getByLabel('Name', { exact: true }).fill('Ideas')
-  await button(page, 'Create').click()
+  await page.getByLabel('Name', { exact: true }).press('Enter')
   await expect(editor.locator('.kind-board')).toHaveText('Ideas')
   await button(page, 'Open').click()
   await editor.locator('.kind-board').dblclick()
@@ -123,6 +123,8 @@ test('phone capture, preferences, rich text and collections', async ({
   await text.press('Escape')
   await expect(page.locator('.kind-note')).toHaveText('Изучить прототип')
   await button(page, 'Документ').click()
+  await page.getByLabel('Название', { exact: true }).press('Escape')
+  await button(page, 'Сведения').click()
   await page.locator('.tiptap').fill('Первые выводы')
   await expect(page.getByText('Сохранено', { exact: true })).toBeVisible()
   await button(page, 'Закрыть').click()
@@ -131,7 +133,8 @@ test('phone capture, preferences, rich text and collections', async ({
   await button(page, 'Ещё инструменты').click()
   await page.getByRole('menuitem', { name: 'Коллекция' }).click()
   await page.getByLabel('Название', { exact: true }).fill('Ссылки')
-  await button(page, 'Создать').click()
+  await page.getByLabel('Название', { exact: true }).press('Enter')
+  await button(page, 'Сведения').click()
   await button(page, 'Добавить карточки').click()
   await page.locator('label').filter({ hasText: 'Изучить прототип' }).click()
   await button(page, 'Добавить (1)').click()
@@ -152,7 +155,7 @@ test('signing in from a document link opens that document', async ({
 }) => {
   await login(page)
   await newSpace(page)
-  await button(page, 'Document').click()
+  await openNewDocument(page)
   await page.locator('.tiptap').fill('Review the sketch')
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
@@ -193,7 +196,7 @@ test('a document links to the live card, respects privacy and restores backlinks
   await note.fill('Garden sketches')
   await note.press('Escape')
   await expect(page.getByText('Garden sketches')).toBeVisible()
-  await button(page, 'Document').click()
+  await openNewDocument(page)
 
   const body = page.locator('.tiptap')
   const saved = page.getByText('Saved', { exact: true })

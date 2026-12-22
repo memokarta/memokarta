@@ -11,9 +11,9 @@ import { report } from '@/lib/notice'
 import { inverse, type Change } from './model'
 import {
   projectLayout,
-  projectTask,
+  projectCard,
   type LayoutEdit,
-  type TaskEdit,
+  type CardEdit,
 } from './projection'
 
 type History = {
@@ -28,9 +28,9 @@ export function useProjectedBoard(boardId: string, board?: Board) {
     filters: { mutationKey: ['layout', boardId], status: 'pending' },
     select: (mutation) => mutation.state.variables as LayoutEdit,
   })
-  const tasks = useMutationState({
-    filters: { mutationKey: ['tasks', boardId], status: 'pending' },
-    select: (mutation) => mutation.state.variables as TaskEdit,
+  const edits = useMutationState({
+    filters: { mutationKey: ['edits', boardId], status: 'pending' },
+    select: (mutation) => mutation.state.variables as CardEdit,
   })
 
   if (!board?.canEdit) return board
@@ -40,11 +40,11 @@ export function useProjectedBoard(boardId: string, board?: Board) {
     board,
   )
 
-  if (!tasks.length) return view
+  if (!edits.length) return view
 
   return {
     ...view,
-    items: view.items.map((item) => tasks.reduce(projectTask, item)),
+    items: view.items.map((item) => edits.reduce(projectCard, item)),
   }
 }
 
@@ -75,11 +75,11 @@ export function useApplyChanges(boardId: string) {
   })
 }
 
-export function useToggleTask(boardId: string) {
+export function useCardEdits(boardId: string) {
   const { mutate } = useMutation({
-    mutationKey: ['tasks', boardId],
+    mutationKey: ['edits', boardId],
     scope: { id: boardId },
-    mutationFn(edit: TaskEdit) {
+    mutationFn(edit: CardEdit) {
       const current = cache.getQueryData<Board>(['board', boardId])
       const item = current?.items.find((entry) => entry.id === edit.id)
 
@@ -87,7 +87,7 @@ export function useToggleTask(boardId: string) {
         throw new ConnectError('Unavailable', Code.NotFound)
       }
 
-      const next = projectTask(item, edit)
+      const next = projectCard(item, edit)
 
       if (next === item) throw new ConnectError('Changed', Code.Aborted)
 
@@ -106,7 +106,7 @@ export function useToggleTask(boardId: string) {
     },
   })
 
-  return (item: Item, index: number) => {
+  function toggle(item: Item, index: number) {
     const before = item.content!.text
       .split('\n')
       .filter(Boolean)[index]
@@ -114,8 +114,10 @@ export function useToggleTask(boardId: string) {
       ? before.slice(4)
       : '[x] ' + before
 
-    mutate({ id: item.id, index, before, after })
+    mutate({ field: 'text', id: item.id, index, before, after })
   }
+
+  return { toggle, update: mutate }
 }
 
 export function useChanges(board: Board) {
