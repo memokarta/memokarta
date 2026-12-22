@@ -119,7 +119,7 @@ impl App {
         )
         .await?;
 
-        if !item.is_board() {
+        if !item.is_board() && item.kind != "collection" {
             store.load_state(&mut item).await?;
         }
 
@@ -180,7 +180,12 @@ impl App {
         check_version(&item, version)?;
         store.load_state(&mut item).await?;
 
-        if next.text != item.content.text && !item.is_board() {
+        if next.text != item.content.text
+            && matches!(
+                item.kind.as_str(),
+                "note" | "document" | "text" | "record" | "checklist"
+            )
+        {
             item.state = initial_text(&item.kind, &next.text)?;
             item.epoch += 1;
         }

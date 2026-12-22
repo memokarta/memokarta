@@ -17,6 +17,7 @@ import { describe, notify, report } from '@/lib/notice'
 import { useText } from '@/lib/locale'
 import { colors, kindName, title } from '../board/model'
 import { Privacy, Sharing } from '../sharing/Sharing'
+import { Collection } from './Collection'
 import './editor.css'
 
 const Body = lazy(() =>
@@ -257,7 +258,12 @@ function Details({
         </a>
       )}
       <label className="field">
-        {t('Tags separated by commas', 'Теги через запятую')}
+        {item.kind === 'collection'
+          ? t(
+              'Also include cards tagged with any of these tags',
+              'Также показывать карточки с этими тегами',
+            )
+          : t('Tags separated by commas', 'Теги через запятую')}
         <input
           value={tags}
           readOnly={!editable}
@@ -346,7 +352,7 @@ export function Inspector({
     staleTime: 0,
   })
   const item = query.data?.item
-  const rich = item?.kind === 'document'
+  const rich = item?.kind === 'document' || item?.kind === 'collection'
 
   function refresh() {
     void query.refetch().then(() => setGeneration((value) => value + 1))
@@ -419,12 +425,29 @@ export function Inspector({
                 {t('Ask an agent', 'Задать вопрос агенту')}
               </Button>
             )}
-            <Details
-              key={generation}
-              item={item}
-              refresh={refresh}
-              editable={editable}
-            />
+            {item.kind === 'collection' && (
+              <Collection
+                item={item}
+                workspaceId={workspaceId}
+                editable={editable}
+                open={open}
+              />
+            )}
+            <details
+              open={!rich && !['note', 'text', 'checklist'].includes(item.kind)}
+            >
+              <summary className="p-2 font-medium">
+                {t('Card details', 'Сведения о карточке')}
+              </summary>
+              <div className="pt-4">
+                <Details
+                  key={generation}
+                  item={item}
+                  refresh={refresh}
+                  editable={editable}
+                />
+              </div>
+            </details>
             {query.data!.backlinks.length > 0 && (
               <>
                 <hr className="rule" />
@@ -442,15 +465,24 @@ export function Inspector({
               </>
             )}
             <hr className="rule" />
-            {item.canManage && editable && (
-              <Privacy
-                item={item}
-                workspaceId={workspaceId}
-                changed={refresh}
-              />
-            )}
-            {editable && ['board', 'document'].includes(item.kind) && (
-              <Sharing item={item} />
+            {editable && (item.canManage || item.kind === 'board') && (
+              <details>
+                <summary className="p-2 font-medium">
+                  {t('Sharing and access', 'Доступ и ссылки')}
+                </summary>
+                <div className="stack mt-3">
+                  {item.canManage && editable && (
+                    <Privacy
+                      item={item}
+                      workspaceId={workspaceId}
+                      changed={refresh}
+                    />
+                  )}
+                  {editable && ['board', 'document'].includes(item.kind) && (
+                    <Sharing item={item} />
+                  )}
+                </div>
+              </details>
             )}
             <Button variant="outline" onClick={() => setHistory(!history)}>
               <History />

@@ -81,6 +81,16 @@ struct Automation {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct CollectionChange {
+    id: String,
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    remove: Vec<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Remove {
     board_id: String,
     rule_id: String,
@@ -102,6 +112,10 @@ fn args<T: DeserializeOwned>(input: Value) -> Result<T> {
 impl Mind {
     pub(crate) fn tools(&self) -> Vec<Tool> {
         let mut available = vec![
+            tool::<Target>(
+                "get_collection",
+                "Read the visible cards in a collection, including tag matches.",
+            ),
             tool::<Empty>(
                 "get_workspace",
                 "Get the authorized workspace, home board, and current permissions.",
@@ -126,6 +140,7 @@ impl Mind {
 
         if self.allows("knowledge:write") {
             available.extend([
+                tool::<CollectionChange>("edit_collection", "Add or remove existing item IDs from a collection without copying them."),
                 tool::<Create>("create_item", "Place a new item on a board. Use kind board for nested boards. Omit coordinates to place beside existing items."),
                 tool::<Changes>("apply_changes", "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs. Removing placements keeps items."),
                 tool::<Update>("update_item", "Replace item content using its latest version. Preserve unchanged fields. Changing document text replaces its formatting."),
@@ -161,6 +176,26 @@ impl Mind {
         let workspace = &self.agent.workspace_id;
 
         match name {
+            "get_collection" => {
+                let Target { id } = args(input)?;
+                let (items, picked) = self.app.collection(&actor, &id).await?;
+
+                Ok(json!({"items":items, "picked":picked}))
+            }
+            "edit_collection" => {
+                let change: CollectionChange = args(input)?;
+
+                self.app
+                    .edit_collection(
+                        &actor,
+                        &change.id,
+                        &change.add,
+                        &change.remove,
+                    )
+                    .await?;
+
+                Ok(json!({"updated":change.id}))
+            }
             "get_workspace" => {
                 let _: Empty = args(input)?;
                 let space = self

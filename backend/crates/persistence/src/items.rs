@@ -510,3 +510,42 @@ impl Store {
 pub(crate) fn nonempty(value: &str) -> Option<&str> {
     (!value.is_empty()).then_some(value)
 }
+
+impl Store {
+    pub async fn collection_items(
+        &mut self,
+        collection: &Item,
+        user: &str,
+        picked: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<Item>> {
+        let sql = if self.sqlite {
+            visible!(
+                "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
+                 WHERE i.kind <> 'collection' AND (i.id IN (SELECT value FROM json_each($3))
+                 OR i.id IN (SELECT item_id FROM tags WHERE name IN
+                     (SELECT name FROM tags WHERE item_id = $4)))
+                 ORDER BY i.updated_at DESC, i.id"
+            )
+        } else {
+            visible!(
+                "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
+                 WHERE i.kind <> 'collection' AND (i.id IN (SELECT jsonb_array_elements_text($3::jsonb))
+                 OR i.id IN (SELECT item_id FROM tags WHERE name IN
+                     (SELECT name FROM tags WHERE item_id = $4)))
+                 ORDER BY i.updated_at DESC, i.id"
+            )
+        };
+
+        sqlx::query(sql)
+            .bind(&collection.workspace_id)
+            .bind(user)
+            .bind(encode(picked)?)
+            .bind(&collection.id)
+            .fetch_all(&mut *self.tx)
+            .await
+            .db()?
+            .iter()
+            .map(item)
+            .collect()
+    }
+}

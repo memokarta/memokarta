@@ -3,6 +3,8 @@ syntax = "proto3";
 package mind.v1;
 
 service BoardService {
+  rpc GetCollection(GetCollectionRequest) returns (GetCollectionResponse);
+  rpc EditCollection(EditCollectionRequest) returns (EditCollectionResponse);
   rpc GetBoard(GetBoardRequest) returns (GetBoardResponse);
   rpc ApplyChanges(ApplyChangesRequest) returns (ApplyChangesResponse);
   rpc GetItem(GetItemRequest) returns (GetItemResponse);
@@ -205,3 +207,20 @@ message ReadShareResponse {
   Item document = 2;
   bytes state = 3;
 }
+
+message GetCollectionRequest {
+  string id = 1;
+}
+
+message GetCollectionResponse {
+  repeated Item items = 1;
+  repeated string picked = 2;
+}
+
+message EditCollectionRequest {
+  string id = 1;
+  repeated string add = 2;
+  repeated string remove = 3;
+}
+
+message EditCollectionResponse {}

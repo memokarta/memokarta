@@ -8,6 +8,49 @@ use crate::{failure, proto::mind::v1::*, session};
 pub(crate) struct Boards(pub App);
 
 impl BoardService for Boards {
+    async fn get_collection<'a>(
+        &'a self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, GetCollectionRequest>,
+    ) -> ServiceResult<impl connectrpc::Encodable<GetCollectionResponse> + Send + use<'a>>
+    {
+        let session = session(&ctx)?;
+        let actor = domain::Actor::Human(session.user.clone());
+        let (items, picked) = self
+            .0
+            .collection(&actor, request.id)
+            .await
+            .map_err(failure)?;
+
+        Response::ok(GetCollectionResponse {
+            items: convert::items(items, &session.user.id),
+            picked,
+            ..Default::default()
+        })
+    }
+
+    async fn edit_collection<'a>(
+        &'a self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, EditCollectionRequest>,
+    ) -> ServiceResult<impl connectrpc::Encodable<EditCollectionResponse> + Send + use<'a>>
+    {
+        let actor = domain::Actor::Human(session(&ctx)?.user.clone());
+        let change = request.to_owned_message();
+
+        self.0
+            .edit_collection(
+                &actor,
+                &change.id,
+                &change.add,
+                &change.remove,
+            )
+            .await
+            .map_err(failure)?;
+
+        Response::ok(EditCollectionResponse::default())
+    }
+
     async fn get_board<'a>(
         &'a self,
         ctx: RequestContext,

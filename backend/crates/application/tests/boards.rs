@@ -106,6 +106,50 @@ async fn contract(url: &str) -> Result<()> {
         3
     );
 
+    let collection = insert(
+        &app,
+        &author,
+        &org.home,
+        "collection",
+    )
+    .await?;
+    let (automatic, picked) = app.collection(&other, &collection).await?;
+
+    assert_eq!(automatic.len(), 3);
+    assert!(picked.is_empty());
+
+    app.edit_collection(
+        &author,
+        &collection,
+        std::slice::from_ref(&note),
+        &[],
+    )
+    .await?;
+
+    let mut content = app
+        .inspect(&author, &collection)
+        .await?
+        .0
+        .content;
+    content.title = "My references".into();
+    content.text = "Collected".into();
+    content.tags.clear();
+    app.update(
+        &author,
+        &collection,
+        2,
+        content,
+    )
+    .await?;
+
+    let (cards, picked) = app.collection(&other, &collection).await?;
+
+    assert_eq!(cards.len(), 1);
+    assert_eq!(
+        picked,
+        std::slice::from_ref(&note)
+    );
+
     let first = app.history(&other, &note).await?.remove(0);
     let (item, links) = app.inspect(&other, &note).await?;
 
@@ -147,17 +191,18 @@ async fn contract(url: &str) -> Result<()> {
     .await?;
 
     assert!(app.inspect(&other, &note).await.is_err());
+    let (cards, picked) = app.collection(&other, &collection).await?;
+
+    assert!(cards.is_empty() && picked.is_empty());
     assert!(
         app.search(&other, &org.id, &query)
             .await?
             .is_empty()
     );
-    assert!(
-        app.get_board(&other, &org.home)
-            .await?
-            .items
-            .is_empty()
-    );
+    let visible = app.get_board(&other, &org.home).await?.items;
+
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].id, collection);
 
     app.set_visibility(
         &owner,

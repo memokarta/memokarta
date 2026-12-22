@@ -89,3 +89,47 @@
   border-radius: 12px;
   background: var(--soft);
 }
+.collection-table {
+  overflow: auto;
+  max-height: 55dvh;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.collection-table table {
+  width: 100%;
+  text-align: left;
+}
+.collection-table thead {
+  position: sticky;
+  top: 0;
+  background: var(--soft);
+  z-index: 1;
+}
+.collection-table th {
+  font-size: 12px;
+  color: var(--subtle);
+  font-weight: 550;
+}
+.collection-table :is(td, th) {
+  padding: 9px 14px;
+  white-space: nowrap;
+  max-width: 30ch;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.collection-table td {
+  border-top: 1px solid var(--line);
+}
+.collection-table tr:hover {
+  background: var(--soft);
+}
+.collection-table td:last-child {
+  width: 50px;
+  padding: 5px;
+}
+.panel details > summary {
+  border-radius: 9px;
+}
+.panel details > summary:hover {
+  background: var(--soft);
+}
