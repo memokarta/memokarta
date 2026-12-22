@@ -400,6 +400,7 @@ export function Inspector({
                 <Body
                   key={generation}
                   item={item}
+                  workspaceId={workspaceId}
                   state={query.data!.state}
                   editable={editable}
                   reload={refresh}

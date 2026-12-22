@@ -126,7 +126,12 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
         </div>
       </Canvas>
       {dialog === 'search' && (
-        <Search board={board} open={open} close={() => show(undefined)} />
+        <Search
+          board={board}
+          workspaceId={workspace.id}
+          open={open}
+          close={() => show(undefined)}
+        />
       )}
       {dialog === 'share' && (
         <Modal

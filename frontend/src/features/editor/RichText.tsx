@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -5,6 +6,7 @@ import {
   Bold,
   Heading2,
   Italic,
+  Link2,
   List,
   ListOrdered,
   Quote,
@@ -14,21 +16,30 @@ import {
 import type * as Y from 'yjs'
 import { IconButton } from '@/components/kit'
 import { useText } from '@/lib/locale'
+import { Search } from '../search/Search'
+import { CardReference } from './CardReference'
 
 export default function RichText({
   doc,
+  workspaceId,
+  itemId,
   editable,
 }: {
   doc: Y.Doc
+  workspaceId?: string
+  itemId: string
   editable: boolean
 }) {
   const t = useText()
+  const [linking, setLinking] = useState(false)
   const editor = useEditor(
     {
       extensions: [
         StarterKit.configure({ undoRedo: false, link: { openOnClick: false } }),
         Collaboration.configure({ document: doc }),
+        CardReference,
       ],
+      autofocus: editable ? 'start' : false,
       editorProps: {
         attributes: {
           class: 'prose-body',
@@ -89,6 +100,12 @@ export default function RichText({
             <Quote />
           </IconButton>
           <IconButton
+            label={t('Link a card', 'Ссылка на карточку')}
+            onClick={() => setLinking(true)}
+          >
+            <Link2 />
+          </IconButton>
+          <IconButton
             label={t('Undo', 'Отменить')}
             onClick={() => editor.chain().focus().undo().run()}
           >
@@ -103,6 +120,24 @@ export default function RichText({
         </div>
       )}
       <EditorContent editor={editor} />
+      {linking && workspaceId && (
+        <Search
+          workspaceId={workspaceId}
+          exclude={itemId}
+          close={() => setLinking(false)}
+          open={(item) => {
+            setLinking(false)
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: CardReference.name,
+                attrs: { itemId: item.id },
+              })
+              .run()
+          }}
+        />
+      )}
     </section>
   )
 }

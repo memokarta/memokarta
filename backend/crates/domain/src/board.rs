@@ -82,6 +82,8 @@ pub struct Item {
     pub version: u32,
     pub epoch: u32,
     pub updated_at: i64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<String>,
     #[serde(skip)]
     pub state: Vec<u8>,
 }

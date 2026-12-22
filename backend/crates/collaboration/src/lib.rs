@@ -2,7 +2,7 @@ mod layout;
 mod text;
 
 pub use layout::{layout, save_layout};
-pub use text::{apply_text, initial_text};
+pub use text::{apply_text, document_links, initial_text};
 
 use mind_domain::{Error, Result};
 use yrs::{

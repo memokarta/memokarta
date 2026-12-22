@@ -70,13 +70,21 @@ function PlainText({
 
 type Props = {
   item: Item
+  workspaceId?: string
   state: Uint8Array
   editable: boolean
   reload: () => void
   finish?: () => void
 }
 
-export function Body({ item, state, editable, reload, finish }: Props) {
+export function Body({
+  item,
+  workspaceId,
+  state,
+  editable,
+  reload,
+  finish,
+}: Props) {
   const t = useText()
   const [doc] = useState(() => documentFrom(state))
   const [status, setStatus] = useState<SyncStatus>('saved')
@@ -102,7 +110,12 @@ export function Body({ item, state, editable, reload, finish }: Props) {
     <div className="stack gap-2">
       {item.kind === 'document' ? (
         <Suspense fallback={<p>…</p>}>
-          <RichText doc={doc} editable={enabled} />
+          <RichText
+            doc={doc}
+            workspaceId={workspaceId}
+            itemId={item.id}
+            editable={enabled}
+          />
         </Suspense>
       ) : (
         <PlainText

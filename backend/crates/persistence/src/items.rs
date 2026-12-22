@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use mind_domain::{Actor, Content, Error, Item, Layout, Result, Revision, id};
 use sqlx::{Row, any::AnyRow};
 
@@ -45,6 +47,7 @@ fn item(row: &AnyRow) -> Result<Item> {
         version: row.try_get::<i64, _>("version").db()? as u32,
         epoch: row.try_get::<i64, _>("epoch").db()? as u32,
         updated_at: row.try_get("updated_at").db()?,
+        references: Vec::new(),
         state: Vec::new(),
     })
 }
@@ -158,11 +161,77 @@ impl Store {
         .db()
     }
 
+    pub async fn index_document_links(
+        &mut self,
+        document: &Item,
+        user: &str,
+        links: &BTreeSet<String>,
+    ) -> Result<()> {
+        let current: BTreeSet<String> =
+            sqlx::query_scalar("SELECT item_id FROM document_links WHERE document_id = $1")
+                .bind(&document.id)
+                .fetch_all(&mut *self.tx)
+                .await
+                .db()?
+                .into_iter()
+                .collect();
+
+        for id in links.difference(&current) {
+            if id == &document.id {
+                return Err(Error::Invalid(
+                    "A document cannot reference itself",
+                ));
+            }
+
+            self.visible_item(
+                &document.workspace_id,
+                user,
+                id,
+            )
+            .await?;
+            sqlx::query(
+                "INSERT INTO document_links (document_id, item_id) VALUES ($1, $2)",
+            )
+            .bind(&document.id)
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+        }
+
+        for id in current.difference(links) {
+            sqlx::query(
+                "DELETE FROM document_links WHERE document_id = $1 AND item_id = $2",
+            )
+            .bind(&document.id)
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn references(&mut self, document: &Item, user: &str) -> Result<Vec<String>> {
+        sqlx::query_scalar(visible!(
+            "SELECT d.item_id FROM document_links d JOIN visible v ON d.item_id = v.id
+             WHERE d.document_id = $3"
+        ))
+        .bind(&document.workspace_id)
+        .bind(user)
+        .bind(&document.id)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()
+    }
+
     pub async fn backlinks(&mut self, target: &Item, user: &str) -> Result<Vec<Item>> {
         sqlx::query(visible!(
             "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
              WHERE i.id IN (
                 SELECT board_id FROM placements WHERE item_id = $3
+                UNION SELECT document_id FROM document_links WHERE item_id = $3
                 UNION SELECT source_id FROM relations
                 WHERE target_id = $3 AND board_id IN (SELECT id FROM visible)
              )"

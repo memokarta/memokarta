@@ -1,4 +1,5 @@
 import * as Y from 'yjs'
+import { cache } from '@/lib/api'
 import { liveSocket } from '@/lib/live'
 
 export type SyncStatus =
@@ -112,6 +113,8 @@ export function synchronize(
 
           if (disposing) socket.close()
         }
+      } else if (event.type === 'refresh') {
+        void cache.invalidateQueries({ queryKey: ['reference'] })
       } else if (event.type === 'unavailable') {
         blocked = true
         setStatus('unavailable')

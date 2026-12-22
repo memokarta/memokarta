@@ -1,6 +1,8 @@
-use mind_domain::{Error, Result};
+use std::collections::BTreeSet;
+
+use mind_domain::{Error, Result, check_id};
 use yrs::{
-    Any, Doc, GetString, Out, Text, Transact, XmlElementPrelim, XmlFragment, XmlOut,
+    Any, Doc, GetString, Out, Text, Transact, Xml, XmlElementPrelim, XmlFragment, XmlOut,
     XmlTextPrelim,
 };
 
@@ -32,6 +34,31 @@ pub fn initial_text(kind: &str, value: &str) -> Result<Vec<u8>> {
     }
 
     save(&doc)
+}
+
+pub fn document_links(state: &[u8]) -> Result<BTreeSet<String>> {
+    let doc = open(state)?;
+    let root = doc.get_or_insert_xml_fragment("default");
+    let txn = doc.transact();
+    let mut links = BTreeSet::new();
+
+    for node in root.successors(&txn) {
+        if let XmlOut::Element(element) = node
+            && element.tag().as_ref() == "cardReference"
+        {
+            let Some(Out::Any(Any::String(id))) = element.get_attribute(&txn, "itemId")
+            else {
+                return Err(Error::Invalid(
+                    "Invalid card reference",
+                ));
+            };
+
+            check_id(&id)?;
+            links.insert(id.to_string());
+        }
+    }
+
+    Ok(links)
 }
 
 fn plain_text(doc: &Doc) -> String {

@@ -64,6 +64,7 @@ async fn create(
         version: 1,
         epoch: 1,
         updated_at: now(),
+        references: Vec::new(),
         state,
     };
 

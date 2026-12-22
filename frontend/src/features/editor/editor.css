@@ -67,6 +67,23 @@
   color: var(--blue);
   text-decoration: underline;
 }
+.prose-body .card-reference {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  max-width: min(28ch, 100%);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+  font-size: 0.9em;
+  font-weight: 550;
+  text-decoration: none;
+}
+.card-reference:hover,
+.ProseMirror-selectednode .card-reference {
+  outline: 1px solid var(--blue);
+}
 .swatches {
   display: flex;
   gap: 9px;

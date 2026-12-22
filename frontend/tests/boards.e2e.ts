@@ -164,3 +164,76 @@ test('signing in from a document link opens that document', async ({
   await expect(second).toHaveURL(page.url())
   await second.close()
 })
+
+test('a document links to the live card, respects privacy and restores backlinks', async ({
+  page,
+  browser,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()!
+  const { board } = await rpc(page, 'BoardService/GetBoard', { id: boardId })
+  const email = randomUUID() + '@example.org'
+  const invite = await rpc(page, 'WorkspaceService/Invite', {
+    workspaceId: board.workspaceId,
+    role: 'editor',
+    email,
+  })
+  const editor = await browser.newPage()
+
+  await editor.goto(invite.url)
+  await editor.getByLabel('Local account').fill(email)
+  await button(editor, 'Continue locally').click()
+  await expect(button(editor, 'Switch workspace')).toHaveText('Studio')
+  await button(page, 'Note').click()
+
+  const note = page.getByLabel('Card text')
+
+  await note.fill('Garden sketches')
+  await note.press('Escape')
+  await expect(page.getByText('Garden sketches')).toBeVisible()
+  await button(page, 'Document').click()
+
+  const body = page.locator('.tiptap')
+  const saved = page.getByText('Saved', { exact: true })
+
+  await body.fill('Review these ')
+  await body.press('End')
+  await expect(saved).toBeVisible()
+  await button(page, 'Link a card').click()
+  await page.getByLabel('Search', { exact: true }).fill('Garden')
+  await page.getByRole('button', { name: /Garden sketches/ }).click()
+  await expect(page.locator('.card-reference')).toHaveText('Garden sketches')
+  await expect(saved).toBeVisible()
+  await editor.goto(page.url())
+  await expect(editor.locator('.card-reference')).toHaveText('Garden sketches')
+
+  const doc = new URL(page.url()).searchParams.get('item')!
+
+  await page.reload()
+  await page.locator('.card-reference').click()
+  await expect(note).toHaveValue('Garden sketches')
+  await expect(page.getByRole('dialog').getByText('Document')).toBeVisible()
+  await note.fill('Garden layout')
+  await expect(editor.locator('.card-reference')).toHaveText('Garden layout')
+
+  const id = new URL(page.url()).searchParams.get('item')!
+
+  await rpc(page, 'BoardService/SetVisibility', { id, visibility: 'private' })
+  await expect(editor.getByText('Unavailable card')).toBeVisible()
+  await expect(editor.getByText('Garden layout')).toHaveCount(0)
+
+  const { revisions } = await rpc(page, 'BoardService/GetHistory', { id: doc })
+
+  await rpc(page, 'BoardService/Restore', {
+    id: doc,
+    revisionId: revisions.at(-1).id,
+    version: revisions[0].version,
+  })
+
+  const { backlinks } = await rpc(page, 'BoardService/GetItem', { id })
+
+  expect(backlinks.map((link: { id: string }) => link.id)).toEqual([boardId])
+  await editor.close()
+})

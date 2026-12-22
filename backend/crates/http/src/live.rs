@@ -137,6 +137,7 @@ impl Connection {
             )
             .await?;
         } else {
+            self.children = item.references.iter().cloned().collect();
             send(socket, state(&item)).await?;
         }
 

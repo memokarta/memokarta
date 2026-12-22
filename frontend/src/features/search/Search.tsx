@@ -8,15 +8,21 @@ import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
 import { kinds, kindName, title, type Kind } from '../board/model'
 
-type Props = { board: Board; close: () => void; open: (item: Item) => void }
+type Props = {
+  board?: Board
+  workspaceId: string
+  exclude?: string
+  close: () => void
+  open: (item: Item) => void
+}
 
-export function Search({ board, close, open }: Props) {
+export function Search({ board, workspaceId, exclude, close, open }: Props) {
   const t = useText()
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('')
   const [tag, setTag] = useState('')
   const input = {
-    workspaceId: board.workspaceId,
+    workspaceId,
     kind,
     tag: useDeferredValue(tag),
     query: useDeferredValue(query),
@@ -27,7 +33,11 @@ export function Search({ board, close, open }: Props) {
     staleTime: 0,
   })
 
+  const results = response.data?.items.filter((entry) => entry.id !== exclude)
+
   async function place(item: Item) {
+    if (!board) return
+
     const definition = kinds[item.kind as Kind]
     const boardId = board.board!.id
 
@@ -51,7 +61,11 @@ export function Search({ board, close, open }: Props) {
 
   return (
     <Modal
-      title={t('Search workspace', 'Поиск в пространстве')}
+      title={
+        board
+          ? t('Search workspace', 'Поиск в пространстве')
+          : t('Link a card', 'Ссылка на карточку')
+      }
       close={close}
       className="sm:max-w-xl"
     >
@@ -89,7 +103,7 @@ export function Search({ board, close, open }: Props) {
         />
       </div>
       <div className="max-h-[52dvh] overflow-auto">
-        {response.data?.items.map((item) => {
+        {results?.map((item) => {
           const Icon = kinds[item.kind as Kind].icon
 
           return (
@@ -108,7 +122,7 @@ export function Search({ board, close, open }: Props) {
                   </small>
                 </div>
               </button>
-              {board.canEdit && item.id !== board.board!.id && (
+              {board?.canEdit && item.id !== board.board!.id && (
                 <IconButton
                   label={t('Place on this board', 'Добавить на эту доску')}
                   onClick={() => void place(item).catch(report)}
@@ -119,7 +133,7 @@ export function Search({ board, close, open }: Props) {
             </div>
           )
         })}
-        {response.data?.items.length === 0 && (
+        {results?.length === 0 && (
           <p className="hint text-center p-5">
             {t('No matching items.', 'Ничего не найдено.')}
           </p>

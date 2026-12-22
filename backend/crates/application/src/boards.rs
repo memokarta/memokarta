@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use mind_collaboration::{apply_text, initial_text, layout};
+use mind_collaboration::{apply_text, document_links, initial_text, layout};
 use mind_domain::{Actor, Board, Content, Error, Item, Result, Revision, Search, now};
 use mind_persistence::Store;
 
@@ -72,6 +72,18 @@ fn check_version(item: &Item, version: u32) -> Result<()> {
     Ok(())
 }
 
+async fn update_links(store: &mut Store, item: &Item, actor: &Actor) -> Result<()> {
+    if item.kind == "document" {
+        let links = document_links(&item.state)?;
+
+        store
+            .index_document_links(item, &actor.user().id, &links)
+            .await?;
+    }
+
+    Ok(())
+}
+
 impl App {
     pub(crate) async fn finish(&self, store: Store, item: &Item) -> Result<()> {
         store.commit().await?;
@@ -121,6 +133,12 @@ impl App {
 
         if !item.is_board() && item.kind != "collection" {
             store.load_state(&mut item).await?;
+        }
+
+        if item.kind == "document" {
+            item.references = store
+                .references(&item, &actor.user().id)
+                .await?;
         }
 
         let links = store.backlinks(&item, &actor.user().id).await?;
@@ -188,6 +206,7 @@ impl App {
         {
             item.state = initial_text(&item.kind, &next.text)?;
             item.epoch += 1;
+            update_links(&mut store, &item, actor).await?;
         }
 
         item.content = next;
@@ -238,6 +257,7 @@ impl App {
         item.content.validate()?;
         advance(&mut item);
 
+        update_links(&mut store, &item, actor).await?;
         store.update_item(&item, actor, "text").await?;
         self.finish(store, &item).await?;
 
@@ -297,6 +317,7 @@ impl App {
         }
 
         store.restore_state(&mut item, revision).await?;
+        update_links(&mut store, &item, actor).await?;
 
         if item.is_board() {
             let previous = layout(&item.state)?;
