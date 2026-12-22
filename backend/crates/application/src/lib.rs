@@ -1,3 +1,9 @@
+mod access;
+mod assets;
+mod boards;
+mod changes;
+mod sharing;
+pub use sharing::PublicView;
 mod accounts;
 mod organizations;
 

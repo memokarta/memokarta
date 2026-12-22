@@ -1,0 +1,50 @@
+use mind_domain::{Asset, Result, now};
+use sqlx::Row;
+
+use crate::{DbResult, Store};
+
+impl Store {
+    pub async fn save_asset(&mut self, asset: &Asset) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO assets (id, workspace_id, uploader, name, media_type, size_bytes, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(&asset.id)
+        .bind(&asset.workspace_id)
+        .bind(&asset.uploader)
+        .bind(&asset.name)
+        .bind(&asset.media_type)
+        .bind(asset.size)
+        .bind(now())
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(())
+    }
+
+    pub async fn asset(&mut self, id: &str) -> Result<Asset> {
+        let row = sqlx::query("SELECT * FROM assets WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(Asset {
+            id: row.try_get("id").db()?,
+            workspace_id: row.try_get("workspace_id").db()?,
+            uploader: row.try_get("uploader").db()?,
+            name: row.try_get("name").db()?,
+            media_type: row.try_get("media_type").db()?,
+            size: row.try_get("size_bytes").db()?,
+        })
+    }
+
+    pub async fn asset_items(&mut self, id: &str) -> Result<Vec<String>> {
+        sqlx::query_scalar("SELECT id FROM items WHERE asset_id = $1")
+            .bind(id)
+            .fetch_all(&mut *self.tx)
+            .await
+            .db()
+    }
+}

@@ -215,3 +215,13 @@ pub struct Search {
     pub tag: String,
     pub offset: u32,
 }
+
+#[derive(Debug, Clone)]
+pub struct Asset {
+    pub id: String,
+    pub workspace_id: String,
+    pub uploader: String,
+    pub name: String,
+    pub media_type: String,
+    pub size: i64,
+}

@@ -1,0 +1,153 @@
+use std::collections::HashSet;
+
+use mind_domain::{Actor, Board, Error, Item, Result, Share, User, secret};
+use mind_persistence::Store;
+
+use crate::{App, access::access, boards::project};
+
+pub enum PublicView {
+    Board(Box<Board>),
+    Document(Box<Item>),
+}
+
+fn redact(item: &mut Item) {
+    item.readers.clear();
+    item.author.clear();
+    item.workspace_id.clear();
+    item.parent.clear();
+    item.state.clear();
+}
+
+pub(crate) async fn share_scope(
+    store: &mut Store,
+    token: &str,
+) -> Result<(User, String, HashSet<String>)> {
+    let (issuer, root, nested) = store.share_root(token).await?;
+    let (workspace, item) = access(
+        store,
+        &Actor::Human(issuer.clone()),
+        &root,
+        "knowledge:read",
+    )
+    .await?;
+
+    if !workspace.role.can_edit() || item.visibility != "workspace" {
+        return Err(Error::NotFound);
+    }
+
+    let ids = store.shared_ids(&root, nested).await?;
+
+    Ok((
+        issuer,
+        root,
+        ids.into_iter().collect(),
+    ))
+}
+
+impl App {
+    pub async fn create_share(
+        &self,
+        user: &User,
+        id: &str,
+        nested: bool,
+    ) -> Result<String> {
+        let mut store = self.db.begin().await?;
+        let (_, item) = access(
+            &mut store,
+            &Actor::Human(user.clone()),
+            id,
+            "knowledge:write",
+        )
+        .await?;
+
+        if !matches!(
+            item.kind.as_str(),
+            "board" | "document"
+        ) || item.visibility != "workspace"
+        {
+            return Err(Error::Forbidden);
+        }
+
+        let token = secret();
+
+        store
+            .create_share(user, id, nested, &token)
+            .await?;
+        store.commit().await?;
+
+        Ok(format!(
+            "{}/share/{token}",
+            self.settings.origin
+        ))
+    }
+
+    pub async fn shares(&self, user: &User, id: &str) -> Result<Vec<Share>> {
+        let mut store = self.db.begin().await?;
+
+        access(
+            &mut store,
+            &Actor::Human(user.clone()),
+            id,
+            "knowledge:read",
+        )
+        .await?;
+
+        store.list_shares(user, id).await
+    }
+
+    pub async fn revoke_share(&self, user: &User, id: &str) -> Result<()> {
+        let mut store = self.db.begin().await?;
+
+        store.revoke_share(user, id).await?;
+
+        store.commit().await
+    }
+
+    pub async fn read_share(&self, token: &str, target: &str) -> Result<PublicView> {
+        let mut store = self.db.begin().await?;
+        let (user, root, ids) = share_scope(&mut store, token).await?;
+        let id = if target.is_empty() { &root } else { target };
+
+        if !ids.contains(id) {
+            return Err(Error::NotFound);
+        }
+
+        let actor = Actor::Human(user);
+        let (_, mut item) = access(
+            &mut store,
+            &actor,
+            id,
+            "knowledge:read",
+        )
+        .await?;
+
+        if item.kind == "document" {
+            // A raw sync state can contain tombstones and internal metadata.
+            // Send only the public text projection.
+            redact(&mut item);
+
+            return Ok(PublicView::Document(
+                Box::new(item),
+            ));
+        }
+
+        let mut board = project(
+            &mut store, &actor, item, false,
+        )
+        .await?;
+
+        board
+            .items
+            .retain(|child| ids.contains(&child.id));
+        board
+            .layout
+            .retain(|placement| ids.contains(&placement.item_id));
+        board.ancestors.clear();
+        redact(&mut board.board);
+        board.items.iter_mut().for_each(redact);
+
+        Ok(PublicView::Board(Box::new(
+            board,
+        )))
+    }
+}

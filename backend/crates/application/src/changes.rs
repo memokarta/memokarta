@@ -1,0 +1,300 @@
+use std::collections::HashSet;
+
+use mind_collaboration::{initial_text, layout, save_layout};
+use mind_domain::{
+    Actor, Changes, Error, Item, KINDS, Layout, NewItem, Result, check_id, now,
+};
+use mind_persistence::Store;
+
+use crate::{App, access::access, boards::advance};
+
+async fn create(
+    store: &mut Store,
+    actor: &Actor,
+    board: &Item,
+    new: NewItem,
+) -> Result<()> {
+    check_id(&new.id)?;
+    new.content.validate()?;
+
+    if !KINDS.contains(&new.kind.as_str()) {
+        return Err(Error::Invalid(
+            "Unsupported item type",
+        ));
+    }
+
+    if matches!(
+        new.kind.as_str(),
+        "image" | "file"
+    ) {
+        let asset = store.asset(&new.asset_id).await?;
+
+        if asset.uploader != actor.user().id || asset.workspace_id != board.workspace_id {
+            return Err(Error::Forbidden);
+        }
+
+        if new.kind == "image" && !asset.media_type.starts_with("image/") {
+            return Err(Error::Invalid(
+                "Expected an image",
+            ));
+        }
+    } else if !new.asset_id.is_empty() {
+        return Err(Error::Invalid(
+            "Unexpected file reference",
+        ));
+    }
+
+    let state = match new.kind.as_str() {
+        "note" | "document" | "text" | "record" | "checklist" => {
+            initial_text(&new.kind, &new.content.text)?
+        }
+        _ => Vec::new(),
+    };
+
+    let item = Item {
+        id: new.id,
+        kind: new.kind,
+        parent: board.id.clone(),
+        workspace_id: board.workspace_id.clone(),
+        content: new.content,
+        author: actor.user().id.clone(),
+        asset_id: new.asset_id,
+        visibility: "workspace".into(),
+        readers: Vec::new(),
+        version: 1,
+        epoch: 1,
+        updated_at: now(),
+        state,
+    };
+
+    store.insert_item(&item, actor).await
+}
+
+fn verify_group(layout: &Layout, id: &str, visible: &HashSet<String>) -> Result<()> {
+    let mut group = layout.placements[id].group_id.as_str();
+    let mut visited = HashSet::from([id]);
+
+    while !group.is_empty() {
+        let parent = layout
+            .placements
+            .get(group)
+            .ok_or(Error::NotFound)?;
+
+        if !visited.insert(group) || !visible.contains(&parent.item_id) {
+            return Err(Error::Invalid(
+                "Invalid group hierarchy",
+            ));
+        }
+
+        group = &parent.group_id;
+    }
+
+    Ok(())
+}
+
+fn apply_edges(
+    layout: &mut Layout,
+    changes: &Changes,
+    allowed: &HashSet<String>,
+) -> Result<()> {
+    let visible = |id: &str| {
+        layout
+            .placements
+            .get(id)
+            .is_some_and(|p| allowed.contains(&p.item_id))
+    };
+
+    for id in changes
+        .disconnect
+        .iter()
+        .chain(changes.connect.iter().map(|edge| &edge.id))
+    {
+        if let Some(edge) = layout.connections.get(id)
+            && (!visible(&edge.source) || !visible(&edge.target))
+        {
+            return Err(Error::NotFound);
+        }
+    }
+
+    for id in &changes.disconnect {
+        layout.connections.remove(id);
+    }
+
+    for edge in &changes.connect {
+        check_id(&edge.id)?;
+
+        if edge.source == edge.target
+            || !visible(&edge.source)
+            || !visible(&edge.target)
+            || edge.label.len() > 512
+        {
+            return Err(Error::Invalid(
+                "Invalid connection",
+            ));
+        }
+
+        layout
+            .connections
+            .insert(edge.id.clone(), edge.clone());
+    }
+
+    Ok(())
+}
+
+impl App {
+    pub async fn apply(&self, actor: &Actor, mut changes: Changes) -> Result<u32> {
+        check_id(&changes.operation_id)?;
+
+        let size = changes.create.len()
+            + changes.place.len()
+            + changes.remove.len()
+            + changes.connect.len()
+            + changes.disconnect.len();
+
+        if !(1..=2000).contains(&size) {
+            return Err(Error::Invalid(
+                "Invalid batch size",
+            ));
+        }
+
+        let mut store = self.db.begin().await?;
+        let (_, mut board) = access(
+            &mut store,
+            actor,
+            &changes.board_id,
+            "knowledge:write",
+        )
+        .await?;
+
+        if !board.is_board() {
+            return Err(Error::Invalid(
+                "Expected a board",
+            ));
+        }
+
+        let user = &actor.user().id;
+
+        if let Some(version) = store
+            .operation(
+                &board.id,
+                user,
+                &changes.operation_id,
+            )
+            .await?
+        {
+            return Ok(version);
+        }
+
+        store.load_state(&mut board).await?;
+
+        let mut next = layout(&board.state)?;
+        let mut allowed: HashSet<_> = store
+            .visible_children(&board, user)
+            .await?
+            .into_iter()
+            .map(|item| item.id)
+            .collect();
+
+        for item in changes.create.drain(..) {
+            if !changes
+                .place
+                .iter()
+                .any(|place| place.item_id == item.id)
+            {
+                return Err(Error::Invalid(
+                    "Every new item needs a placement",
+                ));
+            }
+
+            allowed.insert(item.id.clone());
+            create(
+                &mut store, actor, &board, item,
+            )
+            .await?;
+        }
+
+        let mut reindex = !changes.remove.is_empty()
+            || !changes.connect.is_empty()
+            || !changes.disconnect.is_empty();
+
+        for id in &changes.remove {
+            if let Some(place) = next.placements.get(id)
+                && !allowed.contains(&place.item_id)
+            {
+                return Err(Error::NotFound);
+            }
+
+            next.placements.remove(id);
+        }
+
+        for place in &changes.place {
+            place.validate()?;
+
+            if place.item_id == board.id {
+                return Err(Error::Invalid(
+                    "A board cannot contain itself",
+                ));
+            }
+
+            if let Some(existing) = next.placements.get(&place.id) {
+                if existing.item_id != place.item_id {
+                    return Err(Error::Conflict(
+                        "Placement ID already in use",
+                    ));
+                }
+            } else {
+                reindex = true;
+            }
+
+            if !allowed.contains(&place.item_id) {
+                store
+                    .visible_item(
+                        &board.workspace_id,
+                        user,
+                        &place.item_id,
+                    )
+                    .await?;
+                allowed.insert(place.item_id.clone());
+            }
+
+            next.placements.insert(
+                place.id.clone(),
+                place.clone(),
+            );
+        }
+
+        for place in &changes.place {
+            verify_group(&next, &place.id, &allowed)?;
+        }
+
+        apply_edges(&mut next, &changes, &allowed)?;
+        next.retain(|_| true);
+
+        for place in next.placements.values_mut() {
+            if changes.remove.contains(&place.group_id) {
+                place.group_id.clear();
+            }
+        }
+
+        board.state = save_layout(&board.state, &next)?;
+        advance(&mut board);
+
+        if reindex {
+            store.index_layout(&board.id, &next).await?;
+        }
+
+        store
+            .update_item(&board, actor, "layout")
+            .await?;
+        store
+            .record_operation(
+                &board,
+                user,
+                &changes.operation_id,
+            )
+            .await?;
+        self.finish(store, &board).await?;
+
+        Ok(board.version)
+    }
+}

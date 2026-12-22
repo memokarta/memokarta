@@ -1,0 +1,248 @@
+mod common;
+
+use common::{identity, invite, setup};
+use mind_application::{App, PublicView};
+use mind_domain::{
+    Actor, Changes, Content, Error, NewItem, Placement, Result, Role, Search, id,
+};
+
+fn place(item_id: &str) -> Placement {
+    Placement {
+        id: id(),
+        item_id: item_id.into(),
+        x: 21.,
+        y: 7.,
+        width: 240.,
+        height: 110.,
+        group_id: String::new(),
+        layer: 0,
+    }
+}
+
+async fn insert(app: &App, actor: &Actor, board: &str, kind: &str) -> Result<String> {
+    let item_id = id();
+    let changes = Changes {
+        board_id: board.to_string(),
+        operation_id: id(),
+        create: vec![NewItem {
+            id: item_id.clone(),
+            kind: kind.into(),
+            content: Content {
+                title: "Заголовок".into(),
+                text: "Sample text".into(),
+                tags: vec!["Studio".into()],
+                ..Default::default()
+            },
+            asset_id: String::new(),
+        }],
+        place: vec![place(&item_id)],
+        ..Default::default()
+    };
+
+    app.apply(actor, changes).await?;
+
+    Ok(item_id)
+}
+
+async fn contract(url: &str) -> Result<()> {
+    let (app, owner) = setup(url).await?;
+    let org = app
+        .create_organization(&owner, "Studio")
+        .await?;
+    let login = identity("Editor");
+    let hash = invite(
+        &app,
+        &owner,
+        &org.id,
+        &login,
+        Role::Editor,
+    )
+    .await?;
+    let (session, _) = app.sign_in(&login, &hash, "Browser").await?;
+    let viewer = app.session(&session).await?.user;
+    let author = Actor::Human(owner.clone());
+    let other = Actor::Human(viewer.clone());
+    let board = insert(
+        &app, &author, &org.home, "board",
+    )
+    .await?;
+    let note = insert(&app, &author, &board, "note").await?;
+    let doc = insert(
+        &app, &author, &board, "document",
+    )
+    .await?;
+    let extra = place(&note);
+    let operation = id();
+
+    for _ in 0..2 {
+        app.apply(
+            &other,
+            Changes {
+                board_id: org.home.clone(),
+                operation_id: operation.clone(),
+                place: vec![extra.clone()],
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
+
+    assert_eq!(
+        app.get_board(&other, &org.home)
+            .await?
+            .board
+            .version,
+        3
+    );
+
+    let query = Search {
+        query: "загол".into(),
+        tag: "studio".into(),
+        ..Default::default()
+    };
+
+    assert_eq!(
+        app.search(&other, &org.id, &query).await?.len(),
+        3
+    );
+
+    let first = app.history(&other, &note).await?.remove(0);
+    let (item, links) = app.inspect(&other, &note).await?;
+
+    assert_eq!(links.len(), 2);
+
+    let mut changed = item.content;
+
+    changed.text = "Changed".into();
+    app.update(
+        &other,
+        &note,
+        1,
+        changed.clone(),
+    )
+    .await?;
+
+    assert!(matches!(
+        app.update(&other, &note, 1, changed).await,
+        Err(Error::Conflict(_))
+    ));
+
+    app.restore(&author, &note, &first.id, 2)
+        .await?;
+
+    let restored = app.inspect(&other, &note).await?.0;
+
+    assert_eq!(
+        restored.content.text,
+        "Sample text"
+    );
+    assert_eq!(restored.version, 3);
+
+    app.set_visibility(
+        &owner,
+        &board,
+        "private",
+        Vec::new(),
+    )
+    .await?;
+
+    assert!(app.inspect(&other, &note).await.is_err());
+    assert!(
+        app.search(&other, &org.id, &query)
+            .await?
+            .is_empty()
+    );
+    assert!(
+        app.get_board(&other, &org.home)
+            .await?
+            .items
+            .is_empty()
+    );
+
+    app.set_visibility(
+        &owner,
+        &board,
+        "restricted",
+        vec![viewer.id.clone()],
+    )
+    .await?;
+
+    assert_eq!(
+        app.get_board(&other, &board).await?.items.len(),
+        2
+    );
+
+    let shared = app
+        .create_share(&owner, &org.home, true)
+        .await?;
+    let token = shared.rsplit('/').next().unwrap();
+
+    assert!(app.read_share(token, &doc).await.is_err());
+
+    app.set_visibility(
+        &owner,
+        &board,
+        "workspace",
+        vec![],
+    )
+    .await?;
+
+    let PublicView::Document(public) = app.read_share(token, &doc).await? else {
+        panic!("Expected a shared document")
+    };
+
+    assert!(public.author.is_empty() && public.state.is_empty());
+
+    let shallow = app
+        .create_share(&owner, &org.home, false)
+        .await?;
+
+    assert!(
+        app.read_share(
+            shallow.rsplit('/').next().unwrap(),
+            &doc
+        )
+        .await
+        .is_err()
+    );
+
+    for share in app.shares(&owner, &org.home).await? {
+        app.revoke_share(&owner, &share.id).await?;
+    }
+
+    assert!(app.read_share(token, "").await.is_err());
+
+    app.change_member(
+        &owner,
+        &org.id,
+        &viewer.id,
+        Some(Role::Viewer),
+    )
+    .await?;
+
+    assert!(matches!(
+        insert(&app, &other, &board, "note").await,
+        Err(Error::Forbidden)
+    ));
+
+    let home = app.workspaces(&viewer).await?.remove(0);
+
+    assert!(
+        app.get_board(&author, &home.home)
+            .await
+            .is_err()
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn sqlite_boards() -> Result<()> {
+    contract("sqlite::memory:").await
+}
+
+#[tokio::test]
+#[ignore = "requires MIND_TEST_POSTGRES"]
+async fn postgres_boards() -> Result<()> {
+    contract(&std::env::var("MIND_TEST_POSTGRES").unwrap()).await
+}
