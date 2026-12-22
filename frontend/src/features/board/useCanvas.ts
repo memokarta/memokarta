@@ -40,6 +40,7 @@ import type { CardNode } from './Card'
 export type CanvasNode = CardNode | UploadNode
 
 type Owner = {
+  legend: boolean
   inspect: (id: string) => void
   search: () => void
 }
@@ -147,7 +148,7 @@ export function useCanvas(source: Board, actions: Owner) {
       setParams(next, { replace: true })
     }
 
-    void flow.fitView({ ...boardFit(), duration: 260 })
+    void flow.fitView({ ...boardFit(actions.legend), duration: 260 })
   }
 
   function center() {

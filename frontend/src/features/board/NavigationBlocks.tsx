@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useEffectEvent,
   useRef,
   type KeyboardEvent,
   type ReactNode,
@@ -13,6 +14,7 @@ import { ArrowUpRight, ChevronRight, Frame, Link2 } from 'lucide-react'
 import type { Board, BlockRow, Item } from '@/gen/mind/v1/board_pb'
 import { boardApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { frameFit } from './BoardLegend'
 import { boardFit, title } from './model'
 import { sourceUrl } from './blocks'
 import './navigation-blocks.css'
@@ -184,10 +186,12 @@ export function Tabs({ item, shared }: Props) {
 export function ViewNavigation({
   board,
   shared,
+  legend,
   children,
 }: {
   board: Board
   shared: boolean
+  legend: boolean
   children: ReactNode
 }) {
   const flow = useReactFlow()
@@ -219,18 +223,20 @@ export function ViewNavigation({
     entry.id === frame && entry.kind === 'frame',
   ) ? target?.id : undefined
 
-  useEffect(() => {
-    if (!framePlace || !flow.viewportInitialized) return
-
-    const { padding } = boardFit()
-
+  const focusFrame = useEffectEvent((id: string) => {
     void flow.fitView({
-      nodes: [{ id: framePlace }],
-      padding: { ...padding, top: 138 },
-      maxZoom: 1.5,
+      ...frameFit(
+        board,
+        id,
+        legend,
+      ),
       duration: 280,
     })
-  }, [framePlace, flow])
+  })
+
+  useEffect(() => {
+    if (framePlace && flow.viewportInitialized) focusFrame(framePlace)
+  }, [framePlace, flow.viewportInitialized])
 
   const pinned = !shared && tabs?.kind === 'tabs' && tabs.content!.rows.length &&
     (!bar || narrow || (requested && outside)) ? tabs : undefined

@@ -18,6 +18,12 @@ fn redact(item: &mut Item) {
     item.state.clear();
     item.master = None;
 
+    if item.is_board() {
+        for key in ["sections_id", "legend_id", "start_frame_id"] {
+            item.content.properties.remove(key);
+        }
+    }
+
     // A public board link never grants access to workspace destinations.
     for row in item.content.rows.iter_mut().chain(
         item.content

@@ -17,6 +17,7 @@ import { boardApi, rememberItem } from '@/lib/api'
 import { notify, report, warn } from '@/lib/notice'
 import { useText } from '@/lib/locale'
 import { sourceUrl } from '../board/blocks'
+import { TargetPicker } from './TargetPicker'
 import { FieldEditor } from './FieldEditor'
 import { ListEditor } from './ListEditor'
 import { colors, kinds, title, type Kind } from '../board/model'
@@ -179,6 +180,18 @@ export function Details({
     item.kind,
   )
 
+  const properties = Object.fromEntries(fields)
+
+  function setProperties(patch: Record<string, string>) {
+    const next = fields.filter(([key]) => !Object.hasOwn(patch, key))
+
+    for (const [key, value] of Object.entries(patch)) {
+      if (value) next.push([key, value])
+    }
+
+    setFields(next)
+  }
+
   function set(key: keyof Content, value: string) {
     setDraft((before) => ({ ...before, [key]: value }))
   }
@@ -285,17 +298,32 @@ export function Details({
         />
       )}
       {item.kind === 'board' && editable && (
-        <StartFrame
-          boardId={item.id}
-          value={Object.fromEntries(fields).start_frame_id}
-          change={(id) => {
-            const next = fields.filter(([key]) => key !== 'start_frame_id')
-
-            if (id) next.push(['start_frame_id', id])
-
-            setFields(next)
-          }}
-        />
+        <>
+          <StartFrame
+            boardId={item.id}
+            value={properties.start_frame_id}
+            change={(id) => setProperties({ start_frame_id: id })}
+          />
+          <fieldset className="board-settings">
+            <legend>{t('Pinned legend', 'Закреплённая легенда')}</legend>
+            <TargetPicker
+              workspaceId={workspaceId}
+              exclude={item.id}
+              label={t('Section list', 'Список разделов')}
+              allowed={['list', 'columns']}
+              value={properties.sections_id}
+              change={(entry) => setProperties({ sections_id: entry?.id ?? '' })}
+            />
+            <TargetPicker
+              workspaceId={workspaceId}
+              exclude={item.id}
+              label={t('Legend card', 'Карточка легенды')}
+              allowed={['record', 'note', 'derivative']}
+              value={properties.legend_id}
+              change={(entry) => setProperties({ legend_id: entry?.id ?? '' })}
+            />
+          </fieldset>
+        </>
       )}
       {list && (
         <ListEditor

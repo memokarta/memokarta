@@ -984,3 +984,82 @@ test('auto height follows wrapped text and keeps arrow anchors aligned without l
   await expect(fit).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(height).toBe(short)
 })
+
+test('pinned legend focuses sections beside the panel, protects references and closes on mobile', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, rejected, boardId } = await connect(page)
+  const frame = async (x: number) => tool('create_item', {
+    board_id: boardId,
+    x,
+    y: 0,
+    width: 1400,
+    height: 640,
+    kind: 'frame',
+    content: { title: x ? 'Research area' : 'Entry area' },
+  })
+  const overview = await frame(0)
+  const focus = await frame(1570)
+  const key = await tool('create_item', {
+    board_id: boardId,
+    kind: 'record',
+    content: {
+      title: 'Key',
+      fields: [
+        { name: 'API', value: 'Data flow', kind: 'solid', tone: 'review' },
+        { name: 'Path', value: 'Navigation', kind: 'dashed' },
+      ],
+    },
+  })
+  const sections = await tool('create_item', {
+    board_id: boardId,
+    kind: 'columns',
+    content: { columns: [{
+      title: 'Areas',
+      rows: [{ label: 'Research', frame_id: focus.item_id }],
+    }] },
+  })
+  const { version } = await tool('apply_changes', {
+    board_id: boardId,
+    operation_id: randomUUID(),
+    remove: [sections.placement_id, key.placement_id],
+  })
+  const properties = {
+    legend_id: key.item_id,
+    sections_id: sections.item_id,
+    start_frame_id: overview.item_id,
+  }
+
+  await rejected('update_item', {
+    id: boardId,
+    version,
+    content: { properties: { ...properties, legend_id: sections.item_id } },
+  })
+  await tool('update_item', { id: boardId, version, content: { properties } })
+  await page.reload()
+  await button(page, 'Legend').click()
+
+  const panel = page.getByRole('complementary', { name: 'Legend' })
+  const target = page.locator('.kind-frame').filter({ hasText: 'Research area' })
+
+  await expect(panel.getByText('Data flow')).toBeVisible()
+  await button(page, 'Research').click()
+  await expect(button(page, 'Research')).toHaveAttribute('aria-current', 'location')
+  await expect.poll(async () => {
+    const bounds = (await panel.boundingBox())!
+    const frame = (await target.boundingBox())!
+
+    return frame.x > bounds.x + bounds.width &&
+      frame.x + frame.width <= page.viewportSize()!.width
+  }).toBe(true)
+  await button(page, 'Close legend').click()
+  await expect(panel).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, 'Legend').click()
+  await button(page, 'Overview').click()
+  await expect(panel).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp('frame=' + overview.item_id))
+})

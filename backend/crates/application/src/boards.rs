@@ -104,6 +104,12 @@ pub(crate) async fn update_links(
     actor: &Actor,
 ) -> Result<()> {
     let links = match item.kind.as_str() {
+        "board" => ["sections_id", "legend_id", "start_frame_id"]
+            .iter()
+            .filter_map(|key| item.content.properties.get(*key))
+            .filter(|id| !id.is_empty())
+            .cloned()
+            .collect(),
         "document" => document_links(&item.state)?,
         "tabs" | "list" | "columns" => item
             .content
@@ -198,7 +204,7 @@ impl App {
 
         if matches!(
             item.kind.as_str(),
-            "document" | "tabs" | "list" | "columns"
+            "board" | "document" | "tabs" | "list" | "columns"
         ) {
             item.references = store
                 .references(&item, &actor.user().id)
@@ -333,7 +339,7 @@ impl App {
             update_links(&mut store, &item, actor).await?;
         } else if matches!(
             item.kind.as_str(),
-            "tabs" | "list" | "columns"
+            "board" | "tabs" | "list" | "columns"
         ) {
             update_links(&mut store, &item, actor).await?;
         }

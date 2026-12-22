@@ -212,3 +212,32 @@
   flex: 1;
   background: var(--surface);
 }
+
+.board-settings {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.board-settings legend {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 570;
+}
+
+.target-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.target-picker > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.target-picker button {
+  max-width: 55%;
+}

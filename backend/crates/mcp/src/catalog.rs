@@ -101,7 +101,7 @@ pub(crate) fn list(request: Catalog) -> Value {
     for (kind, usage) in [
         (
             "board",
-            "Nested canvas. Set content.properties.start_frame_id to a placed frame item UUID to focus it on entry. Fit board still shows everything.",
+            "Nested canvas. Set content.properties.start_frame_id to a placed frame item UUID. Pin a legend using sections_id for a list or columns of frame_id links and legend_id for a record with status, solid and dashed fields. Fit board shows everything.",
         ),
         ("note", "Sticky note"),
         (

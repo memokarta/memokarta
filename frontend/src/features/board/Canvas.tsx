@@ -34,6 +34,7 @@ import { cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card } from './Card'
+import { frameFit } from './BoardLegend'
 import { MoveToTab } from './TabView'
 import { ViewNavigation } from './NavigationBlocks'
 import { displayOf, connectionPorts } from './blocks'
@@ -48,6 +49,7 @@ import './canvas.css'
 import './cards.css'
 import './blocks.css'
 import './fields.css'
+import './legend.css'
 
 const nodeTypes = { card: Card, upload: UploadTile }
 const peerColors = ['#3155f5', '#c43950', '#457023', '#b83778']
@@ -55,18 +57,27 @@ const peerColors = ['#3155f5', '#c43950', '#457023', '#b83778']
 type Props = {
   board: Board
   share?: string
+  legend?: boolean
   open: (item: Item) => void
   inspect: (id: string) => void
   search: () => void
   children?: ReactNode
 }
 
-function Surface({ board, share, open, inspect, search, children }: Props) {
+function Surface({
+  board,
+  share,
+  legend = false,
+  open,
+  inspect,
+  search,
+  children,
+}: Props) {
   const t = useText()
   const flow = useReactFlow<CanvasNode>()
   const boardId = board.board!.id
   const presence = usePresence(boardId, !share)
-  const canvas = useCanvas(board, { inspect, search })
+  const canvas = useCanvas(board, { inspect, search, legend })
   const [edge, setEdge] = useState<Connection>()
   const [hovered, hover] = useState<string>()
   const [focused, focus] = useState<string>()
@@ -85,11 +96,11 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
     const frame = board.placements.find((place) => place.itemId === frameId)
 
     if (frame) {
-      return {
-        nodes: [{ id: frame.id }],
-        padding: { ...fit.padding, top: 138 },
-        maxZoom: 1.5,
-      }
+      return frameFit(
+        board,
+        frame.id,
+        legend,
+      )
     }
 
     if (params.has('fit') || !window.matchMedia('(max-width: 719px)').matches) {
@@ -240,7 +251,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           canvas.link(event.dataTransfer.getData('text/uri-list'), point)
       }}
     >
-      <ViewNavigation board={board} shared={!!share}>
+      <ViewNavigation board={view} shared={!!share} legend={legend}>
         <ReactFlow<CanvasNode, Edge>
           nodes={canvas.uploads.length ? [...nodes, ...canvas.uploads] : nodes}
           edges={edges}
@@ -301,7 +312,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           zoomOnDoubleClick={false}
           snapToGrid={canvas.snap}
           snapGrid={[12, 12]}
-          minZoom={0.08}
+          minZoom={0.01}
           maxZoom={3}
           defaultViewport={viewport}
           fitView={fitOnLoad}
@@ -487,7 +498,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
               onClick={() =>
                 void flow.fitView({
                   nodes: selected,
-                  padding: { ...boardFit().padding, bottom: 160 },
+                  padding: { ...boardFit(legend).padding, bottom: 160 },
                   maxZoom: 1.6,
                   duration: 260,
                 })

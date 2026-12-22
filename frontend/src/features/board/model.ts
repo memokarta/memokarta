@@ -40,11 +40,17 @@ export type Change = Omit<
 export type Fields = MessageInitShape<typeof ContentSchema>
 
 // React Flow interprets numeric padding in CSS pixels.
-export function boardFit() {
+export function boardFit(legend = false) {
   const narrow = window.matchMedia('(max-width: 1090px)').matches
+  const inset = legend && window.matchMedia('(min-width: 760px)').matches
 
   return {
-    padding: { top: 82, bottom: narrow ? 154 : 100, x: '5%' as const },
+    padding: {
+      top: 82,
+      bottom: narrow ? 154 : 100,
+      x: '5%' as const,
+      left: inset ? 324 : undefined,
+    },
     maxZoom: narrow ? 1 : 1.15,
   }
 }

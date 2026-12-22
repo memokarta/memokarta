@@ -15,6 +15,7 @@ import { AccountMenu } from '@/features/account/AccountMenu'
 import { WorkspaceMenu } from '@/features/account/WorkspaceMenu'
 import { shareBoard } from '@/features/board/projection'
 import { useProjectedBoard } from '@/features/board/useChanges'
+import { BoardLegend, LegendButton } from '@/features/board/BoardLegend'
 import { Canvas } from '@/features/board/Canvas'
 import { title } from '@/features/board/model'
 import { Privacy, Sharing } from '@/features/sharing/Sharing'
@@ -24,6 +25,7 @@ import { Inspector } from '@/features/editor/Inspector'
 export function BoardPage({ session }: { session: GetSessionResponse }) {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
+  const [legendOpen, showLegend] = useState(false)
   const [dialog, show] = useState<'share' | 'search'>()
   const t = useText()
   const navigate = useNavigate()
@@ -78,7 +80,10 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
 
   if (!workspace) return <FailurePage status={404} subject="board" />
 
-  const start = current.content?.properties.start_frame_id
+  const settings = current.content!.properties
+  const start = settings.start_frame_id
+  const hasLegend = Boolean(settings.sections_id || settings.legend_id)
+  const legend = hasLegend && legendOpen
 
   if (
     !params.size && start &&
@@ -99,6 +104,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
       <title>{title(current, t)} · MIND</title>
       <Canvas
         board={board}
+        legend={legend}
         open={open}
         inspect={inspect}
         search={() => show('search')}
@@ -122,7 +128,16 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
               {title(current, t)}
             </button>
           </div>
+          {hasLegend && (
+            <LegendButton
+              open={legend}
+              toggle={() => showLegend(!legend)}
+            />
+          )}
         </div>
+        {legend && (
+          <BoardLegend board={board} close={() => showLegend(false)} />
+        )}
         <div className="float top-right">
           <IconButton
             label={t('Search workspace', 'Поиск в пространстве')}

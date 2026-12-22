@@ -260,6 +260,32 @@ impl Store {
             )
             .await?;
 
+        if source.is_board() {
+            for (key, supported) in [
+                (
+                    "sections_id",
+                    &["list", "columns"][..],
+                ),
+                (
+                    "legend_id",
+                    &["record", "note", "derivative"][..],
+                ),
+                (
+                    "start_frame_id",
+                    &["frame"][..],
+                ),
+            ] {
+                if let Some(id) = source.content.properties.get(key)
+                    && let Some(kind) = kinds.get(id)
+                    && !supported.contains(&kind.as_str())
+                {
+                    return Err(Error::Invalid(
+                        "Choose the matching block type",
+                    ));
+                }
+            }
+        }
+
         for row in source.content.all_rows() {
             if kinds
                 .get(&row.board_id)
