@@ -29,7 +29,8 @@ import { Button } from '@/components/ui/button'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card } from './Card'
-import { inlineField } from './model'
+import { displayOf, connectionPorts } from './blocks'
+import { boardFit, inlineField } from './model'
 import { useCardNodes } from './useCardNodes'
 import { useCanvas, type CanvasNode } from './useCanvas'
 import { UploadTile } from './UploadTile'
@@ -38,6 +39,7 @@ import { Sketch } from './Sketch'
 import '@xyflow/react/dist/style.css'
 import './canvas.css'
 import './cards.css'
+import './blocks.css'
 
 const nodeTypes = { card: Card, upload: UploadTile }
 const peerColors = ['#3155f5', '#c43950', '#457023', '#b83778']
@@ -58,6 +60,9 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
   const presence = usePresence(boardId, !share)
   const canvas = useCanvas(board, { inspect, search })
   const [edge, setEdge] = useState<Connection>()
+  const [hovered, hover] = useState<string>()
+  const [focused, focus] = useState<string>()
+  const active = hovered ?? focused
   const [fitOnLoad] = useState(board.placements.length > 0)
   const { tool, selected, items, ids, history } = canvas
   const editable = board.canEdit
@@ -77,7 +82,9 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
 
     return byPlace
   }, [presence.peers])
+  const ports = useMemo(() => connectionPorts(board, items), [board, items])
   const nodes = useCardNodes({
+    ports,
     canvas,
     open,
     placements: board.placements,
@@ -89,24 +96,52 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
   const edges = useMemo(() => {
     const selected = new Set(lines)
 
-    return board.connections.map<Edge>((connection) => ({
-      id: connection.id,
-      source: connection.source,
-      target: connection.target,
-      type: 'default',
-      label: connection.label,
-      selected: selected.has(connection.id),
-      labelStyle: { fill: 'var(--ink)', fontSize: 12 },
-      labelBgStyle: { fill: 'var(--surface)', stroke: 'var(--line)' },
-      labelBgBorderRadius: 6,
-      style: {
-        stroke: selected.has(connection.id) ? 'var(--blue)' : 'var(--subtle)',
-        strokeWidth: 1.75,
-        strokeDasharray: connection.semantic ? undefined : '6 5',
-      },
-      markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--subtle)' },
-    }))
-  }, [lines, board.connections])
+    return board.connections.map<Edge>((connection) => {
+      const connected =
+        active === connection.source || active === connection.target
+      const emphasized = connected || selected.has(connection.id)
+      const color = emphasized
+        ? 'var(--blue)'
+        : connection.semantic
+          ? '#5387ff'
+          : '#8999af'
+
+      return {
+        id: connection.id,
+        className: connected ? 'connected-edge' : undefined,
+        zIndex: emphasized ? 1 : 0,
+        source: connection.source,
+        target: connection.target,
+        sourceHandle: ports
+          .get(connection.source)
+          ?.find((port) => port.id === connection.id)?.id,
+        targetHandle: ports
+          .get(connection.target)
+          ?.find((port) => port.id === connection.id)?.id,
+        type: 'default',
+        label: connection.label,
+        selected: selected.has(connection.id),
+        labelStyle: {
+          fill: emphasized ? 'var(--blue)' : 'var(--subtle)',
+          fontSize: 11,
+        },
+        labelBgPadding: [8, 5],
+        labelBgStyle: { fill: 'var(--surface)', stroke: 'var(--line)' },
+        labelBgBorderRadius: 6,
+        style: {
+          stroke: color,
+          strokeWidth: emphasized ? 2.8 : 1.8,
+          strokeDasharray: connection.semantic ? undefined : '6 5',
+        },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color,
+          width: 15,
+          height: 15,
+        },
+      }
+    })
+  }, [lines, board.connections, active, ports])
 
   function mouse(x: number, y: number) {
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false })
@@ -116,6 +151,12 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
     <main
       className="board-root"
       data-tool={tool}
+      onFocus={(event) => {
+        focus(
+          event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id,
+        )
+      }}
+      onBlur={() => focus(undefined)}
       onPointerMove={(event) => {
         if (share) return
 
@@ -147,6 +188,8 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
             )
           }
         }}
+        onNodeMouseEnter={(_, node) => hover(node.id)}
+        onNodeMouseLeave={() => hover(undefined)}
         onNodeClick={(_, node) => {
           if (share && node.type === 'card') open(node.data.item)
         }}
@@ -193,7 +236,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
         minZoom={0.08}
         maxZoom={3}
         fitView={fitOnLoad}
-        fitViewOptions={{ padding: 0.24, maxZoom: 1 }}
+        fitViewOptions={boardFit()}
         deleteKeyCode={null}
         proOptions={{ hideAttribution: true }}
       >
@@ -264,7 +307,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
                   <ChevronRight />
                 </Button>
               )}
-              {editable && inlineField(first.kind) && (
+              {editable && !displayOf(first) && inlineField(first.kind) && (
                 <IconButton
                   label={t('Edit on canvas', 'Изменить на доске')}
                   shortcut="F2"
@@ -347,7 +390,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
               onClick={() =>
                 void flow.fitView({
                   nodes: selected,
-                  padding: 0.4,
+                  padding: { ...boardFit().padding, bottom: 160 },
                   maxZoom: 1.6,
                   duration: 260,
                 })
@@ -397,6 +440,35 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
               />
               {t('Show in backlinks', 'Показывать в обратных ссылках')}
             </label>
+            <div className="row">
+              {(['sourceOffset', 'targetOffset'] as const).map((field) => (
+                <label key={field} className="field flex-1">
+                  {field === 'sourceOffset'
+                    ? t('Start height (%)', 'Начало по высоте (%)')
+                    : t('End height (%)', 'Конец по высоте (%)')}
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="any"
+                    placeholder={t('Auto', 'Авто')}
+                    value={
+                      edge[field] === undefined
+                        ? ''
+                        : Number((edge[field] * 100).toFixed(4))
+                    }
+                    onChange={({ currentTarget }) =>
+                      setEdge({
+                        ...edge,
+                        [field]: currentTarget.value
+                          ? currentTarget.valueAsNumber / 100
+                          : undefined,
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
             <Button>{t('Save', 'Сохранить')}</Button>
           </form>
         </Modal>

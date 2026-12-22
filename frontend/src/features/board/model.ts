@@ -34,6 +34,16 @@ export type Change = Omit<
 >
 export type Fields = MessageInitShape<typeof ContentSchema>
 
+// React Flow interprets numeric padding in CSS pixels.
+export function boardFit() {
+  const narrow = window.matchMedia('(max-width: 1090px)').matches
+
+  return {
+    padding: { top: 82, bottom: narrow ? 154 : 100, x: '5%' as const },
+    maxZoom: narrow ? 1 : 1.15,
+  }
+}
+
 export const kinds = {
   note: {
     label: ['Note', 'Заметка'],

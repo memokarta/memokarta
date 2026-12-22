@@ -160,6 +160,8 @@ impl From<Connection> for d::Connection {
             target: edge.target,
             label: edge.label,
             semantic: edge.semantic,
+            source_offset: edge.source_offset,
+            target_offset: edge.target_offset,
         }
     }
 }
@@ -172,6 +174,8 @@ impl From<d::Connection> for Connection {
             target: edge.target,
             label: edge.label,
             semantic: edge.semantic,
+            source_offset: edge.source_offset,
+            target_offset: edge.target_offset,
             ..Default::default()
         }
     }

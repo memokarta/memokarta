@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
 import { cardHandles, type CardNode } from './Card'
+import { displayOf, type Port } from './blocks'
 import { inlineField } from './model'
 import type { useCanvas } from './useCanvas'
 
@@ -13,6 +14,7 @@ type View = {
   editable: boolean
   selected: boolean
   editing?: CardNode['data']['editing']
+  ports?: Port[]
   highlight?: string
   share?: string
   delta?: Partial<Placement>
@@ -35,7 +37,8 @@ function nodeFactory(current: () => Actions) {
       prior.editable === editable &&
       prior.share === share &&
       prior.editing === editing &&
-      prior.highlight === highlight
+      prior.highlight === highlight &&
+      prior.ports === view.ports
     const sameSize = previous?.width === width && previous.height === height
 
     if (
@@ -57,7 +60,13 @@ function nodeFactory(current: () => Actions) {
       height,
       // The resizer reads measured dimensions even on controlled nodes.
       measured: { width, height },
-      handles: sameSize ? previous.handles : cardHandles(width, height),
+      handles: sameSize && prior?.ports === view.ports
+        ? previous.handles
+        : cardHandles(
+            width,
+            height,
+            view.ports,
+          ),
       zIndex: place.layer,
       ariaLabel: item.content?.title || item.kind,
       selected,
@@ -70,6 +79,7 @@ function nodeFactory(current: () => Actions) {
             share,
             editing,
             highlight,
+            ports: view.ports,
             inspect() {
               if (!item.version) return
 
@@ -77,6 +87,7 @@ function nodeFactory(current: () => Actions) {
 
               if (
                 editable &&
+                !displayOf(item) &&
                 inlineField(item.kind) &&
                 !['board', 'document', 'collection'].includes(item.kind)
               ) {
@@ -114,11 +125,13 @@ export function useCardNodes({
   open,
   placements,
   highlights,
+  ports,
   editable,
   share,
 }: Actions & {
   placements: Placement[]
   highlights: Map<string, string>
+  ports: Map<string, Port[]>
   editable: boolean
   share?: string
 }) {
@@ -146,6 +159,7 @@ export function useCardNodes({
               ? inlineField(item.kind)
               : undefined,
           highlight: highlights.get(place.id),
+          ports: ports.get(place.id),
           delta: moving[place.id],
         }),
       )
@@ -160,6 +174,7 @@ export function useCardNodes({
     editable,
     moving,
     highlights,
+    ports,
     share,
     node,
   ])

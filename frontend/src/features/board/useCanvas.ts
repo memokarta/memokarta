@@ -8,6 +8,7 @@ import type { Board, Placement } from '@/gen/mind/v1/board_pb'
 import { useText } from '@/lib/locale'
 import { warn, report } from '@/lib/notice'
 import {
+  boardFit,
   bounds,
   contains,
   makeCard,
@@ -20,6 +21,7 @@ import {
   type Kind,
   type Tool,
 } from './model'
+import { displayOf } from './blocks'
 import { arrange } from './layout'
 import { useUploads } from './useUploads'
 import type { UploadNode } from './UploadTile'
@@ -425,9 +427,11 @@ export function useCanvas(board: Board, actions: Owner) {
       if (key === 'f2' && selected.length === 1) {
         const item = items.get(selected[0].itemId)
 
-        if (item && inlineField(item.kind)) {
+        if (item && (displayOf(item) || inlineField(item.kind))) {
           event.preventDefault()
-          edit(selected[0].id)
+
+          if (displayOf(item)) actions.inspect(item.id)
+          else edit(selected[0].id)
         }
       }
 
@@ -441,7 +445,7 @@ export function useCanvas(board: Board, actions: Owner) {
       if (key === 'h') setTool('hand')
       if (key === 'v') setTool('select')
       if (key === 'p') setTool('draw')
-      if (key === '1') void flow.fitView({ duration: 260, maxZoom: 1 })
+      if (key === '1') void flow.fitView({ ...boardFit(), duration: 260 })
 
       const kind = shortcutKind(key)
 

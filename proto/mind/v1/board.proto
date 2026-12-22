@@ -73,6 +73,8 @@ message Connection {
   string target = 3;
   string label = 4;
   bool semantic = 5;
+  optional double source_offset = 6;
+  optional double target_offset = 7;
 }
 
 message Board {

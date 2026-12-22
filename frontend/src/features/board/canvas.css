@@ -295,3 +295,7 @@
     top: 60px;
   }
 }
+
+.board-root .react-flow__edge-path {
+  transition: stroke-width .14s, stroke .14s;
+}

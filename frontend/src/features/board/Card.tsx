@@ -25,6 +25,8 @@ import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { BlockFace } from './BlockFace'
+import { displayOf, type Port } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
 
 export type CardNode = Node<
@@ -37,6 +39,7 @@ export type CardNode = Node<
     finish: () => void
     share?: string
     highlight?: string
+    ports?: Port[]
     inspect: (item: Item) => void
     resize: (place: Placement) => void
     branch: (place: Placement) => void
@@ -51,6 +54,7 @@ const handleSize = { width: 14, height: 14 }
 export function cardHandles(
   width: number,
   height: number,
+  ports: Port[] = [],
 ): CardNode['handles'] {
   const y = (height - handleSize.height) / 2
   const offset = handleSize.width / 2
@@ -64,6 +68,14 @@ export function cardHandles(
       y,
       ...handleSize,
     },
+    ...ports.map(({ id, type, offset: fraction }) => ({
+      id,
+      type,
+      position: type === 'source' ? Position.Right : Position.Left,
+      x: type === 'source' ? width - offset : -offset,
+      y: height * fraction - offset,
+      ...handleSize,
+    })),
   ]
 }
 
@@ -166,6 +178,10 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
     : label
   const { kind } = item
   const Icon = (kinds[kind as Kind] || kinds.record).icon
+
+  if (!data.editing && displayOf(item)) {
+    return <BlockFace item={item} share={share} />
+  }
 
   switch (kind) {
     case 'drawing':
@@ -412,7 +428,7 @@ export const Card = memo(function Card({
         color="var(--blue)"
         isVisible={showControls}
         minWidth={62}
-        minHeight={42}
+        minHeight={displayOf(item) === 'destination' ? 32 : 42}
         onResizeEnd={onResizeEnd}
       />
       <Handle
@@ -425,6 +441,7 @@ export const Card = memo(function Card({
         className={'card-face kind-' + item.kind}
         data-color={item.content?.color || kinds[item.kind as Kind].color}
         style={{ '--peer': data.highlight } as CSSProperties}
+        data-display={data.editing ? undefined : displayOf(item)}
         data-peer={Boolean(data.highlight)}
         data-editing={!!data.editing}
         onDoubleClick={(event) => {
@@ -435,7 +452,9 @@ export const Card = memo(function Card({
           data.inspect(item)
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') data.inspect(item)
+          if (event.key === 'Enter' && event.target === event.currentTarget) {
+            data.inspect(item)
+          }
         }}
       >
         {data.editing === 'text' ? (
@@ -460,6 +479,17 @@ export const Card = memo(function Card({
         style={handleSize}
         isConnectable={isConnectable}
       />
+      {data.ports?.map(({ id, type, offset }) => (
+        <Handle
+          key={id}
+          id={id}
+          type={type}
+          className="screen-port"
+          position={type === 'source' ? Position.Right : Position.Left}
+          style={{ ...handleSize, top: offset * 100 + '%' }}
+          isConnectable={false}
+        />
+      ))}
       {showControls && (
         <button
           className="branch nodrag"

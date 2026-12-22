@@ -1,0 +1,188 @@
+import { randomUUID } from 'node:crypto'
+import { expect, test } from '@playwright/test'
+import { button, login, newSpace, rpc } from './helpers'
+
+test('block faces, sources, edge ports and fit work together', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname
+    .split('/')
+    .pop()!
+  const { board } = await rpc(
+    page,
+    'BoardService/GetBoard',
+    { id: boardId },
+  )
+  const origin = new URL(page.url()).origin
+  const image = await page.screenshot({
+    clip: { x: 0, y: 0, width: 150, height: 300 },
+  })
+  const asset = await page.request.post(
+    origin + '/files/' + board.workspaceId + '?name=screen.png',
+    { data: image, headers: { Origin: origin } },
+  )
+  const assetId = (await asset.json()).id
+  const endpoint = {
+    display: 'endpoint',
+    method: 'PUT',
+    path: '/api/v1/card',
+    status: 'Verified',
+    status_tone: 'ok',
+    source_label: 'Spec',
+    Tests: 'https://example.org/test',
+  }
+  const main = randomUUID()
+  const cards = [
+    {
+      id: main,
+      kind: 'record',
+      content: {
+        title: 'Update',
+        properties: endpoint,
+        url: 'https://example.org',
+      },
+    },
+    {
+      id: randomUUID(),
+      kind: 'record',
+      content: { title: 'Read', properties: { ...endpoint, method: 'GET' } },
+    },
+    {
+      id: randomUUID(),
+      kind: 'image',
+      assetId,
+      content: { title: 'Screen', properties: { display: 'screen' } },
+    },
+    {
+      id: randomUUID(),
+      kind: 'image',
+      assetId,
+      content: {
+        title: 'Preview',
+        properties: {
+          ...endpoint,
+          display: 'preview',
+          image_position: '40%',
+          api_id: main,
+        },
+      },
+    },
+    {
+      id: randomUUID(),
+      kind: 'bookmark',
+      content: {
+        title: 'Current',
+        properties: {
+          display: 'destination',
+          board_id: boardId,
+          active: 'true',
+        },
+      },
+    },
+  ]
+  const boxes = [
+    [0, 0, 310, 130],
+    [0, 940, 310, 130],
+    [410, 200, 220, 500],
+    [740, 330, 330, 190],
+    [420, 40, 160, 40],
+  ]
+  const place = cards.map(({ id }, index) => {
+    const [x, y, width, height] = boxes[index]
+
+    return { id: randomUUID(), itemId: id, x, y, width, height }
+  })
+  const connect = [0, 1].map((index) => ({
+    id: randomUUID(),
+    source: place[index].id,
+    target: place[2].id,
+    semantic: true,
+  }))
+
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: cards,
+      place,
+      connect: [
+        ...connect,
+        {
+          id: randomUUID(),
+          source: place[2].id,
+          sourceOffset: 0.3,
+          target: place[3].id,
+          label: 'Next',
+        },
+      ],
+    },
+  )
+  await page.reload()
+
+  const phone = page.locator('.block-phone img')
+  const preview = page.locator('.block-overview img')
+  const nodes = page.locator('.react-flow__node-card')
+  const first = nodes.filter({ hasText: 'Update' })
+  const last = nodes.filter({ hasText: 'Read' })
+
+  await expect(phone).toHaveCSS('object-fit', 'cover')
+  await expect(preview).toHaveCSS('object-position', '50% 40%')
+  await expect(preview).toHaveCSS('object-fit', 'cover')
+  await expect(page.locator('[data-display=destination]')).toHaveCSS(
+    'padding-left',
+    '0px',
+  )
+  await expect(page.locator('.block-destination')).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+
+  async function clearOfControls() {
+    const top = (await first.boundingBox())!
+    const bottom = (await last.boundingBox())!
+
+    return (
+      top.y >= 80 &&
+      bottom.y + bottom.height <= page.viewportSize()!.height - 98
+    )
+  }
+
+  await expect.poll(clearOfControls).toBe(true)
+  await button(page, 'Zoom in').click()
+  await expect.poll(clearOfControls).toBe(false)
+  await button(page, 'Fit board').click()
+  await expect.poll(clearOfControls).toBe(true)
+
+  const ports = nodes.filter({ has: phone }).locator('.screen-port')
+
+  await expect(ports).toHaveCount(3)
+  expect(
+    await ports.evaluateAll((elements) =>
+      elements.map((entry) => (entry as HTMLElement).style.top).sort(),
+    ),
+  ).toEqual(['25%', '30%', '75%'])
+  await phone.hover()
+  await expect(page.locator('.connected-edge')).toHaveCount(3)
+  await page.mouse.move(20, 200)
+  await first.focus()
+  await expect(page.locator('.connected-edge')).toHaveCount(1)
+  await page.locator('.block-api').click()
+
+  const summary = page.locator('.block-summary-details')
+
+  await expect(summary).toContainText('PUT/api/v1/card')
+  await expect(summary).toContainText('Verified')
+  await expect(summary.getByRole('link', { name: 'Spec' })).toHaveAttribute(
+    'href',
+    'https://example.org/',
+  )
+  await expect(summary.getByRole('link', { name: 'Tests' })).toHaveAttribute(
+    'href',
+    'https://example.org/test',
+  )
+})

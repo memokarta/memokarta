@@ -165,6 +165,10 @@ fn apply_edges(
             || !visible(layout, &edge.source)
             || !visible(layout, &edge.target)
             || edge.label.len() > 512
+            || [edge.source_offset, edge.target_offset]
+                .into_iter()
+                .flatten()
+                .any(|offset| !(0.0..=1.0).contains(&offset))
         {
             return Err(Error::Invalid(
                 "Invalid connection",

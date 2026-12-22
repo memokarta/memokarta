@@ -26,6 +26,7 @@ import type { Item } from '@/gen/mind/v1/board_pb'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { kindName, kinds, title as itemTitle, type Kind } from '../board/model'
+import { BlockSummary } from '../board/BlockFace'
 import { Privacy, Sharing } from '../sharing/Sharing'
 import type { useLiveText } from './Body'
 import { Collection } from './Collection'
@@ -248,6 +249,7 @@ export function ItemSheet({
               }}
             />
           </div>
+          <BlockSummary item={latest} />
           {children}
           {collection && (
             <Collection

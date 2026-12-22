@@ -30,7 +30,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useText } from '@/lib/locale'
-import { kindName, kinds, shortcuts, type Kind, type Tool } from './model'
+import {
+  boardFit,
+  kindName,
+  kinds,
+  shortcuts,
+  type Kind,
+  type Tool,
+} from './model'
 import type { useChanges } from './useChanges'
 import { useToolDrag } from './useToolDrag'
 
@@ -305,7 +312,7 @@ export function Zoom({ history }: { history?: ReturnType<typeof useChanges> }) {
         label={t('Fit board', 'Показать всю доску')}
         shortcut="1"
         onClick={() =>
-          void flow.fitView({ duration: 260, padding: 0.22, maxZoom: 1 })
+          void flow.fitView({ ...boardFit(), duration: 260 })
         }
       >
         <Maximize />

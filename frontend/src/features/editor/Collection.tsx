@@ -8,6 +8,8 @@ import type { GetCollectionResponse, Item } from '@/gen/mind/v1/board_pb'
 import { boardApi, cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
+import { Method, Status } from '../board/BlockFace'
+import { tableFields } from '../board/blocks'
 import { kindName, kinds, type Kind } from '../board/model'
 
 type Props = {
@@ -121,15 +123,12 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
         entry.kind !== 'collection' &&
         !items.some((existing) => entry.id === existing.id),
     ) ?? []
-  const fields = Array.from(
-    new Set(
-      items.flatMap((entry) =>
-        ['drawing', 'shape'].includes(entry.kind)
-          ? []
-          : Object.keys(entry.content!.properties),
-      ),
-    ),
-  ).slice(0, 8)
+  const fields = [...new Set(items.flatMap(tableFields))].slice(0, 8)
+  const headers: Record<string, string> = {
+    method: t('Method', 'Метод'),
+    path: t('Path', 'Путь'),
+    status: t('Status', 'Статус'),
+  }
 
   function name(entry: Item) {
     return (
@@ -269,7 +268,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
               <tr>
                 <th>{t('Card', 'Карточка')}</th>
                 {fields.map((field) => (
-                  <th key={field}>{field}</th>
+                  <th key={field}>{headers[field] ?? field}</th>
                 ))}
                 <th />
               </tr>
@@ -290,7 +289,15 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
                       </button>
                     </td>
                     {fields.map((field) => (
-                      <td key={field}>{entry.content!.properties[field]}</td>
+                      <td key={field}>
+                        {field === 'method' ? (
+                          <Method value={entry.content!.properties.method} />
+                        ) : field === 'status' ? (
+                          <Status fields={entry.content!.properties} />
+                        ) : (
+                          entry.content!.properties[field]
+                        )}
+                      </td>
                     ))}
                     <td>
                       {data.picked.includes(entry.id) ? (

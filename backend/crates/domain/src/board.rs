@@ -181,6 +181,12 @@ pub struct Connection {
     pub label: String,
     #[serde(default)]
     pub semantic: bool,
+    /// Optional source port height, from 0 (top) to 1 (bottom). Omit for automatic placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_offset: Option<f64>,
+    /// Optional target port height, from 0 (top) to 1 (bottom). Omit for automatic placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_offset: Option<f64>,
 }
 
 #[derive(Default, Debug, Serialize, Clone)]
