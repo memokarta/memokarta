@@ -241,3 +241,154 @@ fn google_request_binds_session_nonce_and_pkce() {
     assert!(!redirect.contains("test-secret"));
     assert!(!redirect.contains(&challenge.verifier));
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use aws_lc_rs::{
+        rand::SystemRandom,
+        rsa::{KeyPair, KeySize},
+        signature::{KeyPair as _, RSA_PKCS1_SHA256},
+    };
+    use axum::{Form, Json, Router, routing::post};
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use serde_json::{Value, json};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    fn signed(key: &KeyPair, claims: &Value) -> String {
+        let header = json!({"alg": "RS256", "kid": "test-key"});
+        let message = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(header.to_string()),
+            URL_SAFE_NO_PAD.encode(claims.to_string()),
+        );
+        let mut signature = vec![0; key.public_modulus_len()];
+
+        key.sign(
+            &RSA_PKCS1_SHA256,
+            &SystemRandom::new(),
+            message.as_bytes(),
+            &mut signature,
+        )
+        .unwrap();
+
+        format!(
+            "{message}.{}",
+            URL_SAFE_NO_PAD.encode(signature)
+        )
+    }
+
+    #[tokio::test]
+    async fn exchange_requires_a_verified_identity_for_this_login() {
+        let mut google = Google::new(
+            "https://mind.example.org",
+            "client-id".into(),
+            "test-secret".into(),
+        )
+        .unwrap();
+        let (_, challenge) = google.start(String::new(), "/".into());
+        let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+        let public = key.public_key();
+        let keys = serde_json::from_value(json!({"keys": [{
+            "kid": "test-key",
+            "kty": "RSA",
+            "alg": "RS256",
+            "e": URL_SAFE_NO_PAD.encode(public.exponent().big_endian_without_leading_zero()),
+            "n": URL_SAFE_NO_PAD.encode(public.modulus().big_endian_without_leading_zero()),
+        }]})).unwrap();
+
+        *google.keys.lock().await = Some((Instant::now(), keys));
+
+        let verifier = challenge.verifier.clone();
+        let exchange = move |Form(input): Form<HashMap<String, String>>| async move {
+            assert_eq!(
+                input["code_verifier"],
+                verifier
+            );
+            assert_eq!(
+                input["client_id"],
+                "client-id"
+            );
+            assert_eq!(
+                input["grant_type"],
+                "authorization_code"
+            );
+
+            Json(json!({
+                "access_token": "fixture",
+                "token_type": "Bearer",
+                "id_token": input["code"],
+            }))
+        };
+        let routes = Router::new().route("/token", post(exchange));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let url = TokenUrl::new(format!(
+            "http://{address}/token"
+        ))
+        .unwrap();
+        let server = tokio::spawn(axum::serve(listener, routes).into_future());
+
+        google.client = google.client.set_token_uri(url);
+
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": "client-id",
+            "sub": "provider-id",
+            "nonce": challenge.nonce,
+            "email": "Person@Example.org",
+            "email_verified": true,
+            "exp": mind_domain::now() / 1000 + 300,
+        });
+        let identity = google
+            .verify(
+                signed(&key, &claims),
+                &challenge,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            identity.subject,
+            "provider-id"
+        );
+        assert_eq!(
+            identity.email,
+            "person@example.org"
+        );
+
+        for (field, invalid) in [
+            (
+                "iss",
+                json!("https://example.org"),
+            ),
+            ("aud", json!("other-app")),
+            ("azp", json!("other-app")),
+            ("nonce", json!("other-login")),
+            ("email_verified", json!(false)),
+            ("exp", json!(0)),
+        ] {
+            let mut response = claims.clone();
+            response[field] = invalid;
+
+            assert!(
+                matches!(
+                    google
+                        .verify(
+                            signed(&key, &response),
+                            &challenge
+                        )
+                        .await,
+                    Err(Error::Unauthenticated)
+                ),
+                "unexpectedly accepted {field}"
+            );
+        }
+
+        server.abort();
+        let _ = server.await;
+    }
+}
