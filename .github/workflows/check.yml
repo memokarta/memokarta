@@ -1,4 +1,4 @@
-name: Check MIND
+name: Check MemoKarta
 
 on:
   push:

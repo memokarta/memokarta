@@ -69,7 +69,7 @@ export function Consent({ session }: { session: GetSessionResponse }) {
         <header className="between">
           <div className="row brand">
             <Mark />
-            MIND
+            MemoKarta
           </div>
           <LanguageSwitch />
         </header>

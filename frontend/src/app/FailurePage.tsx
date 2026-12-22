@@ -88,8 +88,8 @@ function details(status: number, subject: Props['subject'], t: Translate) {
       return {
         icon: CloudOff,
         title: t(
-          'MIND is temporarily unavailable',
-          'Сервис MIND временно недоступен',
+          'MemoKarta is temporarily unavailable',
+          'Сервис MemoKarta временно недоступен',
         ),
         hint: t(
           'Check your connection or try again in a moment.',
@@ -121,11 +121,11 @@ export function FailurePage({ error, status, subject, retry }: Props) {
 
   return (
     <main className="failure dots">
-      <title>{title} · MIND</title>
+      <title>{title} · MemoKarta</title>
       <header className="between">
         <a href="/" className="brand row">
           <Mark />
-          MIND
+          MemoKarta
         </a>
         <div className="row">
           <LanguageSwitch />

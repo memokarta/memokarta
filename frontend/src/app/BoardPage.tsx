@@ -101,7 +101,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
 
   return (
     <>
-      <title>{title(current, t)} · MIND</title>
+      <title>{title(current, t)} · MemoKarta</title>
       <Canvas
         board={board}
         legend={legend}

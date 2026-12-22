@@ -9,7 +9,7 @@ independent roles.
 ## Sign-in and invitations
 
 The [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
-callback verifies the provider response on the server. A MIND user has a
+callback verifies the provider response on the server. A MemoKarta user has a
 stable ID. A separate identity links the issuer and subject to that user.
 Only one Google identity can be linked to an account. A verified email change
 updates the contact address. Matching email alone never joins two accounts.
@@ -77,7 +77,7 @@ home board.
 - Choose **Only me** to keep the item private. Organization administration
   alone does not expose private board contents.
 
-MIND checks workspace membership and access to the item and its parent
+MemoKarta checks workspace membership and access to the item and its parent
 boards. For MCP calls, it also checks the connection's workspace and granted
 scopes. An item URL alone cannot grant access.
 
@@ -98,7 +98,7 @@ and references owned by other boards are excluded. Restricting an item
 revokes public links issued for it or its descendants. Ordinary links to
 other items never make them public.
 
-MIND checks the share grant on each request, including asset downloads.
+MemoKarta checks the share grant on each request, including asset downloads.
 Visitors see a filtered read-only view without edit history, live room
 access, or private metadata. A public link cannot authorize an MCP connection.
 

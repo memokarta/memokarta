@@ -98,8 +98,8 @@ export function describe(error: unknown, t: Translate) {
       )
     case 503:
       return t(
-        'MIND is temporarily unavailable.',
-        'Сервис MIND временно недоступен.',
+        'MemoKarta is temporarily unavailable.',
+        'Сервис MemoKarta временно недоступен.',
       )
     default:
       return t(

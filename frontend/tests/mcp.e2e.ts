@@ -213,7 +213,7 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     clientInfo: { name: 'MIND test', version: '1' },
   })
 
-  expect(initialize.serverInfo.name).toBe('mind')
+  expect(initialize.serverInfo.name).toBe('memokarta')
   expect(initialize.capabilities.resources.subscribe).toBe(true)
   expect(initialize.capabilities.extensions).toBeUndefined()
 

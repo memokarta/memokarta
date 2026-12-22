@@ -60,7 +60,7 @@ async fn main() -> Result<()> {
         ));
     let listener = TcpListener::bind(config.bind).await?;
 
-    tracing::info!(address = %config.bind, origin = %app.settings.origin, "MIND listening");
+    tracing::info!(address = %config.bind, origin = %app.settings.origin, "MemoKarta listening");
 
     axum::serve(listener, routes)
         .with_graceful_shutdown(shutdown())

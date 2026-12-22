@@ -196,7 +196,7 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
 
   const messages: Record<string, string> = {
     invite_required: t(
-      'Use an invitation link to join MIND.',
+      'Use an invitation link to join MemoKarta.',
       'Для регистрации нужна ссылка-приглашение.',
     ),
     invalid_invite: t(
@@ -241,7 +241,7 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
         <header className="between">
           <div className="brand row">
             <Mark />
-            MIND
+            MemoKarta
           </div>
           <div className="row">
             <LanguageSwitch />
@@ -256,7 +256,7 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
             <h1>
               {invitation
                 ? t('Join a workspace', 'Присоединиться к команде')
-                : t('Sign in to MIND', 'Войти в MIND')}
+                : t('Sign in to MemoKarta', 'Войти в MemoKarta')}
             </h1>
             <p className="mt-3 text-muted-foreground">
               {invitation

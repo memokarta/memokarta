@@ -50,7 +50,7 @@ fn resource(app: &App) -> String {
 async fn protected(State(app): State<App>) -> Json<Value> {
     Json(json!({
         "resource":resource(&app),
-        "resource_name":"MIND",
+        "resource_name":"MemoKarta",
         "authorization_servers":[app.settings.origin],
         "scopes_supported":SCOPES,
         "bearer_methods_supported":["header"],

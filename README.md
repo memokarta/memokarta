@@ -1,13 +1,13 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# MIND
+# MemoKarta
 
-MIND is a visual knowledge base for personal research and shared projects.
+MemoKarta is a visual knowledge base for personal research and shared projects.
 Arrange cards on a canvas, connect ideas, and write documents that link back
 to their sources. An external AI client can read and edit the same material
 through the Model Context Protocol (MCP).
 
-![MIND board showing a frame of movement cards connected to a collection and a comparison document](assets/preview.png)
+![MemoKarta board showing a frame of movement cards connected to a collection and a comparison document](assets/preview.png)
 
 ## Run locally
 
@@ -20,7 +20,7 @@ just setup
 just local
 ```
 
-Open [MIND on loopback](http://127.0.0.1:8080) and choose **Continue locally**
+Open [MemoKarta on loopback](http://127.0.0.1:8080) and choose **Continue locally**
 with `dev@mind.local`. This command opts into development accounts and serves
 the web app and API together. SQLite and uploads persist in
 `backend/mind.sqlite` and `backend/.data/`. The server applies migrations at
@@ -120,5 +120,5 @@ described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIND is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+MemoKarta is licensed under the [GNU Affero General Public License v3.0](LICENSE)
 (`AGPL-3.0-only`).

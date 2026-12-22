@@ -2,9 +2,9 @@
 
 [Overview](../README.md) · [Access](ACCESS.md) · [Collaboration](COLLABORATION.md)
 
-MIND serves tools, resources, and live updates over Streamable HTTP at
+MemoKarta serves tools, resources, and live updates over Streamable HTTP at
 `/mcp`. Give instructions in your external client. You can keep editing in
-MIND while the client reads a board or adds material.
+MemoKarta while the client reads a board or adds material.
 
 ## Choose a workspace
 
@@ -20,7 +20,7 @@ running on the same machine.
 
 ### Browser authorization
 
-1. Start the connection in the client. Sign in to MIND if prompted.
+1. Start the connection in the client. Sign in to MemoKarta if prompted.
 2. Check the client name and redirect address. Choose the workspace in
    the consent screen. The server address is the same for all workspaces.
 3. Review the requested permissions and choose **Allow access**. If the
@@ -32,7 +32,7 @@ running on the same machine.
 In **MCP connections**, open **Create a manual access token**. Enter a
 recognizable connection name, choose permissions, and select **Create token**.
 Copy the token into the client's Bearer token field before choosing **Done**.
-MIND displays the token once. It expires after 90 days.
+MemoKarta displays the token once. It expires after 90 days.
 
 ### Permissions and disconnection
 
@@ -48,13 +48,13 @@ New authorizations accept only the scopes above.
 
 To revoke access, open **MCP connections** in that workspace. Under
 **My connections**, choose **Disconnect** beside the client and confirm.
-MIND invalidates its tokens and ends its live subscriptions. Saved content
+MemoKarta invalidates its tokens and ends its live subscriptions. Saved content
 and revision history remain available.
 
 ## Work with a collection
 
 A canvas selection is temporary. To give a client a specific set of cards,
-select them in MIND and choose **Create collection from selection**. Name
+select them in MemoKarta and choose **Create collection from selection**. Name
 the collection *Movement ideas*, then refer to that name in your client.
 A collection helps identify the material within the authorized workspace.
 
@@ -125,7 +125,7 @@ media type. Boards use the same item URI scheme as documents and cards.
 A client that supports `subscriptions/listen` can include item URIs in
 `notifications.resourceSubscriptions`. Check the accepted URIs in
 `notifications/subscriptions/acknowledged`. When a visible item changes,
-MIND can notify subscribers to that item and to boards containing it.
+MemoKarta can notify subscribers to that item and to boards containing it.
 On `notifications/resources/updated`, read the URI again for fresh content.
 
 Subscriptions last for the open stream. After a disconnect, subscribe again

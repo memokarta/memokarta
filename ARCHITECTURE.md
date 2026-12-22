@@ -1,8 +1,8 @@
-# MIND architecture
+# MemoKarta architecture
 
 [Overview](README.md) · [Content and collaboration](docs/COLLABORATION.md) · [Access](docs/ACCESS.md) · [MCP](docs/MCP.md)
 
-MIND is a server-backed web application. A single Rust binary serves the API,
+MemoKarta is a server-backed web application. A single Rust binary serves the API,
 collaboration sessions, and MCP endpoint. A modular monolith keeps permission
 checks, live edits, and durable writes close together while those behaviors
 are evolving. The browser and external MCP clients use the same application
@@ -33,7 +33,7 @@ Connect API      Collaboration sessions          MCP server
 |---|---|
 | Web application to API | ConnectRPC over HTTP with Protobuf service definitions and a typed TypeScript client |
 | Browser to collaboration sessions | WebSocket with Yjs-compatible synchronization and awareness messages |
-| External client to MIND | MCP tools, resources, and live resource subscriptions over Streamable HTTP at `/mcp` |
+| External client to MemoKarta | MCP tools, resources, and live resource subscriptions over Streamable HTTP at `/mcp` |
 | Modules in the backend | Typed Rust calls with explicit dependencies |
 | Separately deployed internal services, if introduced | ConnectRPC with versioned Protobuf contracts |
 
@@ -168,7 +168,7 @@ authorized before the server reads the bytes.
 SQLx applies shared migrations first and tracks the dialect-specific migrations
 separately. SQLite uses FTS5 and a single connection. PostgreSQL uses a GIN
 index and serializes board writes by locking the workspace row. SQL stores
-connection grants, token hashes, and revision attribution. MIND filters
+connection grants, token hashes, and revision attribution. MemoKarta filters
 stored grants to the [supported scopes](backend/crates/domain/src/mcp.rs)
 when reading them.
 

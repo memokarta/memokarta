@@ -71,7 +71,7 @@ references. Open editors need to reload before continuing.
 - Restoring an earlier version creates a new revision for everyone. Restoring
   a card leaves its placements alone. Restoring a board can change those
   placements and their connections.
-- Reuse the same `operation_id` for retries of one board change. MIND checks
+- Reuse the same `operation_id` for retries of one board change. MemoKarta checks
   the board, authorizing user, and operation ID to avoid duplicate writes.
 - On reconnect, browsers reload saved state. MCP clients renew subscriptions
   and fetch current resources. The database holds the revision history.

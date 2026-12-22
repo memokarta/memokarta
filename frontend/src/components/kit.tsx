@@ -12,7 +12,7 @@ import { useText } from '@/lib/locale'
 import { notify, warn } from '@/lib/notice'
 
 export function Mark() {
-  return <img className="mark" src={icon} width={32} height={32} alt="MIND" />
+  return <img className="mark" src={icon} width={32} height={32} alt="MemoKarta" />
 }
 
 export function Avatar({ name }: { name: string }) {

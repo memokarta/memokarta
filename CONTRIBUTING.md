@@ -1,8 +1,8 @@
-# Contributing to MIND
+# Contributing to MemoKarta
 
 [Overview](README.md) · [Architecture](ARCHITECTURE.md) · [Product guide](docs/PRODUCT.md)
 
-Thanks for your interest in contributing to MIND.
+Thanks for your interest in contributing to MemoKarta.
 
 ## Before you start
 
@@ -60,5 +60,5 @@ Additional suites:
 
 ## License
 
-By contributing to MIND, you agree that your contributions will be licensed
+By contributing to MemoKarta, you agree that your contributions will be licensed
 under the [GNU Affero General Public License v3.0](LICENSE).

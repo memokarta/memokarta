@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Sharing](ACCESS.md) · [Collaboration](COLLABORATION.md) · [MCP connections](MCP.md)
 
-MIND is a personal visual workspace that also supports organizations. A user
+MemoKarta is a personal visual workspace that also supports organizations. A user
 can build a moodboard, research a decision, design a game, or review an API.
 With a connected MCP client, you can gather material in an external AI tool,
 bring it onto a board, and refine it alongside other people.
@@ -53,7 +53,7 @@ Open **MCP connections** from the workspace menu to connect a client or
 revoke access. Give instructions in the external client. For instance, save
 the cards you want compared as a named collection, then ask the client to
 read it and write a summary on the same board. You can move the resulting
-document, edit it, and review its history in MIND.
+document, edit it, and review its history in MemoKarta.
 
 The client can read all material visible to you in the chosen workspace.
 Content editing and file uploads are separate [permissions](MCP.md#permissions-and-disconnection).
@@ -82,7 +82,7 @@ find by name and read by ID.
 
 The Rating Facade review illustrates how general features fit together.
 
-| Material from the review | Representation in MIND |
+| Material from the review | Representation in MemoKarta |
 |---|---|
 | Project and scenarios | A board with nested boards or named frames |
 | Figma screens | Image cards with links to the original frames |

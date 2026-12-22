@@ -21,10 +21,10 @@ pub struct NoteAnchor {
     pub target: String,
     /// One-based line number within the chosen text, independent of wrapping.
     pub line: u32,
-    /// Captured by MIND. Supply the expected text to guard against a changed line.
+    /// Captured by MemoKarta. Supply the expected text to guard against a changed line.
     #[serde(default)]
     pub quote: String,
-    /// Set by MIND if the original line can no longer be identified.
+    /// Set by MemoKarta if the original line can no longer be identified.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub detached: bool,
 }
