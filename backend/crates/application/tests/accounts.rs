@@ -84,6 +84,35 @@ async fn contract(url: &str) -> Result<()> {
     assert!(app.session(&token).await.is_err());
     assert!(app.session(&second).await.is_ok());
 
+    let updated = mind_domain::VerifiedIdentity {
+        email: other.email.clone(),
+        ..login.clone()
+    };
+    let (fresh, _) = app.sign_in(&updated, "", "Chrome").await?;
+
+    assert_eq!(
+        app.session(&fresh).await?.user.id,
+        editor.id
+    );
+    assert_eq!(
+        app.session(&second).await?.user.email,
+        updated.email,
+    );
+
+    let collision = mind_domain::VerifiedIdentity {
+        email: owner.email.clone(),
+        ..updated.clone()
+    };
+
+    assert!(matches!(
+        app.sign_in(&collision, "", "Chrome").await,
+        Err(Error::Conflict(_))
+    ));
+    assert_eq!(
+        app.session(&fresh).await?.user.email,
+        updated.email,
+    );
+
     app.change_member(
         &owner,
         &org.id,

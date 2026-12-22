@@ -89,6 +89,32 @@ impl Store {
         Ok(identity_id)
     }
 
+    pub async fn update_verified_email(
+        &mut self,
+        identity: &str,
+        user: &User,
+        address: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE identities SET verified_email = $1 WHERE id = $2 AND user_id = $3",
+        )
+        .bind(address)
+        .bind(identity)
+        .bind(&user.id)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
+            .bind(address)
+            .bind(&user.id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(())
+    }
+
     pub async fn create_session(
         &mut self,
         user: &User,

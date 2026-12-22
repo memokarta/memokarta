@@ -53,7 +53,16 @@ impl App {
         // The issuer and subject are authoritative. An email collision never
         // signs someone into another provider's account.
         let (identity, user) = match store.identity(login).await? {
-            Some(found) => found,
+            Some((identity, mut user)) => {
+                if user.email != address {
+                    store
+                        .update_verified_email(&identity, &user, &address)
+                        .await?;
+                    user.email = address;
+                }
+
+                (identity, user)
+            }
             None => {
                 if !self.settings.open
                     && invitation.is_none()
