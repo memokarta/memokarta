@@ -17,7 +17,6 @@ import { boardApi, rememberItem } from '@/lib/api'
 import { notify, report, warn } from '@/lib/notice'
 import { useText } from '@/lib/locale'
 import { layoutKeys, layoutOptions, sourceUrl } from '../board/blocks'
-import { layoutContent } from '../board/legacyLayouts'
 import { LayoutEditor, SourceEditor } from './LayoutEditor'
 import { TargetPicker } from './TargetPicker'
 import { ComparisonEditor } from './ComparisonEditor'
@@ -204,10 +203,7 @@ export function Details({
     ink: t('Ink', 'Чернильный'),
   }
   const [initial] = useState(item.content!)
-  const [presentation] = useState(() =>
-    item.master ? initial : layoutContent(initial),
-  )
-  const [draft, setDraft] = useState(presentation)
+  const [draft, setDraft] = useState(initial)
   const [tags, setTags] = useState(draft.tags.join(', '))
   const [fields, setFields] = useState(Object.entries(draft.properties))
   const [saving, setSaving] = useState(false)
@@ -318,32 +314,19 @@ export function Details({
       if (item.kind === 'shape')
         properties.shape = draft.properties.shape || 'ellipse'
 
-      const preserveLayout =
-        presentation !== initial &&
-        equals(ContentSchema, presentation, {
-          ...presentation,
-          fields: draft.fields,
-          composition: draft.composition,
-          properties,
-        })
-
       const { item: saved } = await boardApi.updateItem({
         id: item.id,
         version: current.version,
         content: {
           ...draft,
-          fields: preserveLayout
-            ? initial.fields
-            : draft.fields.map((field) => ({
-                ...field,
-                name: field.name.trim(),
-              })),
-          composition: preserveLayout
-            ? initial.composition
-            : draft.composition.map((name) => name.trim()),
+          fields: draft.fields.map((field) => ({
+            ...field,
+            name: field.name.trim(),
+          })),
+          composition: draft.composition.map((name) => name.trim()),
           title: latest.title,
           text: textLive ? latest.text : draft.text,
-          properties: preserveLayout ? initial.properties : properties,
+          properties,
           tags: locked
             ? initial.tags
             : Array.from(

@@ -4,8 +4,7 @@ import { AssetImage } from '@/components/AssetImage'
 import type { CardField, Content, Item } from '@/gen/mind/v1/board_pb'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
-import { displayOf, sourceUrl, sources, visibleFields } from './blocks'
-import { layoutContent } from './legacyLayouts'
+import { displayOf, primarySource, sourceUrl, visibleFields } from './blocks'
 import { useItemHref } from './itemLocation'
 import { title } from './model'
 import { Source, SourceLinks } from './Sources'
@@ -44,9 +43,13 @@ export function MasterLink({ item }: { item: Item }) {
 export function BlockSummary({ item }: { item: Item }) {
   const t = useText()
   const display = displayOf(item)
-  const content = layoutContent(item.content!)
+  const content = item.content!
   const visible = visibleFields(content)
-  const hidden = content.fields.filter((field) => !visible.includes(field))
+  const extra = content.fields.filter((field) => !visible.includes(field))
+  const links = extra.filter(
+    (field) => field.kind === 'link' && !field.sourceUrl,
+  )
+  const hidden = extra.filter((field) => !links.includes(field))
 
   if (!display && !content.fields.length) return null
 
@@ -54,7 +57,7 @@ export function BlockSummary({ item }: { item: Item }) {
     <div className="block-summary-details">
       <MasterLink item={item} />
       <FieldValues content={{ ...content, fields: visible }} full />
-      <SourceLinks content={content} />
+      <SourceLinks content={content} links={links} />
       {hidden.length > 0 && (
         <details className="block-more-fields">
           <summary>
@@ -118,7 +121,7 @@ function PreviewLink({ content, share }: { content: Content; share?: string }) {
 export function BlockFace({ item, share }: { item: Item; share?: string }) {
   const t = useText()
   const label = title(item, t)
-  const content = layoutContent(item.content!)
+  const content = item.content!
   const fields = content.properties
   const layout = displayOf(item)
   const visible = visibleFields(content)
@@ -129,7 +132,7 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
     : '0%'
   const itemHref = useItemHref()
   const destination = itemHref(item.id)
-  const source = sources(content)[0]
+  const source = primarySource(content)
 
   switch (layout) {
     case 'composed':

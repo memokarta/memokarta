@@ -31,22 +31,7 @@ macro_rules! visible {
 }
 
 fn stored_content(row: &AnyRow) -> Result<Content> {
-    let encoded = row.try_get::<&str, _>("content").db()?;
-
-    decode(encoded).or_else(|error| {
-        // Old revisions can include a retired boolean. Keep new writes strict.
-        let mut saved: serde_json::Value = decode(encoded)?;
-
-        if let Some(fields) = saved
-            .get_mut("diff")
-            .and_then(serde_json::Value::as_object_mut)
-            && fields.remove("proposed").is_some()
-        {
-            return serde_json::from_value(saved).map_err(Error::internal);
-        }
-
-        Err(error)
-    })
+    decode(row.try_get("content").db()?)
 }
 
 fn item(row: &AnyRow) -> Result<Item> {

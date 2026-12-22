@@ -19,7 +19,13 @@ test('show four preview rows and filter a collection locally', async ({
       title: 'Method ' + index,
       color: 'lemon',
       text: index === 3 ? 'Fetch profile' : 'Get data',
-      properties: { Status: index % 2 ? 'Ready' : 'Draft' },
+      fields: [
+        {
+          name: 'Progress',
+          kind: 'status',
+          value: index % 2 ? 'Ready' : 'Draft',
+        },
+      ],
     },
   }))
   const list = {

@@ -181,7 +181,7 @@ pub(crate) fn list(request: Catalog) -> Value {
 
     json!({
         "kinds": KINDS,
-        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit properties.display for the standard layout. Set content.url with properties.source_label and properties.source_icon (link, globe, file, code, pen or none). Additional named web links can be stored in properties. Use auto_height on a note, record or derivative placement to wrap with a fixed width. Height is the layout fallback. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
+        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit properties.display for the standard layout. Set content.url with properties.source_label and properties.source_icon (link, globe, file, code, pen or none). For more named web sources add fields with kind link. A link omitted from composition stays accessible in the inspector. Use auto_height on a note, record or derivative placement to wrap with a fixed width. Height is the layout fallback. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
         "blocks": examples,
     })
 }

@@ -6,8 +6,8 @@ import {
   Link2,
   PenTool,
 } from 'lucide-react'
-import type { Content } from '@/gen/mind/v1/board_pb'
-import { sources } from './blocks'
+import type { CardField, Content } from '@/gen/mind/v1/board_pb'
+import { primarySource, sourceUrl } from './blocks'
 
 export const sourceIcons = {
   link: Link2,
@@ -40,16 +40,27 @@ export function Source({ href, label, icon = 'link' }: SourceProps) {
   )
 }
 
-export function SourceLinks({ content }: { content: Content }) {
-  const links = sources(content)
+export function SourceLinks({
+  content,
+  links,
+}: {
+  content: Content
+  links: CardField[]
+}) {
+  const primary = primarySource(content)
 
-  if (!links.length) return null
+  if (!primary && !links.length) return null
 
   return (
     <div className="block-sources">
-      {links.map((link) => (
-        <Source key={link.label + link.href} {...link} />
-      ))}
+      {primary && <Source {...primary} />}
+      {links.map((field) => {
+        const href = sourceUrl(field.value)
+
+        return (
+          href && <Source key={field.name} label={field.name} href={href} />
+        )
+      })}
     </div>
   )
 }

@@ -1,5 +1,4 @@
 import type { Board, Content, Item } from '@/gen/mind/v1/board_pb'
-import { layoutName } from './legacyLayouts'
 import { webLink } from './model'
 
 export const layouts = {
@@ -18,15 +17,16 @@ export function layoutOptions(kind: string): readonly string[] {
 }
 
 export function displayOf(item: Item) {
-  const display = layoutName(item.content?.properties.display)
+  const display = item.content?.properties.display
 
   if (display && layoutOptions(item.kind).includes(display)) return display
 
-  if (
-    item.master ||
-    (item.content?.fields?.length && ['note', 'record'].includes(item.kind))
-  )
+  const content = item.content
+  const structured = content?.fields.length || content?.url
+
+  if (item.master || (structured && ['note', 'record'].includes(item.kind))) {
     return 'composed'
+  }
 
   return undefined
 }
@@ -58,27 +58,16 @@ export function sourceUrl(value?: string) {
   return webLink(value)?.href
 }
 
-export function sources(content: Content) {
-  const links: { label: string; href: string; icon?: string }[] = []
-  const primary = sourceUrl(content.url)
+export function primarySource(content: Content) {
+  const href = sourceUrl(content.url)
 
-  if (primary) {
-    links.push({
-      label: content.properties.source_label || new URL(primary).hostname,
-      href: primary,
-      icon: content.properties.source_icon,
-    })
+  if (!href) return
+
+  return {
+    label: content.properties.source_label || new URL(href).hostname,
+    icon: content.properties.source_icon,
+    href,
   }
-
-  for (const [label, value] of Object.entries(content.properties)) {
-    const href = sourceUrl(value)
-
-    if (href && !layoutKeys.has(label) && href !== primary) {
-      links.push({ label, href })
-    }
-  }
-
-  return links
 }
 
 export type Port = { id: string; type: 'source' | 'target'; offset: number }

@@ -25,14 +25,20 @@ test('block faces, sources, edge ports and fit work together', async ({
     { data: image, headers: { Origin: origin } },
   )
   const assetId = (await asset.json()).id
-  const endpoint = {
-    display: 'endpoint',
-    method: 'PUT',
-    path: '/api/v1/card',
-    status: 'Verified',
-    status_tone: 'ok',
-    source_label: 'Spec',
-    Tests: 'https://example.org/test',
+  const compact = {
+    properties: { display: 'compact', source_label: 'Guide' },
+    fields: [
+      { name: 'Edition', kind: 'badge', value: 'Second', tone: 'blue' },
+      { name: 'Reference', kind: 'code', value: 'shelf/4' },
+      {
+        name: 'Availability',
+        kind: 'status',
+        value: 'Verified',
+        tone: 'green',
+      },
+      { name: 'Tests', kind: 'link', value: 'https://example.org/test' },
+    ],
+    composition: ['Edition', 'Reference', 'Availability'],
   }
   const main = randomUUID()
   const cards = [
@@ -41,20 +47,20 @@ test('block faces, sources, edge ports and fit work together', async ({
       kind: 'record',
       content: {
         title: 'Update',
-        properties: endpoint,
+        ...compact,
         url: 'https://example.org',
       },
     },
     {
       id: randomUUID(),
       kind: 'record',
-      content: { title: 'Read', properties: { ...endpoint, method: 'GET' } },
+      content: { title: 'Read', ...compact },
     },
     {
       id: randomUUID(),
       kind: 'image',
       assetId,
-      content: { title: 'Screen', properties: { display: 'screen' } },
+      content: { title: 'Cover', properties: { display: 'cover' } },
     },
     {
       id: randomUUID(),
@@ -62,11 +68,11 @@ test('block faces, sources, edge ports and fit work together', async ({
       assetId,
       content: {
         title: 'Preview',
+        fields: compact.fields.slice(0, 3),
         properties: {
-          ...endpoint,
           display: 'preview',
           image_position: '40%',
-          api_id: main,
+          item_id: main,
         },
       },
     },
@@ -213,10 +219,10 @@ test('block faces, sources, edge ports and fit work together', async ({
 
   const summary = page.locator('.block-summary-details')
 
-  await expect(summary).toContainText('PUT')
-  await expect(summary).toContainText('/api/v1/card')
+  await expect(summary).toContainText('Second')
+  await expect(summary).toContainText('shelf/4')
   await expect(summary).toContainText('Verified')
-  await expect(summary.getByRole('link', { name: 'Spec' })).toHaveAttribute(
+  await expect(summary.getByRole('link', { name: 'Guide' })).toHaveAttribute(
     'href',
     'https://example.org/',
   )

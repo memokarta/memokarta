@@ -10,7 +10,6 @@ import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
 import { FieldValue } from '../board/FieldValues'
 import { displayOf, layoutKeys, visibleFields } from '../board/blocks'
-import { layoutContent } from '../board/legacyLayouts'
 import { kindName, kinds, type Kind } from '../board/model'
 
 type Props = {
@@ -23,7 +22,7 @@ type Props = {
 function columns(item: Item) {
   if (item.kind === 'drawing' || item.kind === 'shape') return []
 
-  const content = layoutContent(item.content!)
+  const content = item.content!
 
   if (content.fields.length)
     return visibleFields(content).map((field) => field.name)
@@ -33,16 +32,10 @@ function columns(item: Item) {
 }
 
 function statusOf(item: Item) {
-  const { fields, properties } = layoutContent(item.content!)
-  const status = fields.find((field) => field.kind === 'status')
+  const status = visibleFields(item.content!)
+    .find((field) => field.kind === 'status')
 
-  if (status) return status.value.trim()
-
-  const match = Object.entries(properties).find(([key]) =>
-    /^(status|статус)$/i.test(key.trim()),
-  )
-
-  return match?.[1].trim() ?? ''
+  return status?.value.trim() ?? ''
 }
 
 export function Collection({ item, workspaceId, editable, open }: Props) {
@@ -300,7 +293,8 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
             <tbody>
               {matching.map((entry) => {
                 const Icon = kinds[entry.kind as Kind].icon
-                const content = layoutContent(entry.content!)
+                const content = entry.content!
+                const visible = visibleFields(content)
 
                 return (
                   <tr key={entry.id}>
@@ -314,7 +308,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
                       </button>
                     </td>
                     {fields.map((field) => {
-                      const value = content.fields.find(
+                      const value = visible.find(
                         (value) => value.name === field,
                       )
 

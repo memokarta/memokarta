@@ -1,6 +1,5 @@
 import type { CardField, Content } from '@/gen/mind/v1/board_pb'
 import { sourceUrl, visibleFields } from './blocks'
-import { fieldColor } from './legacyLayouts'
 import { Source } from './Sources'
 
 export function FieldValue({
@@ -25,7 +24,7 @@ export function FieldValue({
     <span
       className="field-value"
       data-type={kind}
-      data-tone={fieldColor(tone)}
+      data-tone={tone}
       title={compact ? name + ' · ' + value : value}
     >
       <span>{(compact && field.shortValue) || value}</span>

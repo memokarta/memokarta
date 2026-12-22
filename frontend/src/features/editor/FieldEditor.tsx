@@ -10,7 +10,6 @@ import {
 } from '@/gen/mind/v1/board_pb'
 import { useText } from '@/lib/locale'
 import { visibleFields } from '../board/blocks'
-import { fieldColor } from '../board/legacyLayouts'
 import { RowActions } from './RowActions'
 
 function EditValue({
@@ -66,7 +65,7 @@ function EditValue({
         {!link && (
           <select
             aria-label={t('Field color', 'Цвет поля')}
-            value={fieldColor(field.tone) || 'neutral'}
+            value={field.tone || 'neutral'}
             onChange={(event) => update({ tone: event.target.value })}
           >
             <option value="neutral">{t('Default', 'Обычный')}</option>

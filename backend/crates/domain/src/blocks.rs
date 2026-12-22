@@ -119,6 +119,31 @@ impl Content {
                 .unwrap_or_default()
         };
 
+        if let Some(layout) = display
+            && !matches!(
+                (kind, layout),
+                (
+                    "record" | "note" | "derivative",
+                    "compact"
+                ) | ("document", "summary")
+                    | ("image", "cover" | "preview")
+                    | ("bookmark", "destination")
+            )
+        {
+            return Err(Error::Invalid(
+                "Choose a supported card layout",
+            ));
+        }
+
+        if !matches!(
+            value("source_icon"),
+            "" | "link" | "file" | "globe" | "code" | "pen" | "none"
+        ) {
+            return Err(Error::Invalid(
+                "Choose a supported source icon",
+            ));
+        }
+
         if kind == "image"
             && matches!(
                 display,

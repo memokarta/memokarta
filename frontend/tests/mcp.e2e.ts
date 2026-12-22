@@ -685,7 +685,7 @@ test('cited fields stay traceable and snapshot values stay locked across clients
     {
       name: 'Status',
       kind: 'status',
-      tone: 'review',
+      tone: 'blue',
       value: 'In review',
       source_label: 'Review notes',
       source_url: 'https://example.org/review',
@@ -749,7 +749,11 @@ test('cited fields stay traceable and snapshot values stay locked across clients
   const dialog = page.getByRole('dialog')
 
   await expect(dialog.getByLabel('Title', { exact: true })).not.toBeEditable()
-  await expect(dialog.locator('.field-pair')).toHaveCount(3)
+  await expect(dialog.locator('.field-pair')).toHaveCount(2)
+  await expect(dialog.getByRole('link', { name: 'Ticket' })).toHaveAttribute(
+    'href',
+    'https://example.org/ticket',
+  )
   await button(page, 'Hide field Owner').click()
   await button(page, 'Show field Ticket').click()
   await button(page, 'Save details').click()
@@ -1011,7 +1015,7 @@ test('pinned legend focuses sections beside the panel, protects references and c
     content: {
       title: 'Key',
       fields: [
-        { name: 'API', value: 'Data flow', kind: 'solid', tone: 'review' },
+        { name: 'API', value: 'Data flow', kind: 'solid', tone: 'blue' },
         { name: 'Path', value: 'Navigation', kind: 'dashed' },
       ],
     },
@@ -1088,13 +1092,18 @@ test('record comparisons preserve the baseline, isolate cited notes, highlight c
     kind: 'record',
     content: {
       title: 'List',
-      properties: { display: 'endpoint', method: 'GET', path: '/items' },
-      fields: [{
-        name: 'Suggested by Alex',
-        value: 'Include a total',
-        source_label: 'Cite',
-        source_url: 'https://example.org/review',
-      }],
+      properties: { display: 'compact' },
+      fields: [
+        { name: 'Edition', kind: 'badge', value: 'v2' },
+        { name: 'Reference', kind: 'code', value: 'shelf/4' },
+        {
+          name: 'Suggested by Alex',
+          value: 'Include a total',
+          source_label: 'Cite',
+          source_url: 'https://example.org/review',
+        },
+      ],
+      composition: ['Edition', 'Reference'],
       diff,
     },
   })
@@ -1112,7 +1121,7 @@ test('record comparisons preserve the baseline, isolate cited notes, highlight c
   expect(fromBoard.content.diff).toBeUndefined()
   expect((await tool('get_item', { id })).item.content.diff).toEqual(diff)
   await page.reload()
-  await expect(page.locator('.block-inline')).toHaveText('GET/items')
+  await expect(page.locator('.block-inline')).toHaveText('v2shelf/4')
   await expect(page.locator('.card-face')).not.toContainText('Include a total')
   await page.locator('.block-title').click()
 
@@ -1338,48 +1347,26 @@ test('compact card styling comes from fields, with editable labels and full valu
   await expect(page.locator('tbody tr')).toHaveCount(1)
 })
 
-test('old display properties survive an unrelated edit and never infer badge or source styling', async ({
+test('validate card layout and styling by kind', async ({
   page,
 }) => {
   await login(page)
   await newSpace(page)
 
-  const { tool, boardId } = await connect(page)
-  const properties = {
-    display: 'endpoint',
-    method: 'Get',
-    path: '/api/v12/test',
-    status: 'Visible',
-    source_label: 'Source',
+  const { rejected, boardId } = await connect(page)
+
+  for (const content of [
+    { properties: { display: 'unknown' } },
+    { properties: { display: 'cover' } },
+    { properties: { source_icon: 'unknown' } },
+    { fields: [{ name: 'Edition', value: 'Second', tone: 'unknown' }] },
+  ]) {
+    await rejected('create_item', {
+      board_id: boardId,
+      kind: 'record',
+      content: { title: 'Book', ...content },
+    })
   }
-  const { item_id: id } = await tool('create_item', {
-    board_id: boardId,
-    kind: 'record',
-    content: {
-      title: 'Existing card',
-      properties,
-      url: 'https://example.org',
-    },
-  })
-
-  await page.reload()
-
-  const face = page.locator('[data-display=compact]')
-
-  await expect(face.locator('[data-type=badge]')).toHaveText('Get')
-  await expect(face.locator('[data-type=badge]')).toHaveAttribute('data-tone', '')
-  await expect(face.locator('[data-type=code]')).toHaveText(properties.path)
-  await face.locator('.block-title').click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Details' }).click()
-  await page.getByLabel('Tags separated by commas').fill('new-tag')
-  await button(page, 'Save details').click()
-  await expect(page.getByText('Details saved')).toBeVisible()
-
-  const { item } = await tool('get_item', { id })
-
-  expect(item.content.tags).toEqual(['new-tag'])
-  expect(item.content.properties).toEqual(properties)
-  expect(item.content.fields).toBeUndefined()
 })
 
 test('button targets are checked, indexed and removed from public links', async ({ page }) => {

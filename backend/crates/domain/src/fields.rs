@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Content, Error, Result, blocks::validate_link};
 
 const KINDS: &[&str] = &["text", "badge", "code", "status", "link", "solid", "dashed"];
-const TONES: &[&str] = &["neutral", "green", "blue", "red", "ok", "review", "gap"];
+const TONES: &[&str] = &["neutral", "green", "blue", "red"];
 
 fn kind_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type":"string", "enum": KINDS })
