@@ -73,6 +73,7 @@ message Rule {
   string instruction = 3;
   string agent_id = 4;
   string group_id = 5;
+  string trigger_source = 6;
 }
 
 message ListWorkRequest {

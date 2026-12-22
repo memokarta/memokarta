@@ -62,4 +62,44 @@ pub struct Rule {
     pub instruction: String,
     pub agent_id: String,
     pub group_id: String,
+    pub trigger_source: String,
+}
+
+pub struct OAuthClient {
+    pub id: String,
+    pub name: String,
+    pub redirects: Vec<String>,
+}
+
+pub struct Authorization {
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub challenge: String,
+    pub workspace_id: String,
+    pub scopes: Vec<String>,
+}
+
+pub struct Approval {
+    pub user: User,
+    pub client: OAuthClient,
+    pub authorization: Authorization,
+}
+
+#[derive(Debug, Clone)]
+pub struct Occurrence {
+    pub sequence: i64,
+    pub request: Work,
+}
+
+pub struct EventQuery {
+    pub board_id: String,
+    pub since: Option<i64>,
+    pub max_age: i64,
+    pub limit: i64,
+}
+
+pub enum Transition {
+    Claim,
+    Resolve(String),
+    Cancel,
 }

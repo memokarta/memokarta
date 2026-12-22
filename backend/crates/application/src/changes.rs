@@ -188,6 +188,7 @@ impl App {
         store.load_state(&mut board).await?;
 
         let mut next = layout(&board.state)?;
+        let previous = next.clone();
         let mut allowed: HashSet<_> = store
             .visible_children(&board, user)
             .await?
@@ -281,6 +282,13 @@ impl App {
 
         if reindex {
             store.index_layout(&board.id, &next).await?;
+        }
+
+        if let Actor::Human(editor) = actor {
+            crate::work::apply_rules(
+                &mut store, editor, &board, &previous, &next,
+            )
+            .await?;
         }
 
         store

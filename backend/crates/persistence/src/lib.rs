@@ -1,4 +1,6 @@
 mod blobs;
+mod oauth;
+mod work;
 pub use blobs::Blobs;
 mod accounts;
 mod assets;
