@@ -136,35 +136,38 @@ impl Store {
         expiry: i64,
     ) -> Result<Option<mind_domain::AgentIdentity>> {
         let hash = digest(old);
-        let id = sqlx::query_scalar::<_, String>(
-            "UPDATE refresh_tokens SET rotated_at = $1 WHERE token_hash = $2
-             AND rotated_at IS NULL AND agent_id IN
-             (SELECT id FROM agents WHERE client_id = $3 AND grant_until > $1)
-             RETURNING agent_id",
+        let grant = sqlx::query(
+            "SELECT a.id, a.workspace_id FROM agents a
+             JOIN refresh_tokens t ON t.agent_id = a.id
+             WHERE t.token_hash = $1 AND a.client_id = $2 AND a.grant_until > $3",
         )
-        .bind(now())
         .bind(&hash)
         .bind(client)
+        .bind(now())
         .fetch_optional(&mut *self.tx)
+        .await
+        .db()?
+        .ok_or(Error::Unauthenticated)?;
+        let id: String = grant.try_get("id").db()?;
+        let workspace: String = grant.try_get("workspace_id").db()?;
+
+        self.lock_workspace(&workspace).await?;
+
+        let result = sqlx::query(
+            "UPDATE refresh_tokens SET rotated_at = $1
+             WHERE token_hash = $2 AND rotated_at IS NULL",
+        )
+        .bind(now())
+        .bind(hash)
+        .execute(&mut *self.tx)
         .await
         .db()?;
 
-        let Some(id) = id else {
-            // A second use of a rotated token revokes the grant that issued it.
-            sqlx::query(
-                "DELETE FROM agents WHERE client_id = $1 AND id IN (
-                    SELECT agent_id FROM refresh_tokens
-                    WHERE token_hash = $2 AND rotated_at IS NOT NULL
-                 )",
-            )
-            .bind(client)
-            .bind(hash)
-            .execute(&mut *self.tx)
-            .await
-            .db()?;
+        if result.rows_affected() != 1 {
+            self.expire_agent(&id).await?;
 
             return Ok(None);
-        };
+        }
 
         sqlx::query("UPDATE agents SET token_hash = $1, expires_at = $2 WHERE id = $3")
             .bind(digest(access))

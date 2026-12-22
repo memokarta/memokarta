@@ -202,6 +202,22 @@ async fn contract(url: &str) -> Result<()> {
     assert!(app.authenticate(&token).await.is_err());
     assert!(app.get_board(&agent, &org.home).await.is_err());
     assert!(app.poll_events(&agent, &query).await.is_err());
+    assert!(app.rules(&me, &org.home).await?.is_empty());
+
+    let history = app.list_work(&me, &org.home).await?;
+
+    assert_eq!(history.len(), 4);
+    assert!(
+        history.iter().any(|work| work.id == task.id
+            && work.status == "resolved"
+            && work.result == "Done")
+    );
+    assert!(
+        history
+            .iter()
+            .filter(|work| work.id != task.id)
+            .all(|work| work.status == "cancelled")
+    );
 
     Ok(())
 }

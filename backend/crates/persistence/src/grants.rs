@@ -81,12 +81,35 @@ impl Store {
     }
 
     pub async fn revoke_agent(&mut self, user_id: &str, grant: &str) -> Result<()> {
-        sqlx::query("DELETE FROM agents WHERE user_id = $1 AND id = $2")
-            .bind(user_id)
-            .bind(grant)
-            .execute(&mut *self.tx)
-            .await
-            .db()?;
+        let workspace: String = sqlx::query_scalar(
+            "SELECT workspace_id FROM agents WHERE user_id = $1 AND id = $2",
+        )
+        .bind(user_id)
+        .bind(grant)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        self.lock_workspace(&workspace).await?;
+        self.expire_agent(grant).await
+    }
+
+    // Keep the grant as attribution for completed work. Requests must never
+    // become unassigned and visible to another connection on revocation.
+    pub(crate) async fn expire_agent(&mut self, grant: &str) -> Result<()> {
+        for statement in [
+            "UPDATE agents SET expires_at = 0, grant_until = 0 WHERE id = $1",
+            "DELETE FROM refresh_tokens WHERE agent_id = $1",
+            "DELETE FROM rules WHERE agent_id = $1",
+            "UPDATE requests SET status = 'cancelled'
+             WHERE agent_id = $1 AND status IN ('pending', 'claimed')",
+        ] {
+            sqlx::query(statement)
+                .bind(grant)
+                .execute(&mut *self.tx)
+                .await
+                .db()?;
+        }
 
         Ok(())
     }

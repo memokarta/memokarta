@@ -64,8 +64,8 @@ function Connections({
     if (
       !confirm(
         t(
-          'Disconnect this agent and stop its rules?',
-          'Отключить агента и остановить его правила?',
+          'Disconnect this agent? Its rules will stop and unfinished requests will be cancelled. Completed results will stay here.',
+          'Отключить агента? Его правила остановятся, а незавершённые запросы отменятся. Готовые результаты сохранятся.',
         ),
       )
     )

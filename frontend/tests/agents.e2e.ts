@@ -188,4 +188,8 @@ test('authorize an agent and complete a selected-card request on a live board', 
   await call('tools/list', {}, rotated.access_token)
   await exchange(refresh, 400)
   await call('tools/list', {}, rotated.access_token, 401)
+
+  const { requests } = await rpc(page, 'AgentService/ListWork', { boardId })
+
+  expect(requests[0].result).toBe('Comparison complete')
 })
