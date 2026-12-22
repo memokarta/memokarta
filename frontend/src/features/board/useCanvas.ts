@@ -12,6 +12,7 @@ import {
   bounds,
   contains,
   makeCard,
+  shortcutKind,
   vacantSpot,
   type Change,
   type Kind,
@@ -33,6 +34,7 @@ export function useCanvas(board: Board, actions: Owner) {
   const history = useChanges(board)
   const [tool, setTool] = useState<Tool>('select')
   const [snap, setSnap] = useState(true)
+  const [shortcutsOpen, showShortcuts] = useState(false)
   const [ids, select] = useState<string[]>([])
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
@@ -318,7 +320,7 @@ export function useCanvas(board: Board, actions: Owner) {
     )
   }
 
-  function moveFinished(nodes: CardNode[]) {
+  function moveFinished(nodes: Pick<CardNode, 'id' | 'position'>[]) {
     if (!editable || !nodes.length) return
 
     const updates = new Map<string, Placement>()
@@ -381,11 +383,16 @@ export function useCanvas(board: Board, actions: Owner) {
       })
     }
 
+    const finished: Pick<CardNode, 'id' | 'position'>[] = []
     const patch: Record<string, Partial<Placement>> = {}
 
     for (const change of changes) {
       if (change.type === 'position' && change.position) {
         patch[change.id] = { ...patch[change.id], ...change.position }
+
+        if (change.dragging === false) {
+          finished.push({ id: change.id, position: change.position })
+        }
       } else if (
         change.type === 'dimensions' &&
         change.resizing &&
@@ -404,6 +411,8 @@ export function useCanvas(board: Board, actions: Owner) {
 
         return next
       })
+
+    if (finished.length) moveFinished(finished)
   }
 
   function toggle(item: Item, index: number) {
@@ -429,9 +438,11 @@ export function useCanvas(board: Board, actions: Owner) {
     }
 
     function keydown(event: KeyboardEvent) {
-      if (blocked()) return
+      if (blocked() || event.isComposing || event.defaultPrevented) return
 
-      const key = event.key.toLowerCase()
+      const key = /^Key[A-Z]$/.test(event.code)
+        ? event.code.slice(3).toLowerCase()
+        : event.key.toLowerCase()
       const modifier = event.metaKey || event.ctrlKey
 
       if (modifier && key === 'k') {
@@ -442,12 +453,19 @@ export function useCanvas(board: Board, actions: Owner) {
 
       if (!editable) return
 
-      if (modifier && key === 'z') {
+      if (modifier && (key === 'z' || key === 'y')) {
         event.preventDefault()
 
-        if (event.shiftKey) history.redo()
+        if (event.shiftKey || key === 'y') history.redo()
         else history.undo()
 
+        return
+      }
+
+      if (modifier && key === 'a') {
+        event.preventDefault()
+        select(board.placements.map((place) => place.id))
+        chooseLines([])
         return
       }
 
@@ -460,24 +478,21 @@ export function useCanvas(board: Board, actions: Owner) {
       }
 
       if (key === 'delete' || key === 'backspace') remove()
-      if (key === 'enter' && selected.length === 1)
+      if (
+        key === 'enter' &&
+        selected.length === 1 &&
+        !document.querySelector('button:focus')
+      )
         actions.inspect(selected[0].itemId)
+      if (key === '?') showShortcuts(true)
       if (key === 'h') setTool('hand')
       if (key === 'v') setTool('select')
       if (key === 'p') setTool('draw')
       if (key === '1') void flow.fitView({ duration: 260, maxZoom: 1 })
 
-      const shortcuts: Record<string, Kind> = {
-        n: 'note',
-        t: 'text',
-        d: 'document',
-        b: 'board',
-        l: 'bookmark',
-        c: 'checklist',
-        s: 'shape',
-      }
+      const kind = shortcutKind(key)
 
-      if (shortcuts[key]) add(shortcuts[key])
+      if (kind) add(kind)
     }
 
     function paste(event: ClipboardEvent) {
@@ -530,7 +545,8 @@ export function useCanvas(board: Board, actions: Owner) {
     onNodesChange,
     commit,
     remove,
-    moveFinished,
+    shortcutsOpen,
+    showShortcuts,
     add,
     toggle,
     branch,

@@ -36,6 +36,12 @@ type IconProps = ComponentProps<typeof Button> & {
   shortcut?: string
 }
 
+export function shortcutLabel(value: string) {
+  return /Mac|iPhone|iPad/.test(navigator.platform)
+    ? value
+    : value.replace('⌘', 'Ctrl').replace('⇧', 'Shift')
+}
+
 export function IconButton({ label, shortcut, ...props }: IconProps) {
   return (
     <Tooltip>
@@ -43,7 +49,7 @@ export function IconButton({ label, shortcut, ...props }: IconProps) {
         <Button variant="ghost" size="icon" aria-label={label} {...props} />
       </TooltipTrigger>
       <TooltipContent>
-        {label} {shortcut && <kbd>{shortcut}</kbd>}
+        {label} {shortcut && <kbd>{shortcutLabel(shortcut)}</kbd>}
       </TooltipContent>
     </Tooltip>
   )

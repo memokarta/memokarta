@@ -1,5 +1,49 @@
 import { expect, test } from '@playwright/test'
-import { button, login, newSpace } from './helpers'
+import { button, login, newSpace, rpc } from './helpers'
+
+test('use the keyboard with a Russian input layout and persist moves', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+  await page.keyboard.press('Shift+?')
+  await expect(page.getByText('Keyboard shortcuts')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'т', code: 'KeyN', bubbles: true }),
+    )
+  })
+
+  const text = page.getByLabel('Card text')
+  const id = new URL(page.url()).pathname.split('/').pop()!
+  const node = page.locator('.react-flow__node')
+
+  async function position() {
+    const { board } = await rpc(page, 'BoardService/GetBoard', { id })
+
+    return board.placements[0].x
+  }
+
+  await text.fill('Набросок')
+  await text.press('Escape')
+  await node.click()
+
+  const start = await position()
+
+  await node.press('ArrowRight')
+  await expect.poll(position).toBeGreaterThan(start)
+  await expect(button(page, 'Undo')).toBeEnabled()
+  await page.keyboard.press('Control+z')
+  await expect.poll(position).toBe(start)
+  await expect(button(page, 'Redo')).toBeEnabled()
+  await page.keyboard.press('Control+y')
+  await expect.poll(position).toBeGreaterThan(start)
+  await page.reload()
+  await expect(node).toContainText('Набросок')
+  await expect.poll(position).toBeGreaterThan(start)
+})
 
 test('undo a branch, arrange the mind map and lasso a sketch', async ({
   page,

@@ -172,10 +172,6 @@ function Surface({
             )
           }
         }}
-        onNodeDragStop={(_, node, moved) =>
-          canvas.moveFinished(moved.length ? moved : [node])
-        }
-        onSelectionDragStop={(_, moved) => canvas.moveFinished(moved)}
         onNodeClick={(_, node) => {
           if (share) open(node.data.item)
         }}
@@ -280,6 +276,8 @@ function Surface({
       {editable && (
         <Toolbar
           tool={tool}
+          shortcutsOpen={canvas.shortcutsOpen}
+          showShortcuts={canvas.showShortcuts}
           changeTool={canvas.setTool}
           add={canvas.add}
           upload={canvas.upload}

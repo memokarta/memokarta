@@ -4,6 +4,7 @@ import {
   Check,
   Hand,
   ImagePlus,
+  Keyboard,
   Lasso,
   Maximize,
   Minus,
@@ -13,7 +14,7 @@ import {
   Redo2,
   Undo2,
 } from 'lucide-react'
-import { IconButton } from '@/components/kit'
+import { IconButton, Modal, shortcutLabel } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -24,7 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useText } from '@/lib/locale'
-import { kindName, kinds, type Kind, type Tool } from './model'
+import { kindName, kinds, shortcuts, type Kind, type Tool } from './model'
 import type { useChanges } from './useChanges'
 
 type Props = {
@@ -34,16 +35,51 @@ type Props = {
   upload: (files: File[]) => void
   snap: boolean
   setSnap: (value: boolean) => void
+  shortcutsOpen: boolean
+  showShortcuts: (value: boolean) => void
 }
 
-const shortcuts: Partial<Record<Kind, string>> = {
-  note: 'N',
-  document: 'D',
-  text: 'T',
-  board: 'B',
-  bookmark: 'L',
-  checklist: 'C',
-  shape: 'S',
+function KeyboardHelp({ close }: { close: () => void }) {
+  const t = useText()
+  const actions = [
+    [t('Search workspace', 'Поиск в пространстве'), '⌘ K'],
+    [t('Select all cards', 'Выбрать все карточки'), '⌘ A'],
+    [
+      t('Select multiple cards', 'Выбрать несколько карточек'),
+      t('Shift + click', 'Shift + клик'),
+    ],
+    [t('Open details', 'Открыть сведения'), 'Enter'],
+    [t('Undo', 'Отменить'), '⌘ Z'],
+    [t('Redo', 'Повторить'), '⇧ ⌘ Z'],
+    [t('Pan', 'Перемещение'), 'H'],
+    [t('Select', 'Выбор'), 'V'],
+    [t('Draw', 'Рисовать'), 'P'],
+    [t('Fit board', 'Показать всю доску'), '1'],
+    ...Object.entries(shortcuts).map(([kind, key]) => [kindName(kind, t), key]),
+  ]
+
+  return (
+    <Modal title={t('Keyboard shortcuts', 'Горячие клавиши')} close={close}>
+      <p className="hint">
+        {t(
+          'Double-click empty space to write a note. Paste a link, image or text anywhere on the board.',
+          'Дважды нажмите на свободное место для заметки. Вставляйте ссылки, изображения и текст прямо на доску.',
+        )}
+      </p>
+      <dl className="grid gap-2">
+        {actions.map(([label, key]) => (
+          <div className="between" key={key}>
+            <dt>{label}</dt>
+            <dd>
+              <kbd className="rounded border bg-muted px-2 py-1">
+                {shortcutLabel(key)}
+              </kbd>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Modal>
+  )
 }
 
 export function Toolbar({
@@ -53,6 +89,8 @@ export function Toolbar({
   upload,
   snap,
   setSnap,
+  shortcutsOpen,
+  showShortcuts,
 }: Props) {
   const t = useText()
   const input = useRef<HTMLInputElement>(null)
@@ -166,8 +204,15 @@ export function Toolbar({
             {t('Snap to grid', 'Привязка к сетке')}
             {snap && <Check className="ml-auto" />}
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => showShortcuts(true)}>
+            <Keyboard />
+            {t('Keyboard shortcuts', 'Горячие клавиши')}
+            <kbd className="ml-auto">?</kbd>
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {shortcutsOpen && <KeyboardHelp close={() => showShortcuts(false)} />}
     </div>
   )
 }

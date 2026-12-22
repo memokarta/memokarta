@@ -138,6 +138,22 @@ export const kinds = {
 export type Kind = keyof typeof kinds
 export type Tool = 'select' | 'hand' | 'draw' | 'lasso'
 
+export const shortcuts: Partial<Record<Kind, string>> = {
+  note: 'N',
+  document: 'D',
+  text: 'T',
+  board: 'B',
+  bookmark: 'L',
+  checklist: 'C',
+  shape: 'S',
+}
+
+export function shortcutKind(key: string) {
+  return (Object.keys(shortcuts) as Kind[]).find(
+    (kind) => shortcuts[kind] === key.toUpperCase(),
+  )
+}
+
 export const colors = [
   'paper',
   'lemon',
