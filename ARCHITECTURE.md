@@ -44,10 +44,10 @@ clients and agent writes to the same authoritative room.
 
 ## ConnectRPC contracts
 
-Define the application API in versioned Protobuf packages under `proto/mind/`.
-For example, a board service in `mind.boards.v1` can expose the operations to
-create a board, list its contents, and change its settings. Keep the service
-contract independent of SQL tables, the canvas renderer, and Yrs internals.
+The `mind.v1` package under [proto/mind/v1](proto/mind/v1) defines
+`WorkspaceService`, `BoardService`, and `AgentService`. Browser requests use
+`/rpc/mind.v1.<Service>/<Method>`. The service contract is independent of
+SQL tables, the canvas renderer, and Yrs internals.
 
 1. Use Buf to lint schemas, check compatibility against the previous contract,
    and drive reproducible code generation. Pin generator versions. Reserve
@@ -68,30 +68,27 @@ Only cross a network boundary when a caller is in a separate process. MCP
 tools call the same Rust use cases as Connect handlers. If a module becomes
 a separate service, give it a focused Connect contract for its internal callers.
 
-## Planned repository layout
-
-The layout below describes the target structure. Add a crate when it has a
-concrete responsibility and tests.
+## Repository layout
 
 ```text
-proto/mind/                   Versioned Protobuf packages by feature
+proto/mind/v1/                Versioned Protobuf contracts
 buf.yaml                      Module, lint, and compatibility policy
-buf.gen.yaml                  Rust and TypeScript generation
+buf.gen.yaml                  TypeScript generation
 backend/
   Cargo.toml                  Cargo workspace
   crates/
-    server/                   Binary, configuration, dependency wiring, jobs
+    server/                   Binary, configuration and dependency wiring
     domain/                   Entities, value types, permission rules
-    application/              Use cases and persistence interfaces
+    application/              Use cases, permissions and integration tests
     persistence/              SQLx repositories, migrations, asset adapters
-    collaboration/            Yrs sessions, synchronization, presence
-    rpc/                      Generated bindings and Connect service adapters
-    http/                     Axum routes, browser sessions, file transfers
+    collaboration/            Yrs state, text extraction and board layouts
+    rpc/                      Rust code generation in build.rs and Connect handlers
+    http/                     Axum, browser sessions, files and live rooms
     mcp/                      Agent authorization, tools, resources, events
   migrations/
+    common/
     postgres/
     sqlite/
-  tests/                      Cross-module and database integration tests
 frontend/
   src/
     app/                      Routing, providers, workspace shell
@@ -99,8 +96,7 @@ frontend/
     components/ui/            Shared accessible UI primitives
     lib/                      API client and browser integrations
     styles/                   Design tokens and themes
-  tests/
-tests/e2e/                    Browser and multi-user scenarios
+  tests/                      Playwright browser and multi-user scenarios
 deploy/docker/                Container build and deployment assets
 assets/                       Repository and brand assets
 compose.yaml                  Local deployment topology
@@ -154,19 +150,19 @@ copy of an item.
 
 ## Storage and deployment
 
-Use SQLite and local file storage for daily development. Deploy with
-PostgreSQL and persistent asset storage through Docker Compose. Support an
-S3-compatible adapter for hosted assets. Store asset metadata and access
-relationships in SQL. Serve the bytes only after an access check.
+Development uses SQLite and local files. Docker Compose runs one application
+process with PostgreSQL and a persistent attachment volume or a private S3
+bucket. SQL stores metadata and access relationships. Every file request is
+authorized before the server reads the bytes.
 
-Maintain equivalent schema behavior across the two migration sets. Run the
-same repository tests against both engines, including constraints, rollback,
-workspace isolation, and search visibility. Database-specific full-text search
-can sit behind one search interface. Keep database jobs and durable agent
-requests in SQL so restarts do not discard pending work.
+SQLx applies shared migrations first and tracks the dialect-specific migrations
+separately. SQLite uses FTS5 and a single connection. PostgreSQL uses a GIN
+index and serializes board writes by locking the workspace row. Agent requests
+and event sequence numbers persist in SQL. Clients keep their own cursors.
+Presence and notifications are local to the application process.
 
 Production configuration includes the public origin, database connection,
-Google credentials and redirect settings, session secrets, registration
+Google credentials and redirect settings, operator addresses, registration
 policy, and storage settings. Keep secrets outside the repository. Plan
 backups and restoration for database state and asset bytes together.
 

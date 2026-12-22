@@ -25,51 +25,54 @@ same Rust application services and access checks.
    resource permissions, and granted scopes. Record both the agent connection
    and the authorizing user on writes.
 
-Proposed scopes are `knowledge:read`, `knowledge:write`, `assets:write`,
-`requests:manage`, and `automations:manage`. Limit subscriptions and
-background work to the same access. A user can inspect and disconnect a client.
+Every connection has `knowledge:read` for everything the user can see in
+one workspace, including private items. Optional scopes are `knowledge:write`,
+`assets:write`, `requests:manage`, and `automations:manage`. File downloads use
+read access. Uploads require the file scope.
+
+OAuth uses authorization codes with S256 PKCE. The resource parameter is the
+absolute MCP URL. Access tokens last one hour and refresh tokens rotate on
+use with a 30-day renewal window. Reusing an old refresh token revokes the
+connection. Clients without OAuth can use a manual 90-day Bearer token from
+the Agents panel. Disconnecting stops the rules, cancels assigned unfinished
+work and preserves completed results.
 
 ## Tool design
 
-Expose useful operations in the vocabulary of the workspace. Agents should
-be able to request a compact overview before fetching individual documents
-or images. Return stable IDs, revision information, and links back into the
-web application. Offer MCP resources for readable boards, documents, and
-request context where the client supports them.
+Start with `get_workspace` and use `search` with `kind: "board"` to find
+boards. `tools/list` reflects the granted scopes. Clients can read item
+resources at `mind://item/<id>` and files at `mind://asset/<id>`.
 
-These are proposed tool names. The interfaces should be tested against real
-agent workflows before their schemas are frozen.
-
-| Intent | Example tools |
+| Intent | Tools |
 |---|---|
-| Discover and search | `list_boards`, `search`, `get_context` |
-| Inspect knowledge | `get_item`, `get_board`, `get_relations`, `get_changes` |
-| Create and edit | `create_board`, `create_item`, `update_blocks`, `update_properties` |
-| Arrange and connect | `place_items`, `connect_items`, `layout_selection` |
-| Add evidence | `attach_asset`, `add_source` |
-| Maintain and recover | `archive_item`, `get_history`, `restore_revision` |
+| Discover and search | `get_workspace`, `search` |
+| Inspect knowledge | `get_item`, `get_board`, `get_collection` |
+| Create and edit | `create_item`, `update_item`, `edit_collection` |
+| Place, move, remove and connect | `apply_changes` |
+| Upload files | `upload_asset` |
+| Inspect and recover revisions | `get_history`, `restore_revision` |
 | Handle requests | `list_requests`, `claim_request`, `resolve_request` |
 | Configure automation | `list_rules`, `create_rule`, `disable_rule` |
 
-Support batches for related items and connections. Return the affected IDs and
-revision. Make retries safe by recognizing repeated operation IDs. A stale
-request to replace an edited section should return fresh context for review.
-Keep manual positions unless the requested operation explicitly changes them.
+Use `create_item` with `kind: "board"` for a nested board. Omit coordinates
+to place an item beside the existing cards. Use `apply_changes` for a single
+transaction containing multiple placements and connections. Reuse an
+`operation_id` UUID when retrying the same creation or batch. Read the
+latest version before `update_item` or `restore_revision`. Replacing a
+document's text also replaces its rich formatting and inline references.
 
 ## From a selection to a request
 
 Suppose a user selects three cards and asks an agent to compare the sources.
-Keep the instruction with the selected item and placement IDs, board ID,
-revision, and any relevant text anchors or area bounds. The user can preview
-the scope and optionally include a screenshot. A screenshot supplements the
-structured selection.
+MIND saves the instruction with the board ID, version, selected placement
+IDs, and any selected text. The user can include a screenshot of the visible
+selection.
 
 Save the request before notifying subscribers. A connected agent can claim
 the request, read current context, add a comparison document beside the
-selection, and resolve the request with a link to the result. If the selection
-has changed, provide the difference since the captured revision. If permissions
-have changed, exclude unavailable material and stop work that is no longer
-authorized.
+selection, and resolve the request with a link to the result. Compare the
+captured version to the current board before editing. A request disappears
+from the agent's queue if a selected placement is removed or inaccessible.
 
 ## Events and delivery
 
@@ -87,12 +90,12 @@ revision. A resource notification alone does not guarantee an agent turn.
 When no suitable agent is listening, keep the request pending and show that
 state in the UI.
 
-Use events such as `agent.requested`, `bookmark.created`, and
-`item.added_to_column`. Persist delivery intent with the triggering change,
-deduplicate retries by event ID, and recheck grants before delivery. Send
-references with minimal context so the recipient retrieves the current
-authorized content. For webhook delivery, verify the destination and sign
-deliveries according to the agreed profile.
+MIND supports live resource updates via `subscriptions/listen` and polling
+for `agent.requested` through `events/list` and `events/poll`. Supply
+`board_id` in the event arguments. The first poll returns a cursor. Save
+each new cursor and use `list_requests` to pick up earlier pending work.
+Events carry the board and request IDs. Claim the request before acting.
+Delivery through host-specific webhooks is outside this interface.
 
 ## Rules
 
@@ -101,7 +104,7 @@ a rule. A rule identifies a trigger, a scope or filter, an instruction, and
 an authorized subscriber. For example, adding a bookmark to the Research
 column can request a summary and a source card.
 
-Record which rule produced each request. Prevent the rule from triggering
-itself on its own output. Allow disabling a rule and cancelling pending work.
-MIND evaluates triggers and tracks results. An external agent executes the
-instruction.
+For each rule choose **Only mine** or **Everyone on this board**. Rules
+respond to visible human additions and moves into the chosen destination.
+Agent edits never trigger another request. A rule queues work in the same
+transaction as the triggering edit. An external agent executes the instruction.

@@ -9,10 +9,10 @@ at any point and hand a selection back for further work.
 
 ## Home and navigation
 
-Each workspace opens on its own infinite home board. Start with a loose note
-or a pasted link. Nest boards to give a topic more room. Folders and tags
-are optional. A user can organize a whole workspace without creating a project
-or choosing a taxonomy.
+Each workspace opens on its own infinite home board. A new board starts empty
+with just the tools. Double-click to make a note or paste a link. Nest boards
+to give a topic more room. Folders and tags are optional. A user can organize
+a whole workspace without creating a project or choosing a taxonomy.
 
 Use the workspace switcher to move between personal and organization spaces.
 Breadcrumbs, direct links, and a keyboard-accessible command palette make
@@ -35,6 +35,12 @@ bookmarks with previews, documents, nested boards, and structured records.
 Users and agents can extend records with properties and relations. One item
 can appear in a document, on multiple boards, and in a collection. Moving its
 card on one board leaves its other placements alone.
+
+Select cards and choose **Create collection from selection** or open an
+existing collection and choose **Add cards**. A collection can also include
+items matching any of its tags. Removing a card from the collection leaves
+the original on the board. In a document, **Link a card** inserts a live
+reference and creates a backlink on the card.
 
 ### Editing expectations
 
@@ -86,6 +92,8 @@ group. Keep the viewport steady while others edit. Respect reduced motion,
 keyboard navigation, and light, dark, and system themes. Preserve the original
 colors of imported artwork and screenshots.
 
-Desktop is the primary editing surface. Mobile supports viewing shared work,
-capturing links, images and notes, and making basic edits. The initial product
-assumes a server connection. Hosted access is free during development.
+The interface supports English and Russian. Switch languages from the
+sign-in screen or the account menu. Desktop is the primary editing surface.
+Mobile supports viewing shared work, capturing links, images and notes, and
+making basic edits. The initial product assumes a server connection. Hosted
+access is free during development.

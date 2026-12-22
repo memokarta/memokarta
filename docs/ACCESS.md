@@ -2,29 +2,33 @@
 
 [Overview](../README.md) · [Architecture](../ARCHITECTURE.md) · [Agent access](MCP.md)
 
-The product starts with Google sign-in, invite-only registration, and private
-or restricted boards inside shared workspaces. The detailed role matrix,
-initial operator setup, and link defaults below are proposed starting policies.
+Production uses Google sign-in and invite-only registration by default.
+Every user has a personal workspace and can join organizations with
+independent roles.
 
 ## Sign-in and invitations
 
-Use [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
-for browser sign-in. Verify the provider response on the server. Associate
-the verified issuer and subject with an internal user ID. Email is useful
-for matching an invitation and can change over time.
+The [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
+callback verifies the provider response on the server. A MIND user has a
+stable ID. A separate identity links the issuer and subject to that user.
+Only one Google identity can be linked to an account. A verified email change
+updates the contact address. Matching email alone never joins two accounts.
 
-- Start with invite-only registration. Provision the initial operator through
-  an explicitly configured invitation. Avoid a public first-user setup path.
-- Check admission before creating an account. Bind invitations to a verified
-  address, give them an expiry, and allow revocation. Consume them once.
+- Set `MIND_OPERATORS` to a comma-separated list of email addresses that can
+  register without an invitation. This grants no access to other workspaces.
+- Owners and admins create a link for a verified email and role, then share it
+  manually. The link expires in seven days. It can be revoked and works once.
+  Reissuing a link invalidates the previous one.
 - Keep account admission distinct from organization membership. An organization
   invite can admit a new user and grant the specified role on acceptance.
   Signing in alone never joins an organization.
-- Support open registration later through a deployment setting. Opening
-  registration leaves workspace membership and content visibility unchanged.
+- `MIND_OPEN_REGISTRATION=true` allows registration without changing
+  workspace membership or content visibility.
 - Create a personal workspace and home board once per user. Repeated sign-ins
   must return to the same account. Use revocable server-side sessions and
-  secure browser cookies. Provide profile and session management.
+  secure browser cookies. Users can inspect and end sessions in account settings.
+- Development accounts require `MIND_LOCAL_AUTH=true` with both the listener
+  and browser origin on loopback. Production rejects this mode.
 
 ## Workspace boundaries
 
@@ -74,9 +78,11 @@ A permitted user can create a revocable link for a board or document. A
 recipient can view it without an account. The share dialog offers an explicit
 choice to include nested boards, with a preview of the resulting scope.
 
-Default to the selected resource alone. Including nested boards covers only
-content the issuer can share. A private or restricted child requires a separate
-authorization decision. Ordinary links to other items never make them public.
+By default a board link includes its own placed cards and documents.
+Nested boards require explicit inclusion. Private and restricted children
+and references owned by other boards are excluded. Restricting an item
+revokes public links issued for it or its descendants. Ordinary links to
+other items never make them public.
 Check the share grant on each request, including asset downloads. Serve a
 filtered read-only representation without edit history, live room access,
 agent requests, or private metadata.
