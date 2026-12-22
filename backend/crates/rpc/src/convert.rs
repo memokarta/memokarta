@@ -105,6 +105,54 @@ impl From<CardField> for d::CardField {
     }
 }
 
+impl From<d::CardNote> for CardNote {
+    fn from(note: d::CardNote) -> Self {
+        Self {
+            id: note.id,
+            kind: note.kind,
+            text: note.text,
+            attribution: note.attribution,
+            source_url: note.source_url,
+            source_label: note.source_label,
+            resolved: note.resolved,
+            anchor: note
+                .anchor
+                .map(|anchor| NoteAnchor {
+                    target: anchor.target,
+                    line: anchor.line,
+                    quote: anchor.quote,
+                    detached: anchor.detached,
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        }
+    }
+}
+
+impl From<CardNote> for d::CardNote {
+    fn from(note: CardNote) -> Self {
+        Self {
+            id: note.id,
+            kind: note.kind,
+            text: note.text,
+            attribution: note.attribution,
+            source_url: note.source_url,
+            source_label: note.source_label,
+            resolved: note.resolved,
+            anchor: note
+                .anchor
+                .into_option()
+                .map(|anchor| d::NoteAnchor {
+                    target: anchor.target,
+                    line: anchor.line,
+                    quote: anchor.quote,
+                    detached: anchor.detached,
+                }),
+        }
+    }
+}
+
 impl From<d::TextDiff> for TextDiff {
     fn from(diff: d::TextDiff) -> Self {
         Self {
@@ -148,6 +196,11 @@ impl From<d::Content> for Content {
                 .map(Into::into)
                 .collect(),
             composition: content.composition,
+            notes: content
+                .notes
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             diff: content.diff.map(TextDiff::from).into(),
             rows: content
                 .rows
@@ -179,6 +232,11 @@ impl From<Content> for d::Content {
                 .map(Into::into)
                 .collect(),
             composition: content.composition,
+            notes: content
+                .notes
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             diff: content.diff.into_option().map(Into::into),
             rows: content
                 .rows
@@ -217,6 +275,8 @@ impl From<d::CollectionPreview> for CollectionPreview {
 
 pub(crate) fn item(value: d::Item, user: &str) -> Item {
     Item {
+        note_count: value.note_count,
+        open_actions: value.open_actions,
         has_diff: value.has_diff,
         master: value
             .master

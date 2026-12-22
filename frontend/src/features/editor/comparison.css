@@ -110,7 +110,6 @@
 .comparison-line {
   display: flex;
   height: 21px;
-  padding-right: 14px;
   background: color-mix(in srgb, var(--change, transparent) 9%, transparent);
 }
 .comparison-gutter {
@@ -131,6 +130,18 @@
   width: 3ch;
   text-align: center;
 }
+.comparison-markers {
+  position: sticky;
+  right: 0;
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  min-width: 27px;
+  margin-left: auto;
+  padding-inline: 3px;
+  background: color-mix(in srgb, var(--change, transparent) 9%, var(--surface));
+}
+
 .comparison-line code {
   white-space: pre;
   font: inherit;

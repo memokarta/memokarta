@@ -28,6 +28,7 @@ pub(crate) async fn project(
 
     let user = &actor.user().id;
     let mut layout = layout(&board.state)?;
+    board.content.notes.clear();
     let items = store.visible_children(&board, user).await?;
     let allowed: HashSet<_> = items.iter().map(|item| &item.id).collect();
 
@@ -37,7 +38,7 @@ pub(crate) async fn project(
     let mut ancestors = Vec::new();
 
     while !parent.is_empty() {
-        let ancestor = store
+        let mut ancestor = store
             .visible_item(
                 &board.workspace_id,
                 user,
@@ -45,6 +46,7 @@ pub(crate) async fn project(
             )
             .await?;
 
+        ancestor.content.notes.clear();
         parent.clone_from(&ancestor.parent);
         ancestors.push(ancestor);
     }
@@ -62,6 +64,8 @@ pub(crate) async fn project(
 
 pub(crate) fn advance(item: &mut Item) {
     item.has_diff = item.content.diff.is_some();
+    item.note_count = item.content.notes.len() as u32;
+    item.open_actions = item.content.open_actions();
     item.version += 1;
     item.updated_at = now();
 }
@@ -270,7 +274,7 @@ impl App {
         actor: &Actor,
         id: &str,
         version: u32,
-        patch: ContentPatch,
+        mut patch: ContentPatch,
         markdown: Option<&str>,
     ) -> Result<Item> {
         if markdown.is_none() && patch == ContentPatch::default() {
@@ -303,12 +307,16 @@ impl App {
                 ));
             }
 
-            (item.state, item.content.text) = from_markdown(source)?;
+            let (state, text) = from_markdown(source)?;
+            item.state = state;
+            patch.text = Some(text);
         }
 
-        if item.master.is_some() {
-            let next = patch.merge(item.content.clone());
+        let mut next = patch.merge(item.content.clone());
+        next.prepare_notes(Some(&item.content))?;
 
+        if item.master.is_some() {
+            item.content.notes.clone_from(&next.notes);
             item.content.color.clone_from(&next.color);
             item.content
                 .composition
@@ -316,11 +324,11 @@ impl App {
 
             if item.content != next {
                 return Err(Error::Invalid(
-                    "A snapshot accepts only composition and color",
+                    "A snapshot accepts only composition, color and notes",
                 ));
             }
         } else {
-            item.content = patch.merge(item.content);
+            item.content = next;
         }
 
         item.content.validate(&item.kind)?;
@@ -388,7 +396,7 @@ impl App {
         }
 
         item.state = state;
-        item.content.text = text;
+        item.content.edit_text(text);
         item.content.validate(&item.kind)?;
         advance(&mut item);
 

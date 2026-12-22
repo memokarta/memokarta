@@ -233,6 +233,7 @@ export function Details({
 
       const expected = {
         ...initial,
+        notes: latest.notes,
         title: latest.title,
         text: textLive ? latest.text : initial.text,
       }

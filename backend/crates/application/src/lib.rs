@@ -84,6 +84,8 @@ async fn provision(
 
     let board = Item {
         has_diff: false,
+        note_count: 0,
+        open_actions: 0,
         master: None,
         id: workspace.home.clone(),
         workspace_id: workspace.id.clone(),

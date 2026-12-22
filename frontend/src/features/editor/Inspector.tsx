@@ -21,6 +21,7 @@ export type InspectorProps = {
   boardId: string
   workspaceId: string
   editable: boolean
+  initialNotes?: boolean
   close: () => void
   open: (item: Item) => void
 }
@@ -77,7 +78,7 @@ function TextEditor(props: EditorProps) {
     <ItemSheet {...props} live={live} focusBody={() => input.current?.focus()}>
       <PlainText
         inputRef={input}
-        focusOnOpen={!props.item.hasDiff}
+        focusOnOpen={!props.item.hasDiff && !props.initialNotes}
         doc={live.doc}
         editable={live.enabled}
         checklist={props.item.kind === 'checklist'}
@@ -120,7 +121,7 @@ export function Inspector(props: InspectorProps) {
 
   useEffect(() => {
     if (boardItem && data?.item && boardItem.version > data.item.version &&
-      (boardItem.hasDiff || data.item.hasDiff)) {
+      (boardItem.hasDiff || data.item.hasDiff || boardItem.noteCount || data.item.noteCount)) {
       void refetch()
     }
   }, [boardItem, data?.item, refetch])

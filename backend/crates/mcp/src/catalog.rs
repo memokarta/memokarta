@@ -31,8 +31,16 @@ pub(crate) fn list(request: Catalog) -> Value {
             }}
         }),
         json!({
+            "kind":"record",
+            "use":"Attach notes to any card. Use info for context or action for a resolvable task. Supply attribution and a source_url with optional source_label. For a line note add anchor with target text, before or after and a one-based line number in that version. MIND captures the quote. get_item returns note IDs and flags detached lines. update_item replaces content.notes as a list, so preserve existing entries and IDs. set_note_resolved resolves or reopens one action. Board summaries show note_count and open_actions.",
+            "content":{"title":"Checklist","text":"First step\nSecond step","notes":[
+                {"kind":"info","text":"See the guide","source_url":"https://example.org/guide","source_label":"Guide"},
+                {"kind":"action","text":"Confirm this step","anchor":{"target":"text","line":2}}
+            ]}
+        }),
+        json!({
             "kind":"derivative",
-            "use":"Read-only snapshot of a record or note at its current version. Use get_item first. Only the displayed field order, subset and color are editable. A later master edit leaves the copy unchanged.",
+            "use":"Read-only snapshot of a record or note at its current version. Use get_item first. Only the displayed field order, subset and color are editable. A snapshot has its own notes. A later master edit leaves the copy unchanged.",
             "master":{"id":"<master item UUID>","version":1},
             "content":{"composition":["Status","Version"]}
         }),

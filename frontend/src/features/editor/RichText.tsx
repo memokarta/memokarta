@@ -38,6 +38,7 @@ import {
 import { useText } from '@/lib/locale'
 import { Search } from '../search/Search'
 import { CardReference } from './CardReference'
+import { DocumentMarkers } from './DocumentMarkers'
 import { CodeBlocks } from './codeBlocks'
 import { SyntaxInput } from './SyntaxInput'
 
@@ -304,11 +305,14 @@ export function RichText({ editor, workspaceId, itemId }: Props) {
       {editor.isEditable && (
         <FormatBar editor={editor} link={() => setLinking(true)} />
       )}
-      <EditorContent
-        editor={editor}
-        className="document-text"
-        data-empty={empty}
-      />
+      <div className="document-body">
+        <DocumentMarkers editor={editor} />
+        <EditorContent
+          editor={editor}
+          className="document-text"
+          data-empty={empty}
+        />
+      </div>
       {linking && (
         <Search
           workspaceId={workspaceId}

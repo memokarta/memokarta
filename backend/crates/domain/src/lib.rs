@@ -4,6 +4,7 @@ mod board;
 mod error;
 mod fields;
 mod mcp;
+mod notes;
 
 pub use account::*;
 pub use blocks::*;
@@ -11,6 +12,7 @@ pub use board::*;
 pub use error::*;
 pub use fields::*;
 pub use mcp::*;
+pub use notes::*;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

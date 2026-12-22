@@ -1,0 +1,310 @@
+.item-actions .item-notes-trigger {
+  gap: 5px;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.notes-popover {
+  z-index: 65;
+  width: min(390px, 100vw - 20px);
+  max-height: min(65dvh, var(--radix-popover-content-available-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--float-shadow);
+  border: 1px solid var(--line);
+}
+
+.notes-popover .note-source input[type='url'] {
+  grid-area: 2 / 1 / 3 / 3;
+}
+
+.noted-text:focus-within
+  .note-line[data-caret='true']
+  .line-note:not([data-marker]) {
+  opacity: 0.6;
+}
+
+.card-discussion,
+.note-form,
+.card-note {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.card-discussion h3 {
+  font-weight: 600;
+}
+
+.card-discussion summary {
+  cursor: pointer;
+  color: var(--subtle);
+  padding-block: 4px;
+}
+
+.card-note {
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--soft);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.card-note + .card-note {
+  margin-top: 3px;
+}
+
+.card-note p {
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.note-heading,
+.note-actions,
+.note-kinds,
+.note-kinds button,
+.note-quote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.note-heading {
+  flex-wrap: wrap;
+  color: var(--subtle);
+  font-size: 12px;
+}
+
+.note-heading strong {
+  font-weight: 600;
+}
+
+.card-note[data-kind='action'] .note-heading > :is(strong, svg) {
+  color: var(--danger);
+}
+
+.card-note[data-kind='info'] .note-heading > :is(strong, svg) {
+  color: var(--blue);
+}
+
+.note-heading .block-source {
+  color: var(--blue);
+  margin-left: auto;
+}
+
+.note-actions {
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.note-actions > button:first-child[data-size='sm'] {
+  margin-right: auto;
+}
+
+.note-actions button {
+  height: 28px;
+  font-size: 12px;
+}
+
+.note-actions > button:not(:first-child) {
+  color: var(--subtle);
+}
+
+.note-kinds {
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+
+.note-kinds button {
+  padding: 5px 9px;
+  font-weight: 540;
+  color: var(--subtle);
+  border-radius: 7px;
+}
+
+.note-kinds [aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--field-shadow);
+}
+
+.note-kinds [aria-pressed='true']:first-child svg {
+  color: var(--blue);
+}
+
+.note-kinds [aria-pressed='true']:last-child svg {
+  color: var(--danger);
+}
+
+.note-quote {
+  flex: 1;
+  padding: 5px 10px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  border-left: 2px solid var(--line-strong);
+  border-radius: 2px 6px 6px 2px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.note-quote b {
+  flex-shrink: 0;
+  font-weight: 550;
+  color: var(--subtle);
+}
+
+.note-quote span {
+  font-family: ui-monospace, monospace;
+}
+
+button.note-quote:hover {
+  border-color: var(--blue);
+}
+
+.note-source {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.note-form :is(textarea, input) {
+  padding: 8px 10px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.note-form textarea {
+  min-height: 68px;
+}
+
+.document-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.document-markers {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 21px;
+}
+
+.document-markers > div {
+  position: absolute;
+  transform: translateY(-50%);
+}
+
+.document-markers + .document-text {
+  margin-right: 28px;
+}
+
+.document-markers:hover .line-note {
+  opacity: 1;
+}
+
+.noted-text {
+  position: relative;
+  flex: 1 0 160px;
+  min-width: 0;
+  margin-right: 28px;
+  padding-bottom: 24px;
+  font-size: 16px;
+  line-height: 1.65;
+  tab-size: 4;
+}
+
+.note-mirror,
+.noted-text > textarea {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font: inherit;
+  letter-spacing: inherit;
+  tab-size: inherit;
+}
+
+.noted-text[data-review='false'] .note-mirror {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.noted-text > textarea {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.note-line {
+  position: relative;
+}
+
+.line-note {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  opacity: 0;
+  position: relative;
+  cursor: pointer;
+  color: var(--subtle);
+  border-radius: 4px;
+}
+
+.note-line .line-note {
+  visibility: visible;
+  pointer-events: auto;
+  position: absolute;
+  right: -27px;
+  height: 25px;
+}
+
+.comparison-line:hover .line-note,
+.note-line:hover .line-note,
+.line-note[data-marker],
+.line-note:is([aria-pressed='true'], :hover, :focus-visible) {
+  opacity: 1;
+  color: var(--blue);
+  background: var(--wash);
+}
+
+.line-note[data-marker] {
+  color: var(--blue);
+  font-weight: 650;
+}
+
+.line-note[data-marker='action'] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
+}
+
+.line-note[data-marker='resolved'] {
+  color: var(--subtle);
+}
+
+.comparison-line:has(.line-note[aria-pressed='true']),
+.note-line:has(.line-note[aria-pressed='true']) {
+  background: var(--wash);
+}
+
+@media (max-width: 620px) {
+  .note-kinds button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+}
+
+@media (hover: none) {
+  .line-note:not([data-marker]) {
+    opacity: 0.6;
+  }
+}

@@ -9,6 +9,7 @@ import { boardApi } from '@/lib/api'
 import { ActionSnackbar } from '@/lib/notice'
 import { useOfflineWarning } from '@/lib/live'
 import { useText } from '@/lib/locale'
+import { NotedText } from './LineNotes'
 import { documentFrom, patchText, synchronize, type SyncStatus } from './crdt'
 
 export function PlainText({
@@ -27,6 +28,7 @@ export function PlainText({
   finish?: () => void
 }) {
   const t = useText()
+  const [caret, setCaret] = useState(1)
   const text = doc.getText('text')
   const value = useSyncExternalStore(
     (notify) => {
@@ -37,13 +39,18 @@ export function PlainText({
     () => text.toString(),
   )
 
-  return (
+  const input = (
     <textarea
       ref={inputRef}
       rows={8}
       className="nodrag nowheel nopan"
       autoFocus={focusOnOpen && (!!finish || editable)}
       onBlur={finish}
+      onSelect={finish ? undefined : (event) => {
+        const { selectionStart, value } = event.currentTarget
+
+        setCaret(value.slice(0, selectionStart).split('\n').length)
+      }}
       onKeyDown={(event) => {
         if (!finish || event.nativeEvent.isComposing) return
 
@@ -69,6 +76,10 @@ export function PlainText({
       readOnly={!editable}
       onChange={(event) => patchText(text, event.target.value)}
     />
+  )
+
+  return finish ? input : (
+    <NotedText value={value} caret={caret}>{input}</NotedText>
   )
 }
 

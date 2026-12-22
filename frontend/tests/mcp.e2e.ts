@@ -233,6 +233,7 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     'list_blocks',
     'restore_revision',
     'search',
+    'set_note_resolved',
     'update_item',
   ])
   expect((await tool('get_workspace')).workspace.home).toBe(boardId)
@@ -310,6 +311,7 @@ test('manual MCP tokens grant file access separately and stop live updates on re
 
   expect(tools).toContain('upload_asset')
   expect(tools).not.toContain('create_item')
+  expect(tools).not.toContain('set_note_resolved')
 
   const base64 = Buffer.from('Research notes').toString('base64')
   const upload = await tool('upload_asset', { name: 'notes.txt', base64 })
@@ -1181,4 +1183,89 @@ test('document code uses language aliases, preserves source and falls back to pl
   await expect(language).toHaveValue('ts')
   expect(await code.textContent()).toBe(source)
   expect((await tool('get_item', { id })).item.content.text).toBe(source)
+})
+
+test('MCP notes keep their source lines, counts and citations through patches', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, rejected, boardId } = await connect(page)
+  const { item_id: id } = await tool('create_item', {
+    board_id: boardId,
+    kind: 'record',
+    content: {
+      title: 'Versioned card',
+      text: 'Intro\nText',
+      diff: { before: 'left', after: 'first\nsecond' },
+      notes: [
+        { kind: 'info', text: 'Read this', anchor: { target: 'text', line: 2 } },
+        { kind: 'action', text: 'Verify left', anchor: { target: 'before', line: 1 } },
+        {
+          kind: 'action',
+          text: 'Check the number',
+          attribution: 'Alex',
+          source_label: 'Source',
+          source_url: 'https://example.org/details',
+          anchor: { target: 'after', line: 2 },
+        },
+      ],
+    },
+  })
+  const get = async () => (await tool('get_item', { id })).item
+  const original = await get()
+  const notes = original.content.notes
+  const summary = (await tool('get_board', { id: boardId })).board.items[0]
+
+  expect(notes[0].anchor.quote).toBe('Text')
+  expect(notes[1].anchor.quote).toBe('left')
+  expect(notes[2].anchor.quote).toBe('second')
+  expect(summary).toMatchObject({ open_actions: 2, note_count: 3 })
+  expect(summary.content.notes).toBeUndefined()
+  expect((await tool('search', { query: 'Check the number' })).items[0].id).toBe(id)
+
+  for (const note of [
+    { ...notes[0], resolved: true },
+    { ...notes[0], kind: 'invalid' },
+    { ...notes[0], source_url: 'javascript:alert()' },
+    { ...notes[1], anchor: { target: 'after', line: 12 } },
+    { ...notes[1], anchor: { target: 'before', line: 1, quote: 'stale' } },
+  ]) {
+    await rejected('update_item', {
+      id,
+      version: 1,
+      content: { notes: [note] },
+    })
+  }
+
+  const toggle = { id, version: 1, note_id: notes[1].id, resolved: true }
+
+  await rejected('set_note_resolved', { ...toggle, note_id: notes[0].id })
+  expect((await tool('set_note_resolved', toggle)).open_actions).toBe(1)
+  await rejected('set_note_resolved', toggle)
+  await tool('update_item', {
+    id,
+    version: 2,
+    content: {
+      text: 'New\nIntro\nText',
+      diff: { before: 'different', after: 'first\nnew\nsecond' },
+    },
+  })
+
+  const moved = (await get()).content.notes
+
+  expect(moved[0].anchor).toMatchObject({ line: 3, quote: 'Text' })
+  expect(moved[1].resolved).toBe(true)
+  expect(moved[1].anchor).toMatchObject({ line: 1, detached: true, quote: 'left' })
+  expect(moved[2]).toEqual({ ...notes[2], anchor: { ...notes[2].anchor, line: 3 } })
+  expect((await tool('set_note_resolved', {
+    ...toggle,
+    version: 3,
+    resolved: false,
+  })).open_actions).toBe(2)
+  await tool('update_item', { id, version: 4, content: { diff: {} } })
+  expect((await get()).content.notes[2].anchor.detached).toBe(true)
+  await tool('update_item', { id, version: 5, content: { notes: [] } })
+  expect((await get()).open_actions).toBe(0)
 })

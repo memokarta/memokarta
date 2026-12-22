@@ -61,6 +61,8 @@ fn item(row: &AnyRow) -> Result<Item> {
     let content = stored_content(row)?;
 
     Ok(Item {
+        note_count: content.notes.len() as u32,
+        open_actions: content.open_actions(),
         has_diff: content.diff.is_some(),
         content,
         master: version.map(|value| CardMaster {
@@ -90,6 +92,7 @@ fn item(row: &AnyRow) -> Result<Item> {
 fn summary(row: &AnyRow) -> Result<Item> {
     let mut entry = item(row)?;
     entry.content.diff = None;
+    entry.content.notes.clear();
 
     Ok(entry)
 }
@@ -124,6 +127,15 @@ fn searchable(content: &Content) -> String {
             field.value.as_str(),
             field.source_label.as_str(),
             field.source_url.as_str(),
+        ]);
+    }
+
+    for note in &content.notes {
+        fields.extend([
+            note.text.as_str(),
+            note.attribution.as_str(),
+            note.source_label.as_str(),
+            note.source_url.as_str(),
         ]);
     }
 

@@ -331,7 +331,8 @@
   padding: 4px 0 24px;
 }
 
-.item-page > textarea {
+.item-page > textarea,
+.noted-text > textarea {
   flex: 1 0 160px;
   width: 100%;
   resize: none;

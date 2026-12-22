@@ -125,6 +125,40 @@ impl BoardService for Boards {
         })
     }
 
+    async fn set_notes<'a>(
+        &'a self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, SetNotesRequest>,
+    ) -> ServiceResult<impl connectrpc::Encodable<SetNotesResponse> + Send + use<'a>> {
+        let session = session(&ctx)?;
+        let input = request.to_owned_message();
+        let item = self
+            .0
+            .patch(
+                &domain::Actor::Human(session.user.clone()),
+                &input.id,
+                input.version,
+                domain::ContentPatch {
+                    notes: Some(
+                        input
+                            .notes
+                            .into_iter()
+                            .map(Into::into)
+                            .collect(),
+                    ),
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .map_err(failure)?;
+
+        Response::ok(SetNotesResponse {
+            item: convert::item(item, &session.user.id).into(),
+            ..Default::default()
+        })
+    }
+
     async fn update_item<'a>(
         &'a self,
         ctx: RequestContext,

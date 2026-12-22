@@ -9,6 +9,7 @@ service BoardService {
   rpc ApplyChanges(ApplyChangesRequest) returns (ApplyChangesResponse);
   rpc GetItem(GetItemRequest) returns (GetItemResponse);
   rpc UpdateItem(UpdateItemRequest) returns (UpdateItemResponse);
+  rpc SetNotes(SetNotesRequest) returns (SetNotesResponse);
   rpc Search(SearchRequest) returns (SearchResponse);
   rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
   rpc Restore(RestoreRequest) returns (RestoreResponse);
@@ -31,6 +32,25 @@ message Content {
   repeated CardField fields = 9;
   repeated string composition = 10;
   TextDiff diff = 11;
+  repeated CardNote notes = 12;
+}
+
+message CardNote {
+  string id = 1;
+  string kind = 2;
+  string text = 3;
+  string attribution = 4;
+  string source_url = 5;
+  string source_label = 6;
+  bool resolved = 7;
+  NoteAnchor anchor = 8;
+}
+
+message NoteAnchor {
+  string target = 1;
+  uint32 line = 2;
+  string quote = 3;
+  bool detached = 4;
 }
 
 message TextDiff {
@@ -87,6 +107,8 @@ message Item {
   CollectionPreview collection = 13;
   CardMaster master = 14;
   bool has_diff = 15;
+  uint32 note_count = 16;
+  uint32 open_actions = 17;
 }
 
 message CollectionPreview {
@@ -189,6 +211,16 @@ message UpdateItemRequest {
 }
 
 message UpdateItemResponse {
+  Item item = 1;
+}
+
+message SetNotesRequest {
+  string id = 1;
+  uint32 version = 2;
+  repeated CardNote notes = 3;
+}
+
+message SetNotesResponse {
   Item item = 1;
 }
 

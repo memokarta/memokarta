@@ -45,6 +45,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
 
     const next = new URLSearchParams(params)
 
+    next.delete('notes')
     next.set('item', id)
     setParams(next)
   }
@@ -53,6 +54,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
     const next = new URLSearchParams(params)
 
     next.delete('item')
+    next.delete('notes')
     setParams(next, { replace: true })
   }
 
@@ -184,6 +186,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
       {itemId && (
         <Inspector
           key={itemId}
+          initialNotes={params.has('notes')}
           id={itemId}
           boardItem={board.items.find((item) => item.id === itemId)}
           boardId={boardId}

@@ -615,3 +615,28 @@
   .collection-preview { gap: 0; }
   .collection-mark { width: 18px; height: 18px; border-radius: 5px; }
 }
+
+.react-flow__node-card .action-badge {
+  position: absolute;
+  z-index: 1;
+  top: -11px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 23px;
+  padding: 2px 7px;
+  border: 1px solid color-mix(in srgb, var(--danger) 36%, var(--surface));
+  border-radius: 20px;
+  color: var(--danger);
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--field-shadow);
+}
+
+.react-flow__node-card .action-badge:is(:hover, :focus-visible) {
+  border-color: currentColor;
+  box-shadow: var(--node-shadow);
+}

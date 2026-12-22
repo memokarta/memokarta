@@ -30,6 +30,9 @@ import { BlockSummary } from '../board/BlockFace'
 import { Privacy, Sharing } from '../sharing/Sharing'
 import type { useLiveText } from './Body'
 import { Collection } from './Collection'
+import { NotesPopover } from './CardNotes'
+import { LineNotes, NotedText } from './LineNotes'
+import { useCardNotes } from './useCardNotes'
 import type { InspectorProps, SheetControls } from './Inspector'
 import { Backlinks, Details, RevisionList } from './ItemPanels'
 import './item-sheet.css'
@@ -95,6 +98,7 @@ export function ItemSheet({
   refresh,
   backlinks,
   detailsKey,
+  initialNotes,
   live,
   focusBody,
   children,
@@ -107,6 +111,7 @@ export function ItemSheet({
   const latest =
     boardItem && boardItem.version > item.version ? boardItem : item
   const enabled = live?.enabled ?? editable
+  const discussion = useCardNotes({ item, boardId, initialNotes })
   const document = item.kind === 'document'
   const collection = item.kind === 'collection'
   const hasBody = !!live || collection
@@ -152,6 +157,9 @@ export function ItemSheet({
         </div>
         <SaveState editable={editable} live={live} title={title} />
         <div className="item-actions">
+          {(enabled || discussion.notes.length > 0) && (
+            <NotesPopover discussion={discussion} editable={enabled} />
+          )}
           {canShare && (
             <Button
               size="sm"
@@ -224,86 +232,95 @@ export function ItemSheet({
           )}
         </div>
       )}
-      <div className="item-scroll">
-        <div className="item-page">
-          <div className="item-title" data-value={title.value}>
-            <textarea
-              aria-label={
-                document
-                  ? t('Document title', 'Название документа')
-                  : t('Title', 'Название')
-              }
-              placeholder={t('Untitled', 'Без названия')}
-              rows={1}
-              maxLength={256}
-              readOnly={!enabled || !!item.master}
-              value={title.value}
-              onChange={(event) =>
-                title.edit(event.target.value.replace(/[\r\n]+/g, ' '))
-              }
-              onBlur={title.save}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                  event.preventDefault()
-
-                  if (focusBody) focusBody()
-                  else event.currentTarget.blur()
+      <LineNotes
+        value={{
+          editable: enabled,
+          selected: discussion.selected,
+          markers: discussion.markers,
+          select: discussion.showLine,
+        }}
+      >
+        <div className="item-scroll">
+          <div className="item-page">
+            <div className="item-title" data-value={title.value}>
+              <textarea
+                aria-label={
+                  document
+                    ? t('Document title', 'Название документа')
+                    : t('Title', 'Название')
                 }
-              }}
-            />
-          </div>
-          {item.master && latest.content!.text && (
-            <p className="mb-3 whitespace-pre-wrap break-words">{latest.content!.text}</p>
-          )}
-          <BlockSummary item={latest} />
-          {item.content?.diff && (
-            <Suspense fallback={<Shimmer className="mb-4 h-52 w-full" />}>
-              <TextComparison value={item.content.diff} />
-            </Suspense>
-          )}
-          {children}
-          {collection && (
-            <Collection
-              item={item}
-              workspaceId={workspaceId}
-              editable={editable}
-              open={follow}
-            />
-          )}
-          {!hasBody && (
-            <div className="item-properties stack">
-              {item.kind === 'image' && (
-                <AssetImage
-                  className="inspector-image"
-                  src={fileUrl(item.assetId)}
-                  alt={itemTitle(item, t)}
-                />
-              )}
-              {item.assetId && (
-                <Button variant="outline" asChild>
-                  <a
-                    href={fileUrl(item.assetId)}
-                    download={item.content!.title}
-                  >
-                    <Download />
-                    {t('Download', 'Скачать')}
-                  </a>
-                </Button>
-              )}
-              {item.kind === 'board' && item.id !== boardId && (
-                <Button
-                  variant="outline"
-                  onClick={() => title.leave(() => navigate('/b/' + item.id))}
-                >
-                  <ArrowUpRight />
-                  {t('Open board', 'Открыть доску')}
-                </Button>
-              )}
-              {details}
+                placeholder={t('Untitled', 'Без названия')}
+                rows={1}
+                maxLength={256}
+                readOnly={!enabled || !!item.master}
+                value={title.value}
+                onChange={(event) =>
+                  title.edit(event.target.value.replace(/[\r\n]+/g, ' '))
+                }
+                onBlur={title.save}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+
+                    if (focusBody) focusBody()
+                    else event.currentTarget.blur()
+                  }
+                }}
+              />
             </div>
-          )}
+            {item.master && latest.content!.text && (
+              <NotedText value={latest.content!.text} />
+            )}
+            <BlockSummary item={latest} />
+            {item.content?.diff && (
+              <Suspense fallback={<Shimmer className="mb-4 h-52 w-full" />}>
+                <TextComparison value={item.content.diff} />
+              </Suspense>
+            )}
+            {children}
+            {collection && (
+              <Collection
+                item={item}
+                workspaceId={workspaceId}
+                editable={editable}
+                open={follow}
+              />
+            )}
+            {!hasBody && (
+              <div className="item-properties stack">
+                {item.kind === 'image' && (
+                  <AssetImage
+                    className="inspector-image"
+                    src={fileUrl(item.assetId)}
+                    alt={itemTitle(item, t)}
+                  />
+                )}
+                {item.assetId && (
+                  <Button variant="outline" asChild>
+                    <a
+                      href={fileUrl(item.assetId)}
+                      download={item.content!.title}
+                    >
+                      <Download />
+                      {t('Download', 'Скачать')}
+                    </a>
+                  </Button>
+                )}
+                {item.kind === 'board' && item.id !== boardId && (
+                  <Button
+                    variant="outline"
+                    onClick={() => title.leave(() => navigate('/b/' + item.id))}
+                  >
+                    <ArrowUpRight />
+                    {t('Open board', 'Открыть доску')}
+                  </Button>
+                )}
+                {details}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      </LineNotes>
       <footer className="item-footer">
         <div className="item-tools">
           {sections.map(({ id, label, icon: Tool }) => {

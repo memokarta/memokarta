@@ -17,6 +17,9 @@ fn redact(item: &mut Item) {
     item.parent.clear();
     item.state.clear();
     item.master = None;
+    item.content.notes.clear();
+    item.note_count = 0;
+    item.open_actions = 0;
 
     if item.is_board() {
         for key in ["sections_id", "legend_id", "start_frame_id"] {

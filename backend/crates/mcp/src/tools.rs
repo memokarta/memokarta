@@ -70,6 +70,18 @@ struct Update {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ResolveNote {
+    /// Card ID and current version from get_item.
+    id: String,
+    version: u32,
+    /// ID of an existing action note on this card.
+    note_id: String,
+    /// True to resolve. False to reopen.
+    resolved: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Restore {
     id: String,
     version: u32,
@@ -132,7 +144,7 @@ impl Mind {
         let mut available = vec![
             tool::<crate::catalog::Catalog>(
                 "list_blocks",
-                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, comparisons, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
+                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, comparisons, line notes, actions, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
@@ -153,7 +165,7 @@ impl Mind {
             ),
             tool::<Target>(
                 "get_item",
-                "Read one item with its source, properties, current version, backlinks and full text comparison when has_diff is true.",
+                "Read one item with its source, properties, current version, backlinks, notes and full text comparison when has_diff is true.",
             ),
             tool::<Target>(
                 "get_history",
@@ -183,6 +195,10 @@ impl Mind {
                 tool::<Update>(
                     "update_item",
                     "Patch item content at its current version. Omitted fields and rich formatting are preserved. Set content.diff for a text comparison. Set markdown to replace a document, or text for plain text.",
+                ),
+                tool::<ResolveNote>(
+                    "set_note_resolved",
+                    "Resolve or reopen one action note, including line notes. Use the card version and note ID from get_item. Preserves all other notes.",
                 ),
                 tool::<Restore>(
                     "restore_revision",
@@ -322,6 +338,41 @@ impl Mind {
                     .await?;
 
                 Ok(json!({"item":item}))
+            }
+            "set_note_resolved" => {
+                let edit: ResolveNote = args(input)?;
+                let (item, _) = self.app.inspect(&actor, &edit.id).await?;
+                let mut notes = item.content.notes;
+                let note = notes
+                    .iter_mut()
+                    .find(|note| note.id == edit.note_id && note.kind == "action")
+                    .ok_or(Error::Invalid(
+                        "Choose an existing action note",
+                    ))?;
+
+                note.resolved = edit.resolved;
+
+                let saved = self
+                    .app
+                    .patch(
+                        &actor,
+                        &edit.id,
+                        edit.version,
+                        ContentPatch {
+                            notes: Some(notes),
+                            ..Default::default()
+                        },
+                        None,
+                    )
+                    .await?;
+
+                Ok(json!({
+                    "id": saved.id,
+                    "version": saved.version,
+                    "note_id": edit.note_id,
+                    "resolved": edit.resolved,
+                    "open_actions": saved.open_actions,
+                }))
             }
             "restore_revision" => {
                 let restore: Restore = args(input)?;

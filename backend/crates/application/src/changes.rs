@@ -55,12 +55,13 @@ async fn create(
             ));
         }
 
+        let notes = std::mem::take(&mut new.content.notes);
         let color = std::mem::take(&mut new.content.color);
         let composition = std::mem::take(&mut new.content.composition);
 
         if new.content != Default::default() {
             return Err(Error::Invalid(
-                "A snapshot accepts only composition and color",
+                "A snapshot accepts only composition, color and notes",
             ));
         }
 
@@ -68,6 +69,8 @@ async fn create(
         // placed elsewhere. Values always come from the locked source row.
         parent = source.id;
         new.content = source.content;
+        // Discussions stay on the original. A snapshot has its own notes.
+        new.content.notes = notes;
 
         if !color.is_empty() {
             new.content.color = color;
@@ -127,7 +130,11 @@ async fn create(
         _ => Vec::new(),
     };
 
+    new.content.prepare_notes(None)?;
+
     let mut item = Item {
+        note_count: new.content.notes.len() as u32,
+        open_actions: new.content.open_actions(),
         has_diff: new.content.diff.is_some(),
         id: new.id,
         kind: new.kind,

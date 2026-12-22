@@ -1,4 +1,5 @@
 import { memo, useCallback, useRef, useState, type CSSProperties } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import {
   Handle,
   NodeResizer,
@@ -16,6 +17,7 @@ import {
   FileText,
   Link2,
   LockKeyhole,
+  MessageCircleWarning,
   Plus,
   Square,
 } from 'lucide-react'
@@ -451,6 +453,29 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
   }
 }
 
+function ActionBadge({ item }: { item: Item }) {
+  const t = useText()
+  const [params] = useSearchParams()
+  const destination = new URLSearchParams(params)
+  const label = t('Open actions', 'Открытые задачи') + ' · ' + item.openActions
+
+  destination.set('item', item.id)
+  destination.set('notes', '1')
+
+  return (
+    <Link
+      className="action-badge nodrag nopan"
+      to={'?' + destination}
+      aria-label={label}
+      title={label}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <MessageCircleWarning size={14} />
+      {item.openActions}
+    </Link>
+  )
+}
+
 export const Card = memo(function Card({
   data,
   selected,
@@ -552,6 +577,9 @@ export const Card = memo(function Card({
           isConnectable={false}
         />
       ))}
+      {!data.share && !data.editing && item.openActions > 0 && (
+        <ActionBadge item={item} />
+      )}
       {showControls && (
         <button
           className="branch nodrag"
