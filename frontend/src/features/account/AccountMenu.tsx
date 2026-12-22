@@ -118,7 +118,11 @@ function Sessions({ user, close }: { user: User; close: () => void }) {
   )
 
   return (
-    <Panel title={t('Your account', 'Ваш аккаунт')} close={close}>
+    <Panel
+      title={t('Your account', 'Ваш аккаунт')}
+      close={close}
+      className="account-settings"
+    >
       <Identity user={user} />
       <Preferences />
       <hr className="rule" />
