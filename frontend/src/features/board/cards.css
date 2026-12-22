@@ -74,6 +74,23 @@
   --paper: #292a2c;
   --writing: #fcfcfc;
 }
+.card-face.tool-preview {
+  position: absolute;
+  /* Match the connection line above React Flow's elevated selection. */
+  z-index: 1001;
+  pointer-events: none;
+  translate: -50% -50%;
+  animation: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px dashed var(--blue);
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  box-shadow: var(--float-shadow);
+  font-weight: 550;
+}
 .react-flow__node-card:hover .card-face {
   box-shadow: var(--float-shadow);
 }

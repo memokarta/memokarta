@@ -55,6 +55,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
   const presence = usePresence(boardId, !share)
   const canvas = useCanvas(board, { inspect, search })
   const [edge, setEdge] = useState<Connection>()
+  const [fitOnLoad] = useState(board.placements.length > 0)
   const { tool, selected, items, ids, history } = canvas
   const editable = board.canEdit
   const hand = tool === 'hand'
@@ -208,7 +209,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
         snapGrid={[12, 12]}
         minZoom={0.08}
         maxZoom={3}
-        fitView={nodes.length > 0}
+        fitView={fitOnLoad}
         fitViewOptions={{ padding: 0.24, maxZoom: 1 }}
         deleteKeyCode={null}
         proOptions={{ hideAttribution: true }}
@@ -418,7 +419,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       {canvas.naming && (
         <Modal
           title={kindName(canvas.naming.kind, t)}
-          close={() => canvas.nameNew(undefined)}
+          close={canvas.cancelDraft}
         >
           <form
             className="stack"
@@ -453,7 +454,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       {canvas.bookmark && (
         <Modal
           title={t('Add link', 'Добавить ссылку')}
-          close={() => canvas.addBookmark(undefined)}
+          close={canvas.cancelDraft}
         >
           <form
             className="stack"

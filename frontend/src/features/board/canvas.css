@@ -116,6 +116,22 @@
 .dock button:hover svg {
   transform: translateY(-2px) rotate(-5deg);
 }
+.dock [data-kind],
+[data-slot='dropdown-menu-item'][data-kind] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.dock[data-dragging='true'],
+.dock [data-kind]:active,
+[data-slot='dropdown-menu-item'][data-kind]:active {
+  cursor: grabbing;
+}
+@media (max-height: 640px) {
+  [data-slot='dropdown-menu-item'][data-kind] {
+    touch-action: pan-y;
+  }
+}
 .dock [aria-pressed='true'] {
   background: var(--blue);
   color: var(--on-blue);

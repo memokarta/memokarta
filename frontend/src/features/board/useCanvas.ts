@@ -15,6 +15,7 @@ import {
   shortcutKind,
   vacantSpot,
   type Change,
+  type Fields,
   type Kind,
   type Tool,
 } from './model'
@@ -25,6 +26,12 @@ import type { CardNode } from './Card'
 type Owner = {
   inspect: (id: string) => void
   search: () => void
+}
+
+type CardDraft = {
+  kind: Kind
+  point?: XYPosition
+  collectionItemIds?: string[]
 }
 
 export function useCanvas(board: Board, actions: Owner) {
@@ -38,12 +45,7 @@ export function useCanvas(board: Board, actions: Owner) {
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
-  const [naming, nameNew] = useState<{
-    kind: Kind
-    pos: XYPosition
-    collectionItemIds?: string[]
-  }>()
-  const [bookmark, addBookmark] = useState<XYPosition>()
+  const [draft, setDraft] = useState<CardDraft>()
   const [uploading, setUploading] = useState('')
   const selected = board.placements.filter((place) => ids.includes(place.id))
   const items = new Map(board.items.map((item) => [item.id, item]))
@@ -103,80 +105,85 @@ export function useCanvas(board: Board, actions: Owner) {
     return () => window.removeEventListener('resize', resize)
   }, [flow])
 
+  function groupAt(point: XYPosition) {
+    const group = board.placements.find((placement) => {
+      const kind = items.get(placement.itemId)?.kind
+
+      return (
+        (kind === 'column' || kind === 'frame') && contains(placement, point)
+      )
+    })
+
+    return group?.id ?? ''
+  }
+
+  function createCard(input: CardDraft, content: Fields = {}) {
+    const { kind, point, collectionItemIds } = input
+    const pos = point ?? vacantSpot(board, center(), kind)
+    const { card, place } = makeCard(
+      kind,
+      pos,
+      content,
+    )
+
+    if (point && kind !== 'column' && kind !== 'frame') {
+      place.groupId = groupAt(point)
+    }
+
+    const create = [{ ...card, collectionItemIds }]
+
+    commit({ create, place: [place] }, () => {
+      setDraft(undefined)
+      select([place.id])
+      chooseLines([])
+
+      if (!point) reveal(pos)
+
+      if (['note', 'text', 'checklist'].includes(kind)) {
+        edit(place.id)
+      } else if (['document', 'collection', 'shape', 'record'].includes(kind)) {
+        actions.inspect(card.id)
+      }
+    })
+  }
+
   function add(kind: Kind, point?: XYPosition) {
     if (!editable) return
 
-    const pos = point ?? vacantSpot(board, center(), kind)
-
     setTool('select')
 
-    if (kind === 'bookmark') {
-      addBookmark(pos)
-      return
+    if (['bookmark', 'board', 'collection', 'column', 'frame'].includes(kind)) {
+      setDraft({ kind, point })
+    } else {
+      createCard({ kind, point })
     }
-
-    if (['board', 'collection', 'column', 'frame'].includes(kind)) {
-      nameNew({ kind, pos })
-      return
-    }
-
-    const { card, place } = makeCard(kind, pos)
-
-    commit({ create: [card], place: [place] }, () => {
-      select([place.id])
-      reveal(pos)
-
-      if (['note', 'text', 'checklist'].includes(kind)) edit(place.id)
-      else actions.inspect(card.id)
-    })
   }
 
   function collect() {
     if (!editable || !canCollect) return
 
-    nameNew({
+    setDraft({
       kind: 'collection',
-      pos: vacantSpot(board, center(), 'collection'),
       collectionItemIds: [...new Set(selected.map((place) => place.itemId))],
     })
   }
 
   function createNamed(title: string) {
-    if (!naming || !title.trim()) return
+    if (!draft || !title.trim()) return
 
-    const { card, place } = makeCard(naming.kind, naming.pos, {
-      title: title.trim(),
-    })
-
-    const create = [{ ...card, collectionItemIds: naming.collectionItemIds }]
-
-    commit({ create, place: [place] }, () => {
-      nameNew(undefined)
-      select([place.id])
-      reveal(naming.pos)
-
-      if (naming.kind === 'collection') actions.inspect(card.id)
-    })
+    createCard(draft, { title: title.trim() })
   }
 
-  function link(url: string, point = bookmark) {
-    if (!point) return
-
+  function link(url: string, point = draft?.point) {
     try {
       const parsed = new URL(url)
 
       if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error()
 
-      const { card, place } = makeCard('bookmark', point, {
-        url: parsed.href,
-        title: parsed.hostname,
-      })
-
-      commit({ create: [card], place: [place] }, () => {
-        addBookmark(undefined)
-        select([place.id])
-        reveal(point)
-      })
+      createCard(
+        { kind: 'bookmark', point },
+        { url: parsed.href, title: parsed.hostname },
+      )
     } catch {
       notify(t('Enter a valid web link.', 'Введите корректную ссылку.'))
     }
@@ -226,14 +233,16 @@ export function useCanvas(board: Board, actions: Owner) {
                 cards.map(({ place }) => place),
               )
 
-        cards.push(
-          makeCard(
-            kind,
-            point,
-            { title: asset.name },
-            asset.id,
-          ),
+        const entry = makeCard(
+          kind,
+          point,
+          { title: asset.name },
+          asset.id,
         )
+
+        if (drop) entry.place.groupId = groupAt(point)
+
+        cards.push(entry)
       }
 
       const create = cards.map(({ card }) => card)
@@ -334,16 +343,10 @@ export function useCanvas(board: Board, actions: Owner) {
       const kind = items.get(original.itemId)?.kind
 
       if (!['frame', 'column'].includes(kind ?? '')) {
-        const group = board.placements.find(
-          (p) =>
-            p.id !== node.id &&
-            ['column', 'frame'].includes(items.get(p.itemId)?.kind ?? '') &&
-            contains(p, {
-              x: x + original.width / 2,
-              y: y + original.height / 2,
-            }),
-        )
-        moved.groupId = group?.id ?? ''
+        moved.groupId = groupAt({
+          x: x + original.width / 2,
+          y: y + original.height / 2,
+        })
       }
 
       updates.set(node.id, moved)
@@ -503,7 +506,7 @@ export function useCanvas(board: Board, actions: Owner) {
       if (files.length) {
         void upload(files).catch(report)
       } else if (/^https?:\/\/\S+$/.test(text)) {
-        link(text, vacantSpot(board, center(), 'bookmark'))
+        link(text)
       } else if (text.trim()) {
         const { card, place } = makeCard(
           'note',
@@ -527,8 +530,8 @@ export function useCanvas(board: Board, actions: Owner) {
     items,
     editing,
     edit,
-    naming,
-    nameNew,
+    naming: draft?.kind === 'bookmark' ? undefined : draft,
+    cancelDraft: () => setDraft(undefined),
     canCollect,
     collect,
     createNamed,
@@ -552,8 +555,7 @@ export function useCanvas(board: Board, actions: Owner) {
     group,
     snap,
     setSnap,
-    bookmark,
-    addBookmark,
+    bookmark: draft?.kind === 'bookmark',
     link,
     uploading,
     upload: (files: File[], point?: XYPosition) =>

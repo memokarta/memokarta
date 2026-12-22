@@ -1,5 +1,10 @@
-import { useRef } from 'react'
-import { useReactFlow, useViewport } from '@xyflow/react'
+import { useRef, useState } from 'react'
+import {
+  ViewportPortal,
+  useReactFlow,
+  useViewport,
+  type XYPosition,
+} from '@xyflow/react'
 import {
   Check,
   Hand,
@@ -27,12 +32,13 @@ import {
 import { useText } from '@/lib/locale'
 import { kindName, kinds, shortcuts, type Kind, type Tool } from './model'
 import type { useChanges } from './useChanges'
+import { useToolDrag } from './useToolDrag'
 
 type Props = {
   tool: Tool
   changeTool: (tool: Tool) => void
-  add: (kind: Kind) => void
-  upload: (files: File[]) => void
+  add: (kind: Kind, point?: XYPosition) => void
+  upload: (files: File[], point?: XYPosition) => void
   snap: boolean
   setSnap: (value: boolean) => void
   shortcutsOpen: boolean
@@ -62,8 +68,8 @@ function KeyboardHelp({ close }: { close: () => void }) {
     <Modal title={t('Keyboard shortcuts', 'Горячие клавиши')} close={close}>
       <p className="hint">
         {t(
-          'Double-click empty space to write a note. Paste a link, image or text anywhere on the board.',
-          'Дважды нажмите на свободное место для заметки. Вставляйте ссылки, изображения и текст прямо на доску.',
+          'Drag a tool onto the board to place a card. Double-click empty space to write a note. Paste a link, image or text anywhere on the board.',
+          'Перетащите инструмент на доску, чтобы добавить карточку. Дважды нажмите на свободное место для заметки. Вставляйте ссылки, изображения и текст прямо на доску.',
         )}
       </p>
       <dl className="grid gap-2">
@@ -82,6 +88,27 @@ function KeyboardHelp({ close }: { close: () => void }) {
   )
 }
 
+function ToolPreview({ kind, point }: { kind: Kind; point: XYPosition }) {
+  const t = useText()
+  const { width, height, color, icon: Icon } = kinds[kind]
+
+  return (
+    <ViewportPortal>
+      <div
+        className="card-face tool-preview"
+        data-color={color}
+        aria-hidden
+        style={{ width, height, left: point.x, top: point.y }}
+      >
+        <Icon size={20} />
+        {kind === 'image'
+          ? t('Image or file', 'Изображение или файл')
+          : kindName(kind, t)}
+      </div>
+    </ViewportPortal>
+  )
+}
+
 export function Toolbar({
   tool,
   changeTool,
@@ -94,21 +121,39 @@ export function Toolbar({
 }: Props) {
   const t = useText()
   const input = useRef<HTMLInputElement>(null)
+  const uploadPoint = useRef<XYPosition>(undefined)
+  const [more, setMore] = useState(false)
   const primary: Kind[] = ['note', 'text', 'document', 'board', 'bookmark']
+  const drag = useToolDrag(
+    () => setMore(false),
+    (kind, point) => {
+      if (kind === 'image') chooseFiles(point)
+      else add(kind, point)
+    },
+  )
+
+  function chooseFiles(point?: XYPosition) {
+    uploadPoint.current = point
+    input.current?.click()
+  }
 
   return (
     <div
+      {...drag.handlers}
       className="dock float"
+      data-dragging={!!drag.preview}
       role="toolbar"
       aria-label={t('Board tools', 'Инструменты доски')}
     >
+      {drag.preview && <ToolPreview {...drag.preview} />}
       <input
         type="file"
         hidden
         ref={input}
         multiple
         onChange={(event) => {
-          upload(Array.from(event.target.files || []))
+          upload(Array.from(event.target.files || []), uploadPoint.current)
+          uploadPoint.current = undefined
           event.target.value = ''
         }}
       />
@@ -138,6 +183,7 @@ export function Toolbar({
             label={kindName(kind, t)}
             shortcut={shortcuts[kind]}
             data-kind={kind}
+            onPointerDown={drag.start(kind)}
             onClick={() => add(kind)}
           >
             <Icon />
@@ -146,7 +192,9 @@ export function Toolbar({
       })}
       <IconButton
         label={t('Upload image or file', 'Загрузить изображение или файл')}
-        onClick={() => input.current?.click()}
+        data-kind="image"
+        onPointerDown={drag.start('image')}
+        onClick={() => chooseFiles()}
       >
         <ImagePlus />
       </IconButton>
@@ -159,7 +207,7 @@ export function Toolbar({
         <Pencil />
       </IconButton>
       <Separator orientation="vertical" />
-      <DropdownMenu>
+      <DropdownMenu open={more} onOpenChange={setMore} modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
             size="icon"
@@ -186,7 +234,11 @@ export function Toolbar({
             return (
               <DropdownMenuItem
                 key={kind}
+                data-kind={kind}
+                aria-label={kindName(kind, t)}
+                aria-keyshortcuts={shortcuts[kind]}
                 className={primary.includes(kind) ? 'mobile-tool' : ''}
+                onPointerDown={drag.start(kind)}
                 onSelect={() => add(kind)}
               >
                 <Icon />
