@@ -1,0 +1,50 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MIND_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://mind:${POSTGRES_PASSWORD:?Set a URL-safe database password}@database:5432/mind
+      MIND_ORIGIN: ${MIND_ORIGIN:?Set the public HTTPS origin}
+      MIND_OPERATORS: ${MIND_OPERATORS:?Set the initial operator email}
+      MIND_OPEN_REGISTRATION: ${MIND_OPEN_REGISTRATION:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set the Google client ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Set the Google client secret}
+      MIND_S3_BUCKET: ${MIND_S3_BUCKET:-}
+      AWS_ENDPOINT: ${AWS_ENDPOINT:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    volumes:
+      - attachments:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mind
+      POSTGRES_DB: mind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a URL-safe database password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mind -d mind"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  attachments:
+  postgres:
