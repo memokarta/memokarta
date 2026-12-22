@@ -110,10 +110,11 @@ export function Consent({ session }: { session: GetSessionResponse }) {
             'Доступ распространяется на видимые вам личные материалы в этом пространстве. Подключайте только доверенных клиентов.',
           )}
         </p>
-        <div className="row" aria-busy={busy}>
+        <div className="row">
           <Button
             className="flex-1"
             variant="outline"
+            aria-busy={busy}
             disabled={busy}
             onClick={() => void submit(false)}
           >
@@ -121,6 +122,7 @@ export function Consent({ session }: { session: GetSessionResponse }) {
           </Button>
           <Button
             className="flex-1"
+            aria-busy={busy}
             disabled={busy || !workspace}
             onClick={() => void submit(true)}
           >

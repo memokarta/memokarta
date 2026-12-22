@@ -1,3 +1,4 @@
+import { SnackbarOutlet } from '@/lib/notice'
 import { Localized } from '@/lib/locale'
 import * as React from 'react'
 import { cn } from 'cn'
@@ -66,6 +67,7 @@ function DialogContent({
         {...props}
       >
         {children}
+        <SnackbarOutlet />
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"

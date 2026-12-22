@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link2, Trash2 } from 'lucide-react'
 import type { Item } from '@/gen/mind/v1/board_pb'
+import { QueryPlaceholder } from '@/components/Shimmer'
 import { Button } from '@/components/ui/button'
 import { CopyField, IconButton } from '@/components/kit'
-import { boardApi, workspaceApi } from '@/lib/api'
+import { boardApi, cache, workspaceApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { notify, report } from '@/lib/notice'
 
@@ -24,17 +25,23 @@ export function Privacy({
     queryKey: ['members', workspaceId],
     queryFn: () => workspaceApi.getMembers({ workspaceId }),
     enabled: visibility === 'restricted',
+    staleTime: 0,
   })
 
-  async function save() {
-    await boardApi.setVisibility({
-      id: item.id,
-      visibility,
-      readers: visibility === 'restricted' ? readers : [],
-    })
-    notify(t('Access updated', 'Доступ изменён'))
-    changed()
-  }
+  const save = useMutation({
+    mutationFn: () =>
+      boardApi.setVisibility({
+        id: item.id,
+        visibility,
+        readers: visibility === 'restricted' ? readers : [],
+      }),
+    onSuccess() {
+      notify(t('Access updated', 'Доступ изменён'))
+      changed()
+      void cache.invalidateQueries({ queryKey: ['links', item.id] })
+    },
+    onError: report,
+  })
 
   return (
     <section className="stack">
@@ -42,6 +49,7 @@ export function Privacy({
         <select
           aria-label={t('Who has access', 'У кого есть доступ')}
           value={visibility}
+          disabled={save.isPending}
           onChange={(event) => setVisibility(event.target.value)}
         >
           <option value="workspace">
@@ -55,11 +63,16 @@ export function Privacy({
         <Button
           variant="outline"
           type="button"
-          onClick={() => void save().catch(report)}
+          aria-busy={save.isPending}
+          disabled={
+            save.isPending || (visibility === 'restricted' && !members.data)
+          }
+          onClick={() => save.mutate()}
         >
           {t('Apply', 'Применить')}
         </Button>
       </div>
+      {visibility === 'restricted' && <QueryPlaceholder query={members} />}
       {visibility === 'restricted' &&
         members.data?.members
           .filter((m) => m.user!.id !== item.author)
@@ -71,6 +84,7 @@ export function Privacy({
                 <input
                   type="checkbox"
                   checked={readers.includes(user.id)}
+                  disabled={save.isPending}
                   onChange={(event) =>
                     setReaders(
                       event.target.checked
@@ -97,32 +111,30 @@ export function Sharing({ item }: { item: Item }) {
   const t = useText()
   const [nested, setNested] = useState(false)
   const [url, setUrl] = useState('')
-  const [busy, setBusy] = useState(false)
-  const { data, refetch } = useQuery({
+  const links = useQuery({
     queryKey: ['links', item.id],
     queryFn: () => boardApi.listShares({ id: item.id }),
     staleTime: 0,
   })
-
-  async function create() {
-    setBusy(true)
-
-    try {
-      const share = await boardApi.createShare({ id: item.id, nested })
+  const { data } = links
+  const create = useMutation({
+    mutationFn: () => boardApi.createShare({ id: item.id, nested }),
+    onSuccess(share) {
       setUrl(share.url)
-      await refetch()
-    } catch (error) {
-      report(error)
-    } finally {
-      setBusy(false)
-    }
-  }
+      void links.refetch()
+    },
+    onError: report,
+  })
+  const revoke = useMutation({
+    mutationFn: (shareId: string) => boardApi.revokeShare({ shareId }),
+    onSuccess() {
+      setUrl('')
 
-  async function revoke(shareId: string) {
-    await boardApi.revokeShare({ shareId })
-    setUrl('')
-    await refetch()
-  }
+      return links.refetch()
+    },
+    onError: report,
+  })
+  const busy = create.isPending || revoke.isPending
 
   return (
     <section className="stack">
@@ -143,7 +155,12 @@ export function Sharing({ item }: { item: Item }) {
           {t('Include nested boards', 'Включить вложенные доски')}
         </label>
       )}
-      <Button disabled={busy || !data?.canCreate} onClick={create}>
+      <QueryPlaceholder query={links} count={1} />
+      <Button
+        disabled={busy || !data?.canCreate}
+        aria-busy={create.isPending}
+        onClick={() => create.mutate()}
+      >
         <Link2 />
         {t('Create read-only link', 'Создать ссылку для просмотра')}
       </Button>
@@ -180,7 +197,9 @@ export function Sharing({ item }: { item: Item }) {
           </div>
           <IconButton
             label={t('Revoke link', 'Отозвать ссылку')}
-            onClick={() => void revoke(share.id).catch(report)}
+            disabled={busy}
+            aria-busy={revoke.isPending && revoke.variables === share.id}
+            onClick={() => revoke.mutate(share.id)}
           >
             <Trash2 />
           </IconButton>

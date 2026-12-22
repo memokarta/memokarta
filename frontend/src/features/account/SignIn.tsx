@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRight, KeyRound, MailCheck, MousePointer2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { GetSessionResponse } from '@/gen/mind/v1/workspace_pb'
 import { Mark } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { LanguageSwitch, useText } from '@/lib/locale'
-import { describe } from '@/lib/notice'
+import { dismiss, report, warn } from '@/lib/notice'
 import { workspaceApi } from '@/lib/api'
 import { ThemeSwitch } from '@/app/ThemeSwitch'
 
@@ -176,7 +176,6 @@ type Props = {
 export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
   const t = useText()
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
   const params = new URLSearchParams({ invitation, return_to: returnTo })
   const reason = new URLSearchParams(location.search).get('auth_error')
   const invited = Boolean(invitation && session.user)
@@ -190,7 +189,7 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
       })
       location.replace('/b/' + workspace!.home)
     } catch (failure) {
-      setError(describe(failure, t))
+      report(failure)
       setPending(false)
     }
   }
@@ -218,6 +217,23 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
       'Не удалось подтвердить аккаунт Google. Выберите другой аккаунт.',
     ),
   }
+
+  const warning =
+    reason &&
+    (Object.hasOwn(messages, reason)
+      ? messages[reason]
+      : t(
+          'Sign-in failed. Please try again.',
+          'Не удалось войти. Попробуйте снова.',
+        ))
+
+  useEffect(() => {
+    if (!warning) return
+
+    const id = warn(warning)
+
+    return () => dismiss(id)
+  }, [warning])
 
   return (
     <main className="signin">
@@ -257,7 +273,12 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
           </div>
           {invited ? (
             <>
-              <Button size="lg" disabled={pending} onClick={accept}>
+              <Button
+                size="lg"
+                disabled={pending}
+                aria-busy={pending}
+                onClick={accept}
+              >
                 {t('Accept invitation', 'Принять приглашение')}
               </Button>
               <form action="/auth/logout" method="post">
@@ -306,16 +327,6 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
                 </form>
               )}
             </>
-          )}
-          {(error || reason) && (
-            <p className="text-destructive" role="alert">
-              {error ||
-                messages[reason!] ||
-                t(
-                  'Sign-in failed. Please try again.',
-                  'Не удалось войти. Попробуйте снова.',
-                )}
-            </p>
           )}
           {!session.openRegistration && !invitation && (
             <div className="row hint">

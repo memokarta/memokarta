@@ -1,7 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { CircleAlert, CircleCheck, TriangleAlert, X } from 'lucide-react'
-import { Toast } from 'radix-ui'
-import { type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { useText, type Translate } from './locale'
@@ -15,7 +14,12 @@ type Notice = {
   retry?: () => void
 }
 
-const useNotices = create<{ notices: Notice[] }>(() => ({ notices: [] }))
+const useNotices = create<{ notices: Notice[]; outlets: HTMLElement[] }>(
+  () => ({
+    notices: [],
+    outlets: [],
+  }),
+)
 let nextId = 0
 
 function enqueue(notice: Omit<Notice, 'id'>) {
@@ -121,51 +125,143 @@ export function ActionSnackbar({
   )
 }
 
-export function Notices() {
-  const notices = useNotices((state) => state.notices)
+// Keep actions inside the active dialog's focus trap. A manual popover
+// floats above scrolling panels without intercepting their Escape key.
+function register(node: HTMLDivElement | null) {
+  if (!node) return
+
+  useNotices.setState(({ outlets }) => ({ outlets: [...outlets, node] }))
+
+  return () => {
+    useNotices.setState(({ outlets }) => ({
+      outlets: outlets.filter((outlet) => outlet !== node),
+    }))
+  }
+}
+
+export function SnackbarOutlet() {
+  return <div ref={register} className="contents" />
+}
+
+function show(node: HTMLDivElement | null) {
+  node?.showPopover?.()
+}
+
+function Snackbar({ notice }: { notice: Notice }) {
+  const { id, tone, retry } = notice
   const t = useText()
-  const label = t('Notifications', 'Уведомления')
-  const retry = t('Retry', 'Повторить')
+  const [paused, pause] = useState(false)
+  const Icon =
+    tone === 'success'
+      ? CircleCheck
+      : tone === 'error'
+        ? CircleAlert
+        : TriangleAlert
+
+  useEffect(() => {
+    if (paused) return
+
+    const timer = window.setTimeout(
+      () => dismiss(id),
+      tone === 'success' ? 3500 : 8500,
+    )
+
+    return () => window.clearTimeout(timer)
+  }, [id, tone, paused])
+
+  return (
+    <div
+      className="snackbar"
+      data-tone={tone}
+      role={tone === 'success' ? 'status' : 'alert'}
+      onPointerEnter={() => pause(true)}
+      onPointerLeave={() => pause(false)}
+      onFocus={() => pause(true)}
+      onBlur={() => pause(false)}
+    >
+      <Icon size={18} />
+      <span className="snackbar-text">
+        {notice.text ?? describe(notice.error, t)}
+      </span>
+      {retry && (
+        <button
+          type="button"
+          onClick={() => {
+            dismiss(id)
+            retry()
+          }}
+        >
+          {t('Retry', 'Повторить')}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={t('Dismiss', 'Скрыть')}
+        onClick={() => dismiss(id)}
+      >
+        <X size={16} />
+      </button>
+    </div>
+  )
+}
+
+export function Notices() {
+  const { notices, outlets } = useNotices()
+  const t = useText()
+
+  useEffect(() => {
+    function invalid(event: Event) {
+      const field = event.target
+
+      if (!(field instanceof HTMLInputElement)) return
+
+      event.preventDefault()
+
+      if (field.form?.querySelector(':invalid') !== field) return
+
+      field.focus()
+
+      const message = field.validity.valueMissing
+        ? t('Fill in this field.', 'Заполните это поле.')
+        : field.type === 'email'
+          ? t('Enter a valid email address.', 'Введите корректный адрес почты.')
+          : field.type === 'url'
+            ? t('Enter a valid web link.', 'Введите корректную ссылку.')
+            : t(
+                'Check the value and try again.',
+                'Проверьте значение и повторите попытку.',
+              )
+      const id = warn(message)
+
+      field.addEventListener(
+        'input',
+        () => dismiss(id),
+        { once: true },
+      )
+    }
+
+    document.addEventListener(
+      'invalid',
+      invalid,
+      true,
+    )
+
+    return () =>
+      document.removeEventListener(
+        'invalid',
+        invalid,
+        true,
+      )
+  }, [t])
+
+  if (!notices.length) return null
 
   return createPortal(
-    <Toast.Provider label={label}>
-      {notices.map((notice) => {
-        const { id, tone } = notice
-        const Icon =
-          tone === 'success'
-            ? CircleCheck
-            : tone === 'error'
-              ? CircleAlert
-              : TriangleAlert
-
-        return (
-          <Toast.Root
-            key={id}
-            className="snackbar"
-            data-tone={tone}
-            type={tone === 'success' ? 'background' : 'foreground'}
-            duration={tone === 'success' ? 3500 : 8500}
-            onOpenChange={(open) => {
-              if (!open) dismiss(id)
-            }}
-          >
-            <Icon size={18} />
-            <Toast.Description className="snackbar-text">
-              {notice.text ?? describe(notice.error, t)}
-            </Toast.Description>
-            {notice.retry && (
-              <Toast.Action altText={retry} onClick={notice.retry}>
-                {retry}
-              </Toast.Action>
-            )}
-            <Toast.Close aria-label={t('Dismiss', 'Скрыть')}>
-              <X size={16} />
-            </Toast.Close>
-          </Toast.Root>
-        )
-      })}
-      <Toast.Viewport className="snackbars" label={label + ' ({hotkey})'} />
-    </Toast.Provider>,
-    document.body,
+    <div className="snackbars" ref={show} popover="manual">
+      {notices.map((notice) => (
+        <Snackbar key={notice.id} notice={notice} />
+      ))}
+    </div>,
+    outlets.at(-1) ?? document.body,
   )
 }

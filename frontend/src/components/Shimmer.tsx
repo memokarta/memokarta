@@ -1,3 +1,8 @@
+import { RefreshCw } from 'lucide-react'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { useText } from '@/lib/locale'
+
 export function Shimmer({ className = '' }: { className?: string }) {
   return <span aria-hidden className={'shimmer ' + className} />
 }
@@ -15,6 +20,32 @@ export function RowShimmers({ count = 3 }: { count?: number }) {
         </div>
       ))}
     </div>
+  )
+}
+
+export function QueryPlaceholder({
+  query,
+  count,
+}: {
+  query: Pick<UseQueryResult, 'data' | 'isPending' | 'refetch'>
+  count?: number
+}) {
+  const t = useText()
+
+  if (query.data) return null
+  if (query.isPending) return <RowShimmers count={count} />
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className="self-center"
+      variant="ghost"
+      onClick={() => void query.refetch()}
+    >
+      <RefreshCw />
+      {t('Refresh', 'Обновить')}
+    </Button>
   )
 }
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Building2,
   Check,
@@ -15,7 +15,12 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import type { User, Workspace } from '@/gen/mind/v1/workspace_pb'
+import type {
+  GetSessionResponse,
+  User,
+  Workspace,
+} from '@/gen/mind/v1/workspace_pb'
+import { QueryPlaceholder } from '@/components/Shimmer'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -34,7 +39,7 @@ import {
 } from '@/components/kit'
 import { LanguageSwitch, useText, type Translate } from '@/lib/locale'
 import { notify, report } from '@/lib/notice'
-import { refreshSession, workspaceApi } from '@/lib/api'
+import { cache, refreshSession, workspaceApi } from '@/lib/api'
 import { ThemeSwitch } from '@/app/ThemeSwitch'
 import { Connections } from '../mcp/Connections'
 
@@ -60,7 +65,9 @@ function RoleSelect({
   value,
   assign,
   owner,
+  disabled,
 }: {
+  disabled?: boolean
   value: string
   assign: (role: string) => void
   owner: boolean
@@ -70,6 +77,7 @@ function RoleSelect({
   return (
     <select
       value={value}
+      disabled={disabled}
       onChange={(event) => assign(event.target.value)}
       aria-label={t('Role', 'Роль')}
     >
@@ -92,25 +100,56 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
   const [role, setRole] = useState('editor')
   const [link, setLink] = useState('')
   const [name, setName] = useState(workspace.name)
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState('')
+  const busy = !!pending
   const owner = workspace.role === 'owner'
   const admin = owner || workspace.role === 'admin'
-  const { data, refetch, error } = useQuery({
+  const members = useQuery({
     queryKey: ['members', workspaceId],
     queryFn: () => workspaceApi.getMembers({ workspaceId }),
+    staleTime: 0,
   })
 
-  async function act(run: () => Promise<unknown>) {
-    setBusy(true)
+  async function rename() {
+    const next = name.trim()
+
+    function showName(previous: string, value: string) {
+      cache.setQueryData<GetSessionResponse>(
+        ['session'],
+        (session) =>
+          session && {
+            ...session,
+            workspaces: session.workspaces.map((space) =>
+              space.id === workspaceId && space.name === previous
+                ? { ...space, name: value }
+                : space,
+            ),
+          },
+      )
+    }
+
+    showName(workspace.name, next)
+
+    try {
+      await workspaceApi.manageOrganization({ workspaceId, name: next })
+      setName(next)
+    } catch (error) {
+      showName(next, workspace.name)
+
+      throw error
+    }
+  }
+
+  async function act(key: string, run: () => Promise<unknown>) {
+    setPending(key)
 
     try {
       await run()
-      await refetch()
-      await refreshSession()
+      await Promise.all([members.refetch(), refreshSession()])
     } catch (failure) {
       report(failure)
     } finally {
-      setBusy(false)
+      setPending('')
     }
   }
 
@@ -142,7 +181,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
     )
       return
 
-    void act(() =>
+    void act(member.id, () =>
       workspaceApi.changeMember({ workspaceId, userId: member.id, role: next }),
     )
   }
@@ -155,20 +194,20 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
             className="row"
             onSubmit={(event) => {
               event.preventDefault()
-              void act(() =>
-                workspaceApi.manageOrganization({ workspaceId, name }),
-              )
+              void act('rename', rename)
             }}
           >
             <input
               aria-label={t('Organization name', 'Название организации')}
+              disabled={busy}
               required
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={120}
             />
             <Button
-              disabled={busy || name === workspace.name}
+              disabled={busy || !name.trim() || name.trim() === workspace.name}
+              aria-busy={pending === 'rename'}
               variant="outline"
             >
               {t('Rename', 'Переименовать')}
@@ -179,7 +218,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
             className="stack"
             onSubmit={(event) => {
               event.preventDefault()
-              void act(invite)
+              void act('invite', invite)
             }}
           >
             <label className="field">
@@ -187,6 +226,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
               <input
                 type="email"
                 placeholder="name@example.com"
+                disabled={busy}
                 value={email}
                 required
                 onChange={(event) => setEmail(event.target.value)}
@@ -194,7 +234,11 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
             </label>
             <div className="row">
               <RoleSelect value={role} assign={setRole} owner={owner} />
-              <Button type="submit" disabled={busy}>
+              <Button
+                type="submit"
+                disabled={busy}
+                aria-busy={pending === 'invite'}
+              >
                 <Copy />
                 {t('Create link', 'Создать ссылку')}
               </Button>
@@ -207,7 +251,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
             </p>
             {link && <CopyField value={link} />}
           </form>
-          {data?.invitations.map((invite) => (
+          {members.data?.invitations.map((invite) => (
             <div key={invite.id} className="between">
               <div className="min-w-0">
                 <p className="truncate">{invite.email}</p>
@@ -218,8 +262,10 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
               </div>
               <IconButton
                 label={t('Revoke invitation', 'Отозвать приглашение')}
+                disabled={busy}
+                aria-busy={pending === invite.id}
                 onClick={() =>
-                  void act(async () => {
+                  void act(invite.id, async () => {
                     await workspaceApi.revokeInvite({
                       workspaceId,
                       id: invite.id,
@@ -236,12 +282,8 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
         </>
       )}
       <h3>{t('Members', 'Участники')}</h3>
-      {error && (
-        <p className="hint">
-          {t('Cannot load members.', 'Не удалось загрузить список.')}
-        </p>
-      )}
-      {data?.members.map((entry) => {
+      <QueryPlaceholder query={members} />
+      {members.data?.members.map((entry) => {
         const member = entry.user!
         const editable =
           entry.role !== 'owner' &&
@@ -249,7 +291,11 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
           (owner || (admin && entry.role !== 'admin'))
 
         return (
-          <div key={member.id} className="stack">
+          <div
+            key={member.id}
+            className="stack"
+            aria-busy={pending === member.id}
+          >
             <div className="row">
               <Avatar name={member.name} />
               <div className="flex-1 min-w-0">
@@ -263,6 +309,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
             {editable && (
               <div className="row">
                 <RoleSelect
+                  disabled={busy}
                   value={entry.role}
                   assign={(value) => change(member, value)}
                   owner={owner}
@@ -271,6 +318,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
                   <Button
                     variant="ghost"
                     size="sm"
+                    disabled={busy}
                     onClick={() => change(member, 'owner')}
                   >
                     {t('Transfer ownership', 'Передать права')}
@@ -278,6 +326,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
                 )}
                 <IconButton
                   label={t('Remove member', 'Удалить участника')}
+                  disabled={busy}
                   onClick={() => change(member, '')}
                 >
                   <Trash2 />
@@ -291,6 +340,7 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
         <Button
           variant="ghost"
           className="mt-8 text-destructive"
+          disabled={busy}
           onClick={() => {
             if (
               prompt(
@@ -416,7 +466,7 @@ export function WorkspaceMenu({
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
-            <Button disabled={busy || !name.trim()}>
+            <Button disabled={busy || !name.trim()} aria-busy={busy}>
               {t('Create organization', 'Создать организацию')}
             </Button>
           </form>
@@ -444,9 +494,19 @@ export function WorkspaceMenu({
 
 function Sessions({ user, close }: { user: User; close: () => void }) {
   const t = useText()
-  const { data, refetch } = useQuery({
+  const devices = useQuery({
     queryKey: ['sessions'],
     queryFn: () => workspaceApi.listSessions({}),
+    staleTime: 0,
+  })
+  const revoke = useMutation({
+    mutationFn: (id: string) => workspaceApi.revokeSession({ id }),
+    onSuccess() {
+      notify(t('Signed out', 'Сеанс завершён'))
+
+      return devices.refetch()
+    },
+    onError: report,
   })
 
   return (
@@ -467,7 +527,8 @@ function Sessions({ user, close }: { user: User; close: () => void }) {
       </div>
       <hr className="rule" />
       <h3>{t('Signed-in devices', 'Активные сеансы')}</h3>
-      {data?.sessions.map((session) => (
+      <QueryPlaceholder query={devices} />
+      {devices.data?.sessions.map((session) => (
         <div className="stack" key={session.id}>
           <div className="between">
             <strong>{new Date(session.createdAt).toLocaleString()}</strong>
@@ -477,15 +538,9 @@ function Sessions({ user, close }: { user: User; close: () => void }) {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  workspaceApi
-                    .revokeSession({ id: session.id })
-                    .then(() => {
-                      notify(t('Signed out', 'Сеанс завершён'))
-                      return refetch()
-                    })
-                    .catch(report)
-                }}
+                disabled={revoke.isPending}
+                aria-busy={revoke.isPending && revoke.variables === session.id}
+                onClick={() => revoke.mutate(session.id)}
               >
                 {t('End session', 'Завершить')}
               </Button>

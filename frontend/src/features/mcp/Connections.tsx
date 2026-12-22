@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ChevronDown, KeyRound, Plug, Unplug } from 'lucide-react'
 import { CopyField, IconButton, Panel } from '@/components/kit'
+import { QueryPlaceholder } from '@/components/Shimmer'
 import { Button } from '@/components/ui/button'
 import { mcpApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
-import { describe, report } from '@/lib/notice'
+import { report } from '@/lib/notice'
 import { Permissions, scopeNames } from './Permissions'
 
 type Props = {
@@ -25,7 +26,7 @@ export function Connections({
   const labels = scopeNames(t)
   const [name, setName] = useState('')
   const [scopes, choose] = useState(['knowledge:read'])
-  const { data, error, refetch } = useQuery({
+  const connections = useQuery({
     queryKey: ['mcp', workspaceId],
     queryFn: () => mcpApi.listConnections({ workspaceId }),
     staleTime: 0,
@@ -36,7 +37,7 @@ export function Connections({
     onSuccess() {
       setName('')
       choose(['knowledge:read'])
-      void refetch()
+      void connections.refetch()
     },
     onError: report,
   })
@@ -44,7 +45,8 @@ export function Connections({
     mutationFn: (id: string) => mcpApi.revokeConnection({ id }),
     onSuccess() {
       create.reset()
-      void refetch()
+
+      return connections.refetch()
     },
     onError: report,
   })
@@ -102,7 +104,11 @@ export function Connections({
                 'Клиент получит доступ в том числе к видимым вам личным материалам этого пространства. Токен действует 90 дней.',
               )}
             </p>
-            <Button type="submit" disabled={create.isPending || !name.trim()}>
+            <Button
+              type="submit"
+              aria-busy={create.isPending}
+              disabled={create.isPending || !name.trim()}
+            >
               {t('Create token', 'Создать токен')}
             </Button>
           </form>
@@ -110,13 +116,13 @@ export function Connections({
       </details>
       <hr className="rule" />
       <h3>{t('My connections', 'Мои подключения')}</h3>
-      {error && <p role="alert">{describe(error, t)}</p>}
-      {data?.connections.length === 0 && (
+      <QueryPlaceholder query={connections} />
+      {connections.data?.connections.length === 0 && (
         <p className="hint">
           {t('No connections yet.', 'Подключений пока нет.')}
         </p>
       )}
-      {data?.connections.map((connection) => (
+      {connections.data?.connections.map((connection) => (
         <div key={connection.id} className="between">
           <div className="min-w-0">
             <p className="row font-semibold">
@@ -130,6 +136,7 @@ export function Connections({
           <IconButton
             label={t('Disconnect', 'Отключить') + ' ' + connection.name}
             disabled={revoke.isPending}
+            aria-busy={revoke.isPending && revoke.variables === connection.id}
             onClick={() => {
               const message = t(
                 `Revoke access for ${connection.name}?`,

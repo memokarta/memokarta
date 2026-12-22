@@ -93,3 +93,56 @@ test('a transient refresh error keeps the board, loss of access clears it', asyn
   await expect(page.locator('.board-root')).toHaveCount(0)
   await expect(snackbar).toHaveCount(0)
 })
+
+test('warnings are localized and do not capture Escape from a dialog', async ({
+  page,
+}) => {
+  await page.goto('/?auth_error=cancelled')
+
+  const alert = page.getByRole('alert')
+
+  await expect(alert).toHaveText('Sign-in cancelled.')
+  await button(page, 'Русский').click()
+  await expect(alert).toHaveText('Вход отменён.')
+  await button(page, 'English').click()
+  await button(page, 'Dismiss').click()
+  await expect(alert).toHaveCount(0)
+
+  await login(page)
+  await button(page, 'Board').click()
+  await button(page, 'Create').click()
+  await expect(alert).toHaveText('Fill in this field.')
+  await expect(alert).toBeInViewport()
+  await button(page, 'Dismiss').focus()
+  await expect(button(page, 'Dismiss')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(alert).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await button(page, 'Create').click()
+  await expect(alert).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('an unsuccessful search can retry inside the open dialog', async ({
+  page,
+}) => {
+  await login(page)
+  await page.route(
+    '**/mind.v1.BoardService/Search',
+    unavailable,
+    { times: 1 },
+  )
+  await button(page, 'Search workspace').click()
+
+  const dialog = page.getByRole('dialog')
+
+  await expect(dialog.getByRole('alert')).toContainText(
+    'temporarily unavailable',
+  )
+  await expect(dialog.getByText('No matching items.')).toHaveCount(0)
+  await button(page, 'Retry').click()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await expect(dialog.getByRole('searchbox')).toBeEditable()
+  await expect(dialog.getByText('Home', { exact: true }).first()).toBeVisible()
+})

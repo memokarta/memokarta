@@ -1,7 +1,8 @@
 import { useDeferredValue, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Plus, Search as Lens } from 'lucide-react'
 import type { Board, Item } from '@/gen/mind/v1/board_pb'
+import { QueryPlaceholder } from '@/components/Shimmer'
 import { Modal, IconButton } from '@/components/kit'
 import { boardApi, refreshBoard } from '@/lib/api'
 import { useText } from '@/lib/locale'
@@ -31,6 +32,7 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
     queryKey: ['search', input],
     queryFn: () => boardApi.search(input),
     staleTime: 0,
+    placeholderData: keepPreviousData,
   })
 
   const results = response.data?.items.filter((entry) => entry.id !== exclude)
@@ -102,7 +104,11 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
           onChange={(event) => setTag(event.target.value)}
         />
       </div>
-      <div className="max-h-[52dvh] overflow-auto">
+      <div
+        className="max-h-[52dvh] overflow-auto"
+        aria-busy={response.isFetching}
+      >
+        <QueryPlaceholder query={response} />
         {results?.map((item) => {
           const Icon = kinds[item.kind as Kind].icon
 
@@ -133,13 +139,10 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
             </div>
           )
         })}
-        {results?.length === 0 && (
+        {!response.isPlaceholderData && results?.length === 0 && (
           <p className="hint text-center p-5">
             {t('No matching items.', 'Ничего не найдено.')}
           </p>
-        )}
-        {response.error && (
-          <p className="hint">{t('Search unavailable', 'Поиск недоступен')}</p>
         )}
       </div>
     </Modal>

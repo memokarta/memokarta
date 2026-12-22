@@ -1,5 +1,23 @@
 .shimmer {
   display: block;
+  border-radius: 6px;
+}
+
+[data-slot='button'][aria-busy='true'] {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-slot='button'][aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: .35;
+  pointer-events: none;
+}
+
+.shimmer,
+[data-slot='button'][aria-busy='true']::after {
   background: linear-gradient(
     100deg,
     var(--line) 25%,
@@ -7,7 +25,6 @@
     var(--line) 65%
   );
   background-size: 240% 100%;
-  border-radius: 6px;
   animation: shimmer 1.55s linear infinite;
 }
 
@@ -18,6 +35,13 @@
 
 .snackbars {
   position: fixed;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: fit-content;
+  border: 0;
+  background: transparent;
+  overflow: visible;
   inset: auto 0 max(22px, env(safe-area-inset-bottom)) 0;
   display: flex;
   flex-direction: column;
@@ -28,7 +52,8 @@
   pointer-events: none;
 }
 
-body:has(.board-root):not(:has([role='dialog'])) .snackbars {
+body:has(.board-root) > .snackbars,
+.item-sheet > .contents > .snackbars {
   bottom: max(92px, env(safe-area-inset-bottom));
 }
 
@@ -79,5 +104,7 @@ body:has(.board-root):not(:has([role='dialog'])) .snackbars {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shimmer, .snackbar { animation: none; }
+  .shimmer, .snackbar, [data-slot='button'][aria-busy='true']::after {
+    animation: none;
+  }
 }
