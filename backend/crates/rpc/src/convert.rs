@@ -1,0 +1,193 @@
+use mind_domain as d;
+
+use crate::proto::mind::v1::*;
+
+impl From<d::User> for User {
+    fn from(user: d::User) -> Self {
+        Self {
+            id: user.id,
+            email: user.email,
+            name: user.name,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<d::Workspace> for Workspace {
+    fn from(space: d::Workspace) -> Self {
+        Self {
+            id: space.id,
+            home: space.home,
+            name: space.name,
+            role: space.role.key().into(),
+            personal: space.personal,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<d::Content> for Content {
+    fn from(content: d::Content) -> Self {
+        Self {
+            title: content.title,
+            text: content.text,
+            color: content.color,
+            url: content.url,
+            tags: content.tags,
+            properties: content.properties.into_iter().collect(),
+            ..Default::default()
+        }
+    }
+}
+
+impl From<Content> for d::Content {
+    fn from(content: Content) -> Self {
+        Self {
+            title: content.title,
+            text: content.text,
+            color: content.color,
+            url: content.url,
+            tags: content.tags,
+            properties: content.properties.into_iter().collect(),
+        }
+    }
+}
+
+pub(crate) fn item(value: d::Item, user: &str) -> Item {
+    Item {
+        id: value.id,
+        kind: value.kind,
+        can_manage: !user.is_empty() && value.author == user && !value.parent.is_empty(),
+        content: Content::from(value.content).into(),
+        parent: value.parent,
+        author: value.author,
+        visibility: value.visibility,
+        readers: value.readers,
+        asset_id: value.asset_id,
+        version: value.version,
+        epoch: value.epoch,
+        updated_at: value.updated_at as f64,
+        ..Default::default()
+    }
+}
+
+pub(crate) fn items(values: Vec<d::Item>, user: &str) -> Vec<Item> {
+    values
+        .into_iter()
+        .map(|value| item(value, user))
+        .collect()
+}
+
+pub(crate) fn board(value: d::Board, user: &str) -> Board {
+    Board {
+        workspace_id: value.board.workspace_id.clone(),
+        board: item(value.board, user).into(),
+        items: items(value.items, user),
+        ancestors: items(value.ancestors, user),
+        placements: value
+            .layout
+            .placements
+            .into_values()
+            .map(Into::into)
+            .collect(),
+        connections: value
+            .layout
+            .connections
+            .into_values()
+            .map(Into::into)
+            .collect(),
+        can_edit: value.can_edit,
+        ..Default::default()
+    }
+}
+
+impl From<d::Placement> for Placement {
+    fn from(p: d::Placement) -> Self {
+        Self {
+            id: p.id,
+            item_id: p.item_id,
+            x: p.x,
+            y: p.y,
+            width: p.width,
+            height: p.height,
+            group_id: p.group_id,
+            layer: p.layer,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<Placement> for d::Placement {
+    fn from(p: Placement) -> Self {
+        Self {
+            id: p.id,
+            item_id: p.item_id,
+            x: p.x,
+            y: p.y,
+            width: p.width,
+            height: p.height,
+            group_id: p.group_id,
+            layer: p.layer,
+        }
+    }
+}
+
+impl From<Connection> for d::Connection {
+    fn from(edge: Connection) -> Self {
+        Self {
+            id: edge.id,
+            source: edge.source,
+            target: edge.target,
+            label: edge.label,
+            semantic: edge.semantic,
+        }
+    }
+}
+
+impl From<d::Connection> for Connection {
+    fn from(edge: d::Connection) -> Self {
+        Self {
+            id: edge.id,
+            source: edge.source,
+            target: edge.target,
+            label: edge.label,
+            semantic: edge.semantic,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<ApplyChangesRequest> for d::Changes {
+    fn from(value: ApplyChangesRequest) -> Self {
+        Self {
+            operation_id: value.operation_id,
+            board_id: value.board_id,
+            create: value
+                .create
+                .into_iter()
+                .map(|entry| d::NewItem {
+                    id: entry.id,
+                    kind: entry.kind,
+                    asset_id: entry.asset_id,
+                    content: entry
+                        .content
+                        .into_option()
+                        .unwrap_or_default()
+                        .into(),
+                })
+                .collect(),
+            place: value
+                .place
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            connect: value
+                .connect
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            remove: value.remove,
+            disconnect: value.disconnect,
+        }
+    }
+}

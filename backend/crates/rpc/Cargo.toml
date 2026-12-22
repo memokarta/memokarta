@@ -1,0 +1,23 @@
+[package]
+name = "mind-rpc"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mind-domain.workspace = true
+mind-application.workspace = true
+axum.workspace = true
+http.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+buffa = { version = "0.9.2", features = ["json"] }
+buffa-types = { version = "0.9.2", features = ["json"] }
+connectrpc = { version = "0.10.0", features = ["axum"] }
+
+[build-dependencies]
+anyhow.workspace = true
+connectrpc-build = "0.10.0"
+protox = "0.10"
