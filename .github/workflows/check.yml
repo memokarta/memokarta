@@ -1,0 +1,69 @@
+name: Check MIND
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mind
+          POSTGRES_PASSWORD: local_test
+          POSTGRES_DB: mind_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mind -d mind_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      MIND_TEST_POSTGRES: postgres://mind:local_test@127.0.0.1:5432/mind_test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install tools
+        run: |
+          npm install --global pnpm@10.28.0
+          rustup toolchain install 1.99.0 --profile minimal --component rustfmt,clippy
+          rustup override set 1.99.0
+          cargo install --locked cargo-nextest cargo-audit
+      - run: pnpm install --frozen-lockfile
+      - name: Check protocol compatibility
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE:buf.yaml" 2>/dev/null; then
+            pnpm exec buf breaking --against ".git#ref=$BASE"
+          fi
+      - name: Check Rust and database contracts
+        working-directory: backend
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo nextest run --locked --workspace --run-ignored all
+          cargo build --locked -p mind-server
+          cargo audit
+      - name: Check web and build assets
+        run: |
+          pnpm audit
+          pnpm check
+          pnpm build
+          pnpm --dir frontend exec playwright install --with-deps --only-shell chromium
+      - name: Test full application with SQLite
+        run: MIND_TEST_POSTGRES='' pnpm --dir frontend exec playwright test
+      - name: Test full application with PostgreSQL
+        run: pnpm --dir frontend exec playwright test
