@@ -6,7 +6,7 @@
     "generate": "buf generate",
     "lint:proto": "buf lint",
     "build": "pnpm generate && pnpm --filter @mind/web build",
-    "dev": "pnpm generate && pnpm --filter @mind/web dev",
+    "dev": "pnpm generate && pnpm --filter @mind/web dev --mode fullstack",
     "check": "pnpm lint:proto && pnpm generate && pnpm --filter @mind/web check"
   },
   "devDependencies": {
