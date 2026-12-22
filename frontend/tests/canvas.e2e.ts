@@ -1,6 +1,34 @@
 import { expect, test } from '@playwright/test'
 import { button, login, newSpace, rpc } from './helpers'
 
+test('both sides of a card accept connections over the card face', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+  await button(page, 'Note').click()
+  await page.getByLabel('Card text').press('Escape')
+  await button(page, 'Document').click()
+  await expect(page.getByLabel('Document title')).toBeVisible()
+  await button(page, 'Close').click()
+  await page.keyboard.press('Escape')
+
+  const nodes = page.locator('.react-flow__node-card')
+  const note = nodes.filter({ has: page.locator('.kind-note') })
+  const document = nodes.filter({ has: page.locator('.kind-document') })
+  const source = note.locator('.react-flow__handle-right')
+  const target = document.locator('.react-flow__handle-left')
+
+  await document.hover()
+  await target.hover({ position: { x: 10, y: 7 } })
+  await note.click()
+  await source.dragTo(target, {
+    sourcePosition: { x: 4, y: 7 },
+    targetPosition: { x: 10, y: 7 },
+  })
+  await expect(page.locator('.react-flow__edge')).toHaveCount(1)
+})
+
 test('use the keyboard with a Russian input layout and persist moves', async ({
   page,
 }) => {

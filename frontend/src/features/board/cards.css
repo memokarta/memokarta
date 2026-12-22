@@ -95,6 +95,7 @@
   border: 1.5px solid var(--blue) !important;
 }
 .react-flow__node-card .react-flow__handle {
+  z-index: 1;
   border: 2px solid var(--surface);
   background: var(--blue);
   opacity: 0;
