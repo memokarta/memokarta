@@ -1,0 +1,272 @@
+import { memo, type CSSProperties } from 'react'
+import {
+  Handle,
+  NodeResizer,
+  Position,
+  type Node,
+  type NodeProps,
+} from '@xyflow/react'
+import {
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  FileText,
+  Link2,
+  LockKeyhole,
+  Plus,
+  Square,
+} from 'lucide-react'
+import type { Item, Placement } from '@/gen/mind/v1/board_pb'
+import { fileUrl } from '@/lib/api'
+import { useText } from '@/lib/locale'
+import { kinds, type Kind, title } from './model'
+
+export type CardNode = Node<
+  {
+    item: Item
+    place: Placement
+    editable: boolean
+    share?: string
+    highlight?: string
+    inspect: (item: Item) => void
+    resize: (place: Placement) => void
+    branch: (place: Placement) => void
+    toggle: (item: Item, index: number) => void
+  },
+  'card'
+>
+
+function Sketch({ path, box }: { path: string; box: string }) {
+  return (
+    <svg viewBox={box} preserveAspectRatio="none" width="100%" height="100%">
+      <path
+        d={path}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+        vectorEffect="non-scaling-stroke"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
+  const t = useText()
+  const { item, share, editable } = data
+  const content = item.content!
+  const heading = title(item, t)
+  const { kind } = item
+  const Icon = (kinds[kind as Kind] || kinds.record).icon
+
+  switch (kind) {
+    case 'drawing':
+      return (
+        <Sketch path={content.properties.path} box={content.properties.box} />
+      )
+    case 'frame':
+    case 'column':
+      return (
+        <h3 className="card-heading">
+          <Icon size={15} />
+          {heading}
+        </h3>
+      )
+    case 'shape':
+      return (
+        <div
+          className={'shape shape-' + (content.properties.shape || 'ellipse')}
+        >
+          {content.title}
+        </div>
+      )
+    case 'text':
+      return <div className="big-text">{content.text || heading}</div>
+    case 'image':
+      return (
+        <figure>
+          <img
+            src={fileUrl(item.assetId, share)}
+            alt={heading}
+            loading="lazy"
+            draggable={false}
+          />
+          <figcaption className="truncate">{heading}</figcaption>
+        </figure>
+      )
+    case 'board':
+      return (
+        <>
+          <div className="folder-icon">
+            <span />
+            <span />
+            <span />
+          </div>
+          <div className="between mt-auto">
+            <h3 className="truncate">{heading}</h3>
+            <ChevronRight size={18} />
+          </div>
+        </>
+      )
+    case 'bookmark':
+      return (
+        <>
+          <div className="between">
+            <div className="row min-w-0 text-[12px] opacity-70">
+              <Link2 size={17} />
+              <span className="truncate">
+                {content.url && new URL(content.url).hostname}
+              </span>
+            </div>
+            {content.url && (
+              <a
+                className="nodrag"
+                href={content.url}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t('Visit link', 'Перейти по ссылке')}
+              >
+                <ArrowUpRight size={17} />
+              </a>
+            )}
+          </div>
+          <h3 className="line-clamp-2">{heading}</h3>
+          <div className="truncate text-xs opacity-70">
+            {content.text || content.url}
+          </div>
+        </>
+      )
+    case 'checklist':
+      return (
+        <>
+          <h3 className="truncate">{heading}</h3>
+          {content.text
+            .split('\n')
+            .filter(Boolean)
+            .map((line, i) => {
+              const done = line.startsWith('[x] ')
+
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  className={
+                    'row nodrag check-entry ' +
+                    (done ? 'line-through opacity-60' : '')
+                  }
+                  disabled={!editable}
+                  onClick={() => data.toggle(item, i)}
+                >
+                  {done ? <Check size={16} /> : <Square size={15} />}
+                  <span className="truncate">
+                    {line.replace(/^\[x\] /, '')}
+                  </span>
+                </button>
+              )
+            })}
+        </>
+      )
+    case 'document':
+      return (
+        <>
+          <div className="doc-stamp">
+            <FileText size={22} />
+          </div>
+          <h3 className="truncate">{heading}</h3>
+          {content.text ? (
+            <p>{content.text}</p>
+          ) : (
+            <div className="doc-lines">
+              <i />
+              <i />
+              <i />
+              <i />
+            </div>
+          )}
+        </>
+      )
+    default:
+      return (
+        <>
+          {(content.title || !content.text) && (
+            <h3 className="card-heading">
+              {kind !== 'note' && <Icon size={17} />}
+              <span className="truncate">{heading}</span>
+            </h3>
+          )}
+          {content.text && <p>{content.text}</p>}
+          {Object.entries(content.properties)
+            .slice(0, 3)
+            .map(([field, value]) => (
+              <div key={field} className="between text-xs">
+                <b className="truncate">{field}</b>
+                <span className="truncate">{value}</span>
+              </div>
+            ))}
+          {content.tags.length > 0 && (
+            <div className="tags mt-auto">
+              {content.tags.map((tag) => (
+                <span key={tag}>{tag}</span>
+              ))}
+            </div>
+          )}
+        </>
+      )
+  }
+}
+
+export const Card = memo(function Card({
+  data,
+  selected,
+  isConnectable,
+}: NodeProps<CardNode>) {
+  const t = useText()
+  const { item, place, editable } = data
+
+  return (
+    <>
+      <NodeResizer
+        color="var(--blue)"
+        isVisible={selected && editable}
+        minWidth={62}
+        minHeight={42}
+        onResizeEnd={(_, rect) => data.resize({ ...place, ...rect })}
+      />
+      <Handle
+        type="target"
+        position={Position.Left}
+        isConnectable={isConnectable}
+      />
+      <div
+        className={'card-face kind-' + item.kind}
+        data-color={item.content?.color || 'paper'}
+        style={{ '--peer': data.highlight } as CSSProperties}
+        data-peer={Boolean(data.highlight)}
+        onDoubleClick={() => data.inspect(item)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') data.inspect(item)
+        }}
+      >
+        <Face data={data} />
+        {item.visibility !== 'workspace' && (
+          <LockKeyhole className="card-lock" size={14} />
+        )}
+      </div>
+      <Handle
+        type="source"
+        position={Position.Right}
+        isConnectable={isConnectable}
+      />
+      {selected && editable && (
+        <button
+          className="branch nodrag"
+          onClick={() => data.branch(place)}
+          aria-label={t('Add branch', 'Добавить ветку')}
+        >
+          <Plus size={16} />
+        </button>
+      )}
+    </>
+  )
+})

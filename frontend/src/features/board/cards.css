@@ -1,0 +1,316 @@
+.react-flow__node-card {
+  border-radius: 15px;
+}
+.react-flow__node-card:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.card-face {
+  --paper: var(--surface);
+  --writing: var(--ink);
+  height: 100%;
+  width: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  gap: 12px;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--writing);
+  border-radius: inherit;
+  border: 1px solid #28282112;
+  box-shadow: var(--node-shadow);
+  line-height: 1.55;
+  font-size: 15px;
+  transition:
+    box-shadow 0.18s,
+    background-color 0.18s;
+  animation: card-in 0.26s cubic-bezier(0.15, 0.96, 0.4, 1.3);
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    scale: 0.95;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0;
+  }
+}
+.card-face[data-peer='true'] {
+  outline: 2px solid var(--peer);
+  outline-offset: 2px;
+}
+.card-face[data-color='lemon'],
+.swatch[data-color='lemon'] {
+  --paper: #fff294;
+  --writing: #332e18;
+}
+.card-face[data-color='sky'],
+.swatch[data-color='sky'] {
+  --paper: #c9dcff;
+  --writing: #22304c;
+}
+.card-face[data-color='lime'],
+.swatch[data-color='lime'] {
+  --paper: #d9ee9a;
+  --writing: #29320e;
+}
+.card-face[data-color='coral'],
+.swatch[data-color='coral'] {
+  --paper: #ffb29f;
+  --writing: #472821;
+}
+.card-face[data-color='rose'],
+.swatch[data-color='rose'] {
+  --paper: #ffd3e0;
+  --writing: #49212d;
+}
+.card-face[data-color='ink'],
+.swatch[data-color='ink'] {
+  --paper: #292a2c;
+  --writing: #fcfcfc;
+}
+.react-flow__node-card:hover .card-face {
+  box-shadow: var(--float-shadow);
+}
+.react-flow__node-card.selected .card-face {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.react-flow__node-card.dragging .card-face {
+  box-shadow: 0 10px 24px #1112;
+}
+.react-flow__node-card .react-flow__resize-control.line {
+  border: 0;
+}
+.react-flow__node-card .react-flow__resize-control.handle {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: white !important;
+  border: 1.5px solid var(--blue) !important;
+}
+.react-flow__node-card .react-flow__handle {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--surface);
+  background: var(--blue);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.react-flow__node-card:hover .react-flow__handle,
+.react-flow__node-card.selected .react-flow__handle,
+.react-flow__handle.connectingfrom,
+.react-flow__handle.connectingto {
+  opacity: 1;
+}
+.react-flow__node-card .branch {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  right: -39px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--on-blue);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  box-shadow: var(--node-shadow);
+}
+.card-face p {
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.card-face.kind-note {
+  font-size: 17px;
+  line-height: 1.45;
+  letter-spacing: -0.025em;
+  border-bottom-right-radius: 26px;
+}
+.card-face h3 {
+  font-size: 17px;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+.card-face .card-heading {
+  display: flex;
+  font-weight: 620;
+  align-items: center;
+  gap: 9px;
+}
+.kind-note h3 {
+  font-size: 19px;
+}
+.folder-icon {
+  position: relative;
+  height: 55px;
+  width: 73px;
+  margin: 4px 0 0 1px;
+  isolation: isolate;
+  transform: rotate(-5deg);
+  transition: transform 0.18s;
+}
+.folder-icon span {
+  position: absolute;
+  inset: 6px 0 0;
+  border-radius: 6px;
+  background: #2447c9;
+}
+.folder-icon span:first-child:before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  background: inherit;
+  width: 40%;
+  height: 12px;
+  border-radius: 6px 8px 0 0;
+}
+.folder-icon span:nth-child(2) {
+  z-index: 1;
+  inset: 8px 7px;
+  background: white;
+  transform: rotate(6deg);
+}
+.folder-icon span:last-child {
+  z-index: 2;
+  background: #4976ff;
+  inset: 16px -3px -1px 3px;
+  transform: skewX(-9deg);
+}
+.kind-board:hover .folder-icon {
+  transform: rotate(0) scale(1.05);
+}
+.card-face.kind-image {
+  padding: 6px;
+}
+.kind-image figure {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+}
+.kind-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.kind-image figcaption {
+  font-size: 12px;
+  font-weight: 550;
+  padding: 8px 6px 2px;
+}
+.kind-frame,
+.kind-column {
+  background: color-mix(in srgb, var(--paper) 48%, transparent);
+  border: 1.5px dashed var(--line-strong);
+  box-shadow: none;
+}
+.kind-frame h3,
+.kind-column h3 {
+  font-size: 14px;
+  opacity: 0.72;
+}
+.kind-column {
+  border-style: solid;
+}
+.card-face.kind-text,
+.card-face.kind-shape,
+.card-face.kind-drawing {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  box-shadow: none !important;
+  overflow: visible;
+}
+.big-text {
+  font-size: 26px;
+  font-weight: 620;
+  letter-spacing: -0.04em;
+  line-height: 1.26;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.shape {
+  width: 100%;
+  height: 100%;
+  background: var(--paper);
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  padding: 8px;
+  overflow: hidden;
+}
+.shape-ellipse {
+  border-radius: 50%;
+}
+.shape-rectangle {
+  border-radius: 12px;
+}
+.shape-diamond {
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.kind-drawing {
+  color: var(--paper);
+}
+.kind-drawing[data-color='ink'] {
+  color: var(--ink);
+}
+.check-entry {
+  text-align: left;
+  font-size: 14px;
+}
+.check-entry:disabled {
+  opacity: 1;
+}
+.doc-stamp {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--blue);
+  border-radius: 12px;
+}
+.doc-lines {
+  display: grid;
+  gap: 9px;
+  margin-top: 5px;
+}
+.doc-lines i {
+  display: block;
+  height: 6px;
+  background: currentColor;
+  opacity: 0.08;
+  border-radius: 8px;
+}
+.doc-lines i:nth-child(2) {
+  width: 85%;
+}
+.doc-lines i:last-child {
+  width: 65%;
+}
+.tags {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.tags span {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.card-lock {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}

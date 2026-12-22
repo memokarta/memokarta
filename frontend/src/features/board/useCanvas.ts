@@ -1,0 +1,441 @@
+import { useEffect, useState } from 'react'
+import {
+  useReactFlow,
+  type OnNodesChange,
+  type XYPosition,
+} from '@xyflow/react'
+import type { Board, Item, Placement } from '@/gen/mind/v1/board_pb'
+import { boardApi, refreshBoard, uploadFile } from '@/lib/api'
+import { useText } from '@/lib/locale'
+import { notify, report } from '@/lib/notice'
+import {
+  bounds,
+  contains,
+  makeCard,
+  vacantSpot,
+  type Change,
+  type Kind,
+  type Tool,
+} from './model'
+import { arrange } from './layout'
+import { useChanges } from './useChanges'
+import type { CardNode } from './Card'
+
+type Owner = {
+  inspect: (id: string) => void
+  search: () => void
+  ask?: (places: string[]) => void
+}
+
+export function useCanvas(board: Board, actions: Owner) {
+  const flow = useReactFlow<CardNode>()
+  const t = useText()
+  const history = useChanges(board)
+  const [tool, setTool] = useState<Tool>('select')
+  const [snap, setSnap] = useState(true)
+  const [ids, select] = useState<string[]>([])
+  const [lines, chooseLines] = useState<string[]>([])
+  const [moving, move] = useState<Record<string, Partial<Placement>>>({})
+  const [bookmark, addBookmark] = useState<XYPosition>()
+  const selected = board.placements.filter((place) => ids.includes(place.id))
+  const items = new Map(board.items.map((item) => [item.id, item]))
+  const places = new Map(board.placements.map((place) => [place.id, place]))
+  const editable = board.canEdit
+
+  function commit(change: Change, done?: () => void) {
+    if (!editable) return
+
+    history
+      .save(change)
+      .then(done)
+      .catch(() => move({}))
+  }
+
+  function center() {
+    return flow.screenToFlowPosition({ x: innerWidth / 2, y: innerHeight / 2 })
+  }
+
+  function reveal(point: XYPosition) {
+    const screen = flow.flowToScreenPosition(point)
+
+    if (
+      screen.x < 145 ||
+      screen.x > innerWidth - 145 ||
+      screen.y < 175 ||
+      screen.y > innerHeight - 196
+    ) {
+      void flow.setCenter(point.x, point.y, {
+        zoom: flow.getZoom(),
+        duration: 230,
+      })
+    }
+  }
+
+  useEffect(() => {
+    let width = innerWidth
+    let height = innerHeight
+
+    function resize() {
+      const viewport = flow.getViewport()
+      void flow.setViewport({
+        x: viewport.x + (innerWidth - width) / 2,
+        y: viewport.y + (innerHeight - height) / 2,
+        zoom: viewport.zoom,
+      })
+      width = innerWidth
+      height = innerHeight
+    }
+
+    window.addEventListener('resize', resize)
+
+    return () => window.removeEventListener('resize', resize)
+  }, [flow])
+
+  function add(kind: Kind, point?: XYPosition) {
+    if (!editable) return
+
+    const pos = point ?? vacantSpot(board, center(), kind)
+
+    setTool('select')
+
+    if (kind === 'bookmark') {
+      addBookmark(pos)
+      return
+    }
+
+    const { card, place } = makeCard(kind, pos)
+
+    commit({ create: [card], place: [place] }, () => {
+      select([place.id])
+      reveal(pos)
+
+      if (!['frame', 'column'].includes(kind)) actions.inspect(card.id)
+    })
+  }
+
+  function link(url: string, point = bookmark) {
+    if (!point) return
+
+    try {
+      const parsed = new URL(url)
+
+      if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error()
+
+      const { card, place } = makeCard('bookmark', point, {
+        url: parsed.href,
+        title: parsed.hostname,
+      })
+
+      commit({ create: [card], place: [place] }, () => addBookmark(undefined))
+    } catch {
+      notify(t('Enter a valid web link.', 'Введите корректную ссылку.'))
+    }
+  }
+
+  async function upload(
+    files: File[],
+    point = vacantSpot(board, center(), 'image'),
+  ) {
+    if (!editable || !files.length) return
+
+    const change: Change = { create: [], place: [] }
+
+    for (const [index, file] of files.entries()) {
+      const asset = await uploadFile(board.workspaceId, file)
+      const { card, place } = makeCard(
+        asset.type.startsWith('image/') ? 'image' : 'file',
+        { x: point.x + index * 48, y: point.y + index * 40 },
+        { title: asset.name },
+        asset.id,
+      )
+
+      change.create!.push(card)
+      change.place!.push(place)
+    }
+
+    commit(change)
+  }
+
+  function branch(parent: Placement) {
+    const children = board.connections.filter(
+      (edge) => edge.source === parent.id,
+    )
+    const { card, place } = makeCard('note', {
+      x: parent.x + parent.width + 226,
+      y: parent.y + parent.height / 2 + children.length * 220,
+    })
+
+    commit(
+      {
+        create: [card],
+        place: [place],
+        connect: [
+          {
+            id: crypto.randomUUID(),
+            source: parent.id,
+            target: place.id,
+            semantic: true,
+          },
+        ],
+      },
+      () => {
+        select([place.id])
+        actions.inspect(card.id)
+      },
+    )
+  }
+
+  function remove() {
+    if (!ids.length && !lines.length) return
+
+    commit({ remove: ids, disconnect: lines }, () => {
+      select([])
+      chooseLines([])
+    })
+  }
+
+  function group() {
+    const box = bounds(selected)
+    const { card, place } = makeCard('frame', { x: box.x, y: box.y })
+
+    Object.assign(place, {
+      x: box.x - 26,
+      y: box.y - 62,
+      width: box.width + 52,
+      height: box.height + 88,
+    })
+    commit(
+      {
+        create: [card],
+        place: [place, ...selected.map((p) => ({ ...p, groupId: place.id }))],
+      },
+      () => select([place.id]),
+    )
+  }
+
+  function moveFinished(nodes: CardNode[]) {
+    if (!editable || !nodes.length) return
+
+    const updates = new Map<string, Placement>()
+
+    for (const node of nodes) {
+      const original = places.get(node.id)
+
+      if (!original) continue
+
+      const { x, y } = node.position
+      const moved = { ...original, x, y }
+      const kind = items.get(original.itemId)?.kind
+
+      if (!['frame', 'column'].includes(kind ?? '')) {
+        const group = board.placements.find(
+          (p) =>
+            p.id !== node.id &&
+            ['column', 'frame'].includes(items.get(p.itemId)?.kind ?? '') &&
+            contains(p, {
+              x: x + original.width / 2,
+              y: y + original.height / 2,
+            }),
+        )
+        moved.groupId = group?.id ?? ''
+      }
+
+      updates.set(node.id, moved)
+    }
+
+    for (const [id, moved] of updates) {
+      const previous = places.get(id)!
+
+      for (const child of board.placements.filter(
+        (p) => p.groupId === id && !updates.has(p.id),
+      )) {
+        updates.set(child.id, {
+          ...child,
+          x: child.x + moved.x - previous.x,
+          y: child.y + moved.y - previous.y,
+        })
+      }
+    }
+
+    commit({ place: [...updates.values()] }, () => move({}))
+  }
+
+  const onNodesChange: OnNodesChange<CardNode> = (changes) => {
+    const selection = changes.getByType('select')
+
+    if (selection.length) {
+      select((previous) => {
+        const next = new Set(previous)
+
+        for (const entry of selection) {
+          if (entry.selected) next.add(entry.id)
+          else next.delete(entry.id)
+        }
+
+        return [...next]
+      })
+    }
+
+    const patch: Record<string, Partial<Placement>> = {}
+
+    for (const change of changes) {
+      if (change.type === 'position' && change.position) {
+        patch[change.id] = { ...patch[change.id], ...change.position }
+      } else if (
+        change.type === 'dimensions' &&
+        change.resizing &&
+        change.dimensions
+      ) {
+        patch[change.id] = { ...patch[change.id], ...change.dimensions }
+      }
+    }
+
+    if (Object.keys(patch).length)
+      move((previous) => {
+        const next = { ...previous }
+
+        for (const [id, delta] of Object.entries(patch))
+          next[id] = { ...next[id], ...delta }
+
+        return next
+      })
+  }
+
+  function toggle(item: Item, index: number) {
+    const lines = item.content!.text.split('\n').filter(Boolean)
+    const line = lines[index]
+    lines[index] = line.startsWith('[x] ') ? line.slice(4) : '[x] ' + line
+
+    void boardApi
+      .updateItem({
+        id: item.id,
+        version: item.version,
+        content: { ...item.content!, text: lines.join('\n') },
+      })
+      .then(() => refreshBoard(board.board!.id))
+      .catch(report)
+  }
+
+  useEffect(() => {
+    function blocked() {
+      return document.querySelector(
+        '[role=dialog], [role=menu], input:focus, textarea:focus, [contenteditable=true]:focus',
+      )
+    }
+
+    function keydown(event: KeyboardEvent) {
+      if (blocked()) return
+
+      const key = event.key.toLowerCase()
+      const modifier = event.metaKey || event.ctrlKey
+
+      if (modifier && key === 'k') {
+        event.preventDefault()
+        actions.search()
+        return
+      }
+
+      if (!editable) return
+
+      if (modifier && key === 'z') {
+        event.preventDefault()
+
+        if (event.shiftKey) history.redo()
+        else history.undo()
+
+        return
+      }
+
+      if (modifier || event.altKey || event.repeat) return
+
+      if (key === 'escape') {
+        setTool('select')
+        select([])
+        chooseLines([])
+      }
+
+      if (key === 'delete' || key === 'backspace') remove()
+      if (key === 'enter' && selected.length === 1)
+        actions.inspect(selected[0].itemId)
+      if (key === 'h') setTool('hand')
+      if (key === 'v') setTool('select')
+      if (key === 'p') setTool('draw')
+      if (key === '1') void flow.fitView({ duration: 260, maxZoom: 1 })
+
+      const shortcuts: Record<string, Kind> = {
+        n: 'note',
+        t: 'text',
+        d: 'document',
+        b: 'board',
+        l: 'bookmark',
+        c: 'checklist',
+        s: 'shape',
+      }
+
+      if (shortcuts[key]) add(shortcuts[key])
+    }
+
+    function paste(event: ClipboardEvent) {
+      if (blocked() || !editable || !event.clipboardData) return
+
+      const files = Array.from(event.clipboardData.files)
+      const text = event.clipboardData.getData('text/plain')
+
+      if (files.length) {
+        void upload(files).catch(report)
+      } else if (/^https?:\/\/\S+$/.test(text)) {
+        link(text, vacantSpot(board, center(), 'bookmark'))
+      } else if (text.trim()) {
+        const { card, place } = makeCard(
+          'note',
+          vacantSpot(board, center(), 'note'),
+          { text },
+        )
+        commit({ create: [card], place: [place] })
+      }
+    }
+
+    window.addEventListener('keydown', keydown)
+    window.addEventListener('paste', paste)
+
+    return () => {
+      window.removeEventListener('keydown', keydown)
+      window.removeEventListener('paste', paste)
+    }
+  })
+
+  return {
+    items,
+    tool,
+    setTool,
+    history,
+    ids,
+    select,
+    lines,
+    chooseLines,
+    moving,
+    selected,
+    onNodesChange,
+    commit,
+    remove,
+    moveFinished,
+    add,
+    toggle,
+    branch,
+    group,
+    snap,
+    setSnap,
+    bookmark,
+    addBookmark,
+    link,
+    upload: (files: File[], point?: XYPosition) =>
+      void upload(files, point).catch(report),
+    resize: (place: Placement) => commit({ place: [place] }, () => move({})),
+    align: () =>
+      commit({ place: selected.map((p) => ({ ...p, x: bounds(selected).x })) }),
+    layout: () =>
+      void arrange(selected, board.connections)
+        .then((place) => commit({ place }))
+        .catch(report),
+  }
+}
