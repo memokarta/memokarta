@@ -1,7 +1,5 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
-use mind_domain::{
-    Changes, Content, Error, NewItem, Placement, Result, Rule, Search, Transition, id,
-};
+use mind_domain::{Changes, Content, Error, NewItem, Placement, Result, Search, id};
 use rmcp::{
     model::{JsonObject, Tool},
     schemars::{self, JsonSchema},
@@ -66,37 +64,12 @@ struct Upload {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Resolve {
-    id: String,
-    result: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Automation {
-    board_id: String,
-    kind: String,
-    group_id: Option<String>,
-    instruction: String,
-    /// Use mine for your own edits or workspace for visible human edits.
-    trigger_source: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct CollectionChange {
     id: String,
     #[serde(default)]
     add: Vec<String>,
     #[serde(default)]
     remove: Vec<String>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Remove {
-    board_id: String,
-    rule_id: String,
 }
 
 fn tool<T: JsonSchema + 'static>(name: &'static str, description: &'static str) -> Tool {
@@ -143,32 +116,34 @@ impl Mind {
 
         if self.allows("knowledge:write") {
             available.extend([
-                tool::<CollectionChange>("edit_collection", "Add or remove existing item IDs from a collection without copying them."),
-                tool::<Create>("create_item", "Place a new item on a board. Use kind board for nested boards. Omit coordinates to place beside existing items."),
-                tool::<Changes>("apply_changes", "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs. Removing placements keeps items."),
-                tool::<Update>("update_item", "Replace item content using its latest version. Preserve unchanged fields. Changing document text replaces its formatting."),
-                tool::<Restore>("restore_revision", "Restore an earlier item or board revision as a new version, using the current version for conflict detection."),
+                tool::<CollectionChange>(
+                    "edit_collection",
+                    "Add or remove existing item IDs from a collection without copying them.",
+                ),
+                tool::<Create>(
+                    "create_item",
+                    "Place a new item on a board. Use kind board for nested boards. Omit coordinates to place beside existing items.",
+                ),
+                tool::<Changes>(
+                    "apply_changes",
+                    "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs. Removing placements keeps items.",
+                ),
+                tool::<Update>(
+                    "update_item",
+                    "Replace item content using its latest version. Preserve unchanged fields. Changing document text replaces its formatting.",
+                ),
+                tool::<Restore>(
+                    "restore_revision",
+                    "Restore an earlier item or board revision as a new version, using the current version for conflict detection.",
+                ),
             ]);
         }
 
         if self.allows("assets:write") {
-            available.push(tool::<Upload>("upload_asset", "Upload up to 16 MB of base64 file data. Use the resulting asset_id when creating an image or file."));
-        }
-
-        if self.allows("requests:manage") {
-            available.extend([
-                tool::<Target>("list_requests", "List work for this connection on the board identified by id. Use selection.placements with get_board."),
-                tool::<Target>("claim_request", "Claim a pending request by request ID before working on it."),
-                tool::<Resolve>("resolve_request", "Finish your claimed request with a short result and links to the work."),
-            ]);
-        }
-
-        if self.allows("automations:manage") {
-            available.extend([
-                tool::<Target>("list_rules", "List your rules on the board identified by id."),
-                tool::<Automation>("create_rule", "Watch human additions of an item type or moves into a selected column. Requires requests:manage."),
-                tool::<Remove>("disable_rule", "Stop a rule that was assigned to this connection."),
-            ]);
+            available.push(tool::<Upload>(
+                "upload_asset",
+                "Upload up to 16 MB of base64 file data. Use the resulting asset_id when creating an image or file.",
+            ));
         }
 
         available
@@ -176,7 +151,7 @@ impl Mind {
 
     pub(crate) async fn run(&self, name: &str, input: Value) -> Result<Value> {
         let actor = self.actor();
-        let workspace = &self.agent.workspace_id;
+        let workspace = &self.connection.workspace_id;
 
         match name {
             "get_collection" => {
@@ -203,7 +178,7 @@ impl Mind {
                 let _: Empty = args(input)?;
                 let space = self
                     .app
-                    .workspaces(&self.agent.user)
+                    .workspaces(&self.connection.user)
                     .await?
                     .into_iter()
                     .find(|space| &space.id == workspace)
@@ -211,7 +186,7 @@ impl Mind {
 
                 Ok(json!({
                     "workspace":space,
-                    "scopes":self.agent.scopes,
+                    "scopes":self.connection.scopes,
                     "home_url":format!("{}/b/{}", self.app.settings.origin,space.home),
                 }))
             }
@@ -303,82 +278,6 @@ impl Mind {
                 Ok(
                     json!({"asset_id":asset.id, "media_type":asset.media_type, "uri":format!("mind://asset/{}",asset.id)}),
                 )
-            }
-            "list_requests" => {
-                let Target { id } = args(input)?;
-
-                Ok(json!({"requests": self.app.list_work(&actor, &id).await?}))
-            }
-            "claim_request" => {
-                let Target { id } = args(input)?;
-                let work = self
-                    .app
-                    .transition(&actor, &id, Transition::Claim)
-                    .await?;
-
-                Ok(json!({"request":work}))
-            }
-            "resolve_request" => {
-                let Resolve { id, result } = args(input)?;
-                let work = self
-                    .app
-                    .transition(
-                        &actor,
-                        &id,
-                        Transition::Resolve(result),
-                    )
-                    .await?;
-
-                Ok(json!({"request":work}))
-            }
-            "list_rules" => {
-                let Target { id } = args(input)?;
-
-                Ok(json!({"rules":self.app.rules(&actor,&id).await?}))
-            }
-            "create_rule" => {
-                let input: Automation = args(input)?;
-                let rule = Rule {
-                    id: String::new(),
-                    kind: input.kind,
-                    agent_id: self.agent.id.clone(),
-                    group_id: input.group_id.unwrap_or_default(),
-                    trigger_source: input.trigger_source,
-                    instruction: input.instruction,
-                };
-
-                self.app
-                    .set_rule(
-                        &actor,
-                        &input.board_id,
-                        rule,
-                        false,
-                    )
-                    .await?;
-
-                Ok(json!({"rules":self.app.rules(&actor,&input.board_id).await?}))
-            }
-            "disable_rule" => {
-                let input: Remove = args(input)?;
-                let rule = Rule {
-                    id: input.rule_id,
-                    agent_id: self.agent.id.clone(),
-                    kind: String::new(),
-                    group_id: String::new(),
-                    instruction: String::new(),
-                    trigger_source: String::new(),
-                };
-
-                self.app
-                    .set_rule(
-                        &actor,
-                        &input.board_id,
-                        rule,
-                        true,
-                    )
-                    .await?;
-
-                Ok(json!({"disabled":true}))
             }
             _ => Err(Error::Forbidden),
         }

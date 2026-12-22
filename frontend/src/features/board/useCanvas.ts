@@ -25,7 +25,6 @@ import type { CardNode } from './Card'
 type Owner = {
   inspect: (id: string) => void
   search: () => void
-  ask?: (places: string[]) => void
 }
 
 export function useCanvas(board: Board, actions: Owner) {

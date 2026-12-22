@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Copy,
   LogOut,
+  Plug,
   Plus,
   Settings2,
   Trash2,
@@ -35,6 +36,7 @@ import { LanguageSwitch, useText, type Translate } from '@/lib/locale'
 import { notify, report } from '@/lib/notice'
 import { refreshSession, workspaceApi } from '@/lib/api'
 import { ThemeSwitch } from '@/app/ThemeSwitch'
+import { Connections } from '../mcp/Connections'
 
 type Account = {
   user: User
@@ -123,8 +125,8 @@ function Members({ user, workspace, close }: Account & { close: () => void }) {
       !next &&
       !confirm(
         t(
-          'Remove this member and their agent access?',
-          'Удалить участника и отключить его агентов?',
+          'Remove this member and revoke their MCP connections?',
+          'Удалить участника и отозвать его подключения MCP?',
         ),
       )
     )
@@ -321,10 +323,11 @@ export function WorkspaceMenu({
   user,
   workspace,
   spaces,
-}: Account & { spaces: Workspace[] }) {
+  origin,
+}: Account & { spaces: Workspace[]; origin: string }) {
   const t = useText()
   const navigate = useNavigate()
-  const [view, setView] = useState<'new' | 'members'>()
+  const [view, setView] = useState<'new' | 'members' | 'mcp'>()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -379,6 +382,12 @@ export function WorkspaceMenu({
               {t('Manage members', 'Участники')}
             </DropdownMenuItem>
           )}
+          {workspace.role !== 'viewer' && (
+            <DropdownMenuItem onSelect={() => setView('mcp')}>
+              <Plug />
+              {t('MCP connections', 'Подключения MCP')}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => setView('new')}>
             <Plus />
             {t('New organization', 'Создать организацию')}
@@ -412,6 +421,15 @@ export function WorkspaceMenu({
             </Button>
           </form>
         </Modal>
+      )}
+      {view === 'mcp' && workspace.role !== 'viewer' && (
+        <Connections
+          key={workspace.id}
+          workspaceId={workspace.id}
+          workspaceName={workspaceName(workspace, t)}
+          origin={origin}
+          close={() => setView(undefined)}
+        />
       )}
       {view === 'members' && (
         <Members

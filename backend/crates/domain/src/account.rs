@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{AgentIdentity, Error, Result, label};
+use crate::{Error, McpConnection, Result, label};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct User {
@@ -136,30 +136,30 @@ pub struct Invitation {
 #[derive(Clone, Debug)]
 pub enum Actor {
     Human(User),
-    Agent(AgentIdentity),
+    Mcp(McpConnection),
 }
 
 impl Actor {
     pub fn user(&self) -> &User {
         match self {
             Self::Human(user) => user,
-            Self::Agent(agent) => &agent.user,
+            Self::Mcp(connection) => &connection.user,
         }
     }
 
-    pub fn agent_id(&self) -> Option<&str> {
+    pub fn connection_id(&self) -> Option<&str> {
         match self {
             Self::Human(_) => None,
-            Self::Agent(agent) => Some(&agent.id),
+            Self::Mcp(connection) => Some(&connection.id),
         }
     }
 
     pub fn attribution(&self) -> String {
         match self {
             Self::Human(user) => user.name.clone(),
-            Self::Agent(agent) => format!(
+            Self::Mcp(connection) => format!(
                 "{} · {}",
-                agent.name, agent.user.name
+                connection.name, connection.user.name
             ),
         }
     }

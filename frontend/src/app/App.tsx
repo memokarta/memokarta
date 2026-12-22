@@ -15,7 +15,7 @@ const PublicPage = lazy(() =>
 )
 
 const Consent = lazy(() =>
-  import('@/features/agents/Consent').then((module) => ({
+  import('@/features/mcp/Consent').then((module) => ({
     default: module.Consent,
   })),
 )

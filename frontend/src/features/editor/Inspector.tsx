@@ -31,7 +31,6 @@ type Props = {
   editable: boolean
   close: () => void
   open: (item: Item) => void
-  ask?: (excerpt: string) => void
 }
 
 function RevisionList({
@@ -340,7 +339,6 @@ export function Inspector({
   editable,
   close,
   open,
-  ask,
 }: Props) {
   const t = useText()
   const navigate = useNavigate()
@@ -406,25 +404,6 @@ export function Inspector({
                   reload={refresh}
                 />
               </Suspense>
-            )}
-            {editable && ask && (
-              <Button
-                variant="outline"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  const focus = document.activeElement
-                  const selection =
-                    focus instanceof HTMLTextAreaElement
-                      ? focus.value.slice(
-                          focus.selectionStart,
-                          focus.selectionEnd,
-                        )
-                      : window.getSelection()?.toString()
-                  ask(selection || '')
-                }}
-              >
-                {t('Ask an agent', 'Задать вопрос агенту')}
-              </Button>
             )}
             {item.kind === 'collection' && (
               <Collection

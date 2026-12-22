@@ -1,23 +1,28 @@
-use mind_domain::{AgentIdentity, Error, Result, Share, User, digest, id, now};
+use mind_domain::{Error, McpConnection, Result, SCOPES, Share, User, digest, id, now};
 use sqlx::{Row, any::AnyRow};
 
 use crate::{DbResult, Store, accounts::user, decode, encode, items::nonempty};
 
-fn agent(row: &AnyRow) -> Result<AgentIdentity> {
-    Ok(AgentIdentity {
+fn connection(row: &AnyRow) -> Result<McpConnection> {
+    let mut scopes: Vec<String> = decode(&row.try_get::<String, _>("scopes").db()?)?;
+
+    // Existing tokens can include permissions that are no longer supported.
+    scopes.retain(|scope| SCOPES.contains(&scope.as_str()));
+
+    Ok(McpConnection {
         id: row.try_get("id").db()?,
         user: user(row)?,
         workspace_id: row.try_get("workspace_id").db()?,
-        name: row.try_get("agent_name").db()?,
-        scopes: decode(&row.try_get::<String, _>("scopes").db()?)?,
+        name: row.try_get("connection_name").db()?,
+        scopes,
         created_at: row.try_get("created_at").db()?,
     })
 }
 
 impl Store {
-    pub async fn issue_agent(
+    pub async fn issue_connection(
         &mut self,
-        identity: &AgentIdentity,
+        identity: &McpConnection,
         token: &str,
         client: &str,
         expiry: i64,
@@ -43,9 +48,9 @@ impl Store {
         Ok(())
     }
 
-    pub async fn authenticate_agent(&mut self, token: &str) -> Result<AgentIdentity> {
+    pub async fn authenticate_connection(&mut self, token: &str) -> Result<McpConnection> {
         let row = sqlx::query(
-            "SELECT a.id, a.name AS agent_name, a.workspace_id, a.user_id, a.scopes,
+            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.user_id, a.scopes,
                     a.created_at, u.name, u.email FROM agents a JOIN users u ON u.id = a.user_id
              WHERE token_hash = $1 AND expires_at > $2",
         )
@@ -56,16 +61,16 @@ impl Store {
         .db()?
         .ok_or(Error::Unauthenticated)?;
 
-        agent(&row)
+        connection(&row)
     }
 
-    pub async fn agents(
+    pub async fn connections(
         &mut self,
         user_id: &str,
         workspace: &str,
-    ) -> Result<Vec<AgentIdentity>> {
+    ) -> Result<Vec<McpConnection>> {
         sqlx::query(
-            "SELECT a.id, a.name AS agent_name, a.workspace_id, a.user_id, a.scopes,
+            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.user_id, a.scopes,
                     a.created_at, u.name, u.email FROM agents a JOIN users u ON u.id = a.user_id
              WHERE user_id = $1 AND workspace_id = $2 AND COALESCE(a.grant_until, a.expires_at) > $3 ORDER BY a.created_at",
         )
@@ -76,11 +81,11 @@ impl Store {
         .await
         .db()?
         .iter()
-        .map(agent)
+        .map(connection)
         .collect()
     }
 
-    pub async fn revoke_agent(&mut self, user_id: &str, grant: &str) -> Result<()> {
+    pub async fn revoke_connection(&mut self, user_id: &str, grant: &str) -> Result<()> {
         let workspace: String = sqlx::query_scalar(
             "SELECT workspace_id FROM agents WHERE user_id = $1 AND id = $2",
         )
@@ -91,18 +96,13 @@ impl Store {
         .db()?;
 
         self.lock_workspace(&workspace).await?;
-        self.expire_agent(grant).await
+        self.expire_connection(grant).await
     }
 
-    // Keep the grant as attribution for completed work. Requests must never
-    // become unassigned and visible to another connection on revocation.
-    pub(crate) async fn expire_agent(&mut self, grant: &str) -> Result<()> {
+    pub(crate) async fn expire_connection(&mut self, grant: &str) -> Result<()> {
         for statement in [
             "UPDATE agents SET expires_at = 0, grant_until = 0 WHERE id = $1",
             "DELETE FROM refresh_tokens WHERE agent_id = $1",
-            "DELETE FROM rules WHERE agent_id = $1",
-            "UPDATE requests SET status = 'cancelled'
-             WHERE agent_id = $1 AND status IN ('pending', 'claimed')",
         ] {
             sqlx::query(statement)
                 .bind(grant)

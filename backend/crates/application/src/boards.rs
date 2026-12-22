@@ -134,7 +134,7 @@ impl App {
         let can_edit = workspace.role.can_edit()
             && match actor {
                 Actor::Human(_) => true,
-                Actor::Agent(agent) => agent
+                Actor::Mcp(connection) => connection
                     .scopes
                     .iter()
                     .any(|scope| scope == "knowledge:write"),

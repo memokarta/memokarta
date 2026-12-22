@@ -10,7 +10,7 @@ use axum::{
     routing::any,
 };
 use mind_application::App;
-use mind_domain::{Actor, AgentIdentity};
+use mind_domain::{Actor, McpConnection};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
@@ -20,17 +20,17 @@ use url::Url;
 #[derive(Clone)]
 struct Mind {
     app: App,
-    agent: AgentIdentity,
+    connection: McpConnection,
     bearer: std::sync::Arc<str>,
 }
 
 impl Mind {
     fn actor(&self) -> Actor {
-        Actor::Agent(self.agent.clone())
+        Actor::Mcp(self.connection.clone())
     }
 
     fn allows(&self, scope: &str) -> bool {
-        self.agent
+        self.connection
             .scopes
             .iter()
             .any(|value| value == scope)
@@ -51,7 +51,7 @@ async fn serve(State(app): State<App>, request: Request) -> Response {
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or_default();
 
-    let Ok(Actor::Agent(agent)) = app.authenticate(token).await else {
+    let Ok(Actor::Mcp(connection)) = app.authenticate(token).await else {
         let metadata = format!(
             "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource/mcp\"",
             app.settings.origin,
@@ -76,7 +76,7 @@ async fn serve(State(app): State<App>, request: Request) -> Response {
         .with_max_request_body_bytes(24 * 1024 * 1024);
     let mind = Mind {
         app,
-        agent,
+        connection,
         bearer: token.into(),
     };
     let service = StreamableHttpService::<_, NeverSessionManager>::new(

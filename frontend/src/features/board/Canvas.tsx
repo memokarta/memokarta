@@ -12,7 +12,6 @@ import {
 import {
   AlignStartVertical,
   Archive,
-  Bot,
   ChevronRight,
   ExternalLink,
   Frame,
@@ -46,24 +45,15 @@ type Props = {
   open: (item: Item) => void
   inspect: (id: string) => void
   search: () => void
-  ask?: (places: string[]) => void
   children?: ReactNode
 }
 
-function Surface({
-  board,
-  share,
-  open,
-  inspect,
-  search,
-  ask,
-  children,
-}: Props) {
+function Surface({ board, share, open, inspect, search, children }: Props) {
   const t = useText()
   const flow = useReactFlow<CardNode>()
   const boardId = board.board!.id
   const presence = usePresence(boardId, !share)
-  const canvas = useCanvas(board, { inspect, search, ask })
+  const canvas = useCanvas(board, { inspect, search })
   const [edge, setEdge] = useState<Connection>()
   const { tool, selected, items, ids, history } = canvas
   const editable = board.canEdit
@@ -378,14 +368,6 @@ function Surface({
               }
             >
               <Maximize2 />
-            </IconButton>
-          )}
-          {selected.length > 0 && editable && ask && (
-            <IconButton
-              label={t('Ask about selection', 'Спросить о выделении')}
-              onClick={() => ask(ids)}
-            >
-              <Bot />
             </IconButton>
           )}
           {editable && (

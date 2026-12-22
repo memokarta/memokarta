@@ -110,17 +110,17 @@ impl Store {
 }
 
 impl Store {
-    pub async fn save_refresh(&mut self, agent: &str, token: &str) -> Result<()> {
+    pub async fn save_refresh(&mut self, connection: &str, token: &str) -> Result<()> {
         sqlx::query("UPDATE agents SET grant_until = $1 WHERE id = $2")
             .bind(now() + 30 * mind_domain::DAY)
-            .bind(agent)
+            .bind(connection)
             .execute(&mut *self.tx)
             .await
             .db()?;
 
         sqlx::query("INSERT INTO refresh_tokens (token_hash, agent_id) VALUES ($1,$2)")
             .bind(digest(token))
-            .bind(agent)
+            .bind(connection)
             .execute(&mut *self.tx)
             .await
             .db()?;
@@ -134,7 +134,7 @@ impl Store {
         client: &str,
         access: &str,
         expiry: i64,
-    ) -> Result<Option<mind_domain::AgentIdentity>> {
+    ) -> Result<Option<mind_domain::McpConnection>> {
         let hash = digest(old);
         let grant = sqlx::query(
             "SELECT a.id, a.workspace_id FROM agents a
@@ -164,7 +164,7 @@ impl Store {
         .db()?;
 
         if result.rows_affected() != 1 {
-            self.expire_agent(&id).await?;
+            self.expire_connection(&id).await?;
 
             return Ok(None);
         }
@@ -178,7 +178,7 @@ impl Store {
             .db()?;
 
         Ok(Some(
-            self.authenticate_agent(access).await?,
+            self.authenticate_connection(access).await?,
         ))
     }
 }

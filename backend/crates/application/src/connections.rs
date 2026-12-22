@@ -1,5 +1,5 @@
 use mind_domain::{
-    Actor, AgentIdentity, Authorization, DAY, Error, OAuthClient, Result, User,
+    Actor, Authorization, DAY, Error, McpConnection, OAuthClient, Result, User,
     check_scopes, id, label, now, secret,
 };
 use mind_persistence::Store;
@@ -29,15 +29,19 @@ async fn validate_grant(
 pub const ACCESS_SECONDS: i64 = 3600;
 
 impl App {
-    pub async fn agents(&self, user: &User, workspace: &str) -> Result<Vec<AgentIdentity>> {
+    pub async fn connections(
+        &self,
+        user: &User,
+        workspace: &str,
+    ) -> Result<Vec<McpConnection>> {
         let mut store = self.db.begin().await?;
 
         store.workspace(&user.id, workspace).await?;
 
-        store.agents(&user.id, workspace).await
+        store.connections(&user.id, workspace).await
     }
 
-    pub async fn connect_agent(
+    pub async fn create_token(
         &self,
         user: &User,
         workspace: &str,
@@ -51,7 +55,7 @@ impl App {
         )
         .await?;
 
-        let identity = AgentIdentity {
+        let identity = McpConnection {
             id: id(),
             user: user.clone(),
             workspace_id: workspace.into(),
@@ -62,7 +66,7 @@ impl App {
         let token = secret();
 
         store
-            .issue_agent(
+            .issue_connection(
                 &identity,
                 &token,
                 "",
@@ -74,44 +78,46 @@ impl App {
         Ok(token)
     }
 
-    pub async fn revoke_agent(&self, user: &User, agent: &str) -> Result<()> {
+    pub async fn revoke_connection(&self, user: &User, connection: &str) -> Result<()> {
         let mut store = self.db.begin().await?;
 
-        store.revoke_agent(&user.id, agent).await?;
+        store
+            .revoke_connection(&user.id, connection)
+            .await?;
         store.commit().await?;
         self.emit(Event::AccessChanged);
 
         Ok(())
     }
 
-    async fn authenticated_grant(&self, token: &str) -> Result<(Store, AgentIdentity)> {
+    async fn authenticated_grant(&self, token: &str) -> Result<(Store, McpConnection)> {
         let mut store = self.db.begin().await?;
-        let agent = store.authenticate_agent(token).await?;
+        let connection = store.authenticate_connection(token).await?;
 
         validate_grant(
             &mut store,
-            &agent.user,
-            &agent.workspace_id,
-            &agent.scopes,
+            &connection.user,
+            &connection.workspace_id,
+            &connection.scopes,
         )
         .await?;
 
-        Ok((store, agent))
+        Ok((store, connection))
     }
 
     pub async fn authenticate(&self, token: &str) -> Result<Actor> {
-        let (_, agent) = self.authenticated_grant(token).await?;
+        let (_, connection) = self.authenticated_grant(token).await?;
 
-        Ok(Actor::Agent(agent))
+        Ok(Actor::Mcp(connection))
     }
 
     pub async fn changed_resources(&self, token: &str, item: &str) -> Result<Vec<String>> {
-        let (mut store, agent) = self.authenticated_grant(token).await?;
+        let (mut store, connection) = self.authenticated_grant(token).await?;
 
         store
             .changed_resources(
-                &agent.workspace_id,
-                &agent.user.id,
+                &connection.workspace_id,
+                &connection.user.id,
                 item,
             )
             .await
@@ -178,7 +184,7 @@ impl App {
         )
         .await?;
 
-        let identity = AgentIdentity {
+        let identity = McpConnection {
             id: id(),
             user: approved.user,
             workspace_id: auth.workspace_id,
@@ -189,7 +195,7 @@ impl App {
         let token = secret();
 
         store
-            .issue_agent(
+            .issue_connection(
                 &identity,
                 &token,
                 client_id,

@@ -1,0 +1,327 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createInterface } from 'node:readline'
+import { Readable } from 'node:stream'
+import { expect, test } from '@playwright/test'
+import { button, login, newSpace, rpc } from './helpers'
+
+const permissions = ['knowledge:read', 'knowledge:write', 'assets:write']
+
+function client(resource: string, token: string) {
+  const headers = {
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    authorization: 'Bearer ' + token,
+  }
+
+  async function call(
+    method: string,
+    params: Record<string, unknown> = {},
+    status = 200,
+  ) {
+    const res = await fetch(resource, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method,
+        params,
+      }),
+    })
+
+    expect(res.status).toBe(status)
+
+    if (status !== 200) return
+
+    const body = await res.text()
+    const frame = body
+      .split('\n')
+      .find((line) => line.startsWith('data:') && line.includes('jsonrpc'))
+    const response = JSON.parse(frame ? frame.slice(5) : body)
+
+    expect(response.error).toBeUndefined()
+    expect(response.result.isError).not.toBe(true)
+
+    return response.result
+  }
+
+  async function tool(name: string, args: Record<string, unknown> = {}) {
+    const result = await call('tools/call', { name, arguments: args })
+
+    return result.structuredContent
+  }
+
+  async function subscribe(uri: string) {
+    const method = 'subscriptions/listen'
+    const version = '2026-07-28'
+    const response = await fetch(resource, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'Mcp-Method': method,
+        'MCP-Protocol-Version': version,
+      },
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: randomUUID(),
+        method,
+        params: {
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': version,
+            'io.modelcontextprotocol/clientInfo': {
+              name: 'MIND test',
+              version: '1',
+            },
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+          notifications: { resourceSubscriptions: [uri] },
+        },
+      }),
+    })
+
+    expect(response.status).toBe(200)
+
+    const lines = createInterface({ input: Readable.from(response.body!) })
+    const stream = lines[Symbol.asyncIterator]()
+
+    async function next() {
+      for (;;) {
+        const { value, done } = await stream.next()
+
+        if (done) return
+        if (value.startsWith('data:')) return JSON.parse(value.slice(5))
+      }
+    }
+
+    expect(await next()).toMatchObject({
+      method: 'notifications/subscriptions/acknowledged',
+      params: { notifications: { resourceSubscriptions: [uri] } },
+    })
+
+    return next
+  }
+
+  return { call, tool, subscribe }
+}
+
+test('OAuth grants access only to approved MCP tools and protects refresh tokens', async ({
+  page,
+  baseURL,
+}) => {
+  const origin = baseURL!
+  const resource = origin + '/mcp'
+  const redirect = 'http://127.0.0.1:39128/return'
+  const discovery = await (
+    await fetch(origin + '/.well-known/oauth-authorization-server')
+  ).json()
+
+  expect(discovery.scopes_supported).toEqual(permissions)
+
+  const registration = await fetch(discovery.registration_endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Research client',
+      redirect_uris: [redirect],
+      token_endpoint_auth_method: 'none',
+    }),
+  })
+
+  expect(registration.status).toBe(201)
+
+  const { client_id } = await registration.json()
+  const verifier = randomBytes(32).toString('base64url')
+  const query = new URLSearchParams({
+    client_id,
+    resource,
+    redirect_uri: redirect,
+    response_type: 'code',
+    state: randomUUID(),
+    scope: permissions.join(' '),
+    code_challenge_method: 'S256',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+  })
+
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname
+    .split('/')
+    .pop()!
+  const { board } = await rpc(
+    page,
+    'BoardService/GetBoard',
+    { id: boardId },
+  )
+  const consent = await page.context().newPage()
+  await consent.route(redirect + '*', (route) => route.fulfill({ body: 'OK' }))
+  await consent.goto(discovery.authorization_endpoint + '?' + query)
+  await consent.getByRole('combobox').selectOption({ value: board.workspaceId })
+  await consent.getByLabel('Create and edit content').check()
+  await button(consent, 'Allow access').click()
+  await consent.waitForURL(redirect + '*')
+
+  const approved = new URL(consent.url()).searchParams
+  expect(approved.get('state')).toBe(query.get('state'))
+  await consent.close()
+
+  async function exchange(input: Record<string, string>, expected = 200) {
+    const response = await fetch(discovery.token_endpoint, {
+      method: 'POST',
+      body: new URLSearchParams({ client_id, resource, ...input }),
+    })
+
+    expect(response.status).toBe(expected)
+
+    return response.json()
+  }
+
+  const useCode = {
+    grant_type: 'authorization_code',
+    code: approved.get('code')!,
+    redirect_uri: redirect,
+    code_verifier: verifier,
+  }
+
+  await exchange(
+    { ...useCode, code_verifier: randomBytes(32).toString('base64url') },
+    400,
+  )
+
+  const issued = await exchange(useCode)
+
+  expect(issued.scope).toBe('knowledge:read knowledge:write')
+  await exchange(useCode, 400)
+
+  const { call, tool } = client(resource, issued.access_token)
+  const initialize = await call('initialize', {
+    protocolVersion: '2025-11-25',
+    capabilities: {},
+    clientInfo: { name: 'MIND test', version: '1' },
+  })
+
+  expect(initialize.serverInfo.name).toBe('mind')
+  expect(initialize.capabilities.resources.subscribe).toBe(true)
+  expect(initialize.capabilities.extensions).toBeUndefined()
+
+  const list = await call('tools/list')
+  const tools = list.tools.map((entry: { name: string }) => entry.name)
+
+  expect(tools.sort()).toEqual([
+    'apply_changes',
+    'create_item',
+    'edit_collection',
+    'get_board',
+    'get_collection',
+    'get_history',
+    'get_item',
+    'get_workspace',
+    'restore_revision',
+    'search',
+    'update_item',
+  ])
+  expect((await tool('get_workspace')).workspace.home).toBe(boardId)
+
+  const input = {
+    board_id: boardId,
+    kind: 'note',
+    operation_id: randomUUID(),
+    content: { text: 'Compare these sources' },
+  }
+  const note = await tool('create_item', input)
+
+  expect(await tool('create_item', input)).toEqual(note)
+  await expect(page.locator('.kind-note')).toHaveCount(1)
+  await expect(page.locator('.kind-note')).toHaveText(input.content.text)
+
+  const uri = 'mind://item/' + note.item_id
+  const result = await call('resources/read', { uri })
+
+  expect(JSON.parse(result.contents[0].text).item.content.text).toBe(
+    input.content.text,
+  )
+  await page.locator('.kind-note').click()
+  await expect(button(page, 'Ask about selection')).toHaveCount(0)
+
+  const refresh = {
+    grant_type: 'refresh_token',
+    refresh_token: issued.refresh_token,
+  }
+  const rotated = await exchange(refresh)
+  const refreshed = client(resource, rotated.access_token)
+
+  await call(
+    'tools/list',
+    {},
+    401,
+  )
+  await refreshed.call('tools/list')
+  await exchange(refresh, 400)
+  await refreshed.call(
+    'tools/list',
+    {},
+    401,
+  )
+})
+
+test('manual MCP tokens grant file access separately and stop live updates on revocation', async ({
+  page,
+  baseURL,
+}) => {
+  await login(page)
+  await newSpace(page)
+  await button(page, 'Switch workspace').click()
+  await page.getByRole('menuitem', { name: 'MCP connections' }).click()
+
+  const address = page.getByLabel('Copy value').first()
+
+  await expect(address).toHaveValue(baseURL + '/mcp')
+  await page.getByText('Create a manual access token').click()
+  await expect(page.getByRole('checkbox')).toHaveCount(3)
+  await page.getByLabel('Connection name').fill('Notebook client')
+  await page.getByLabel('Upload files').check()
+  await button(page, 'Create token').click()
+  await expect(button(page, 'Done')).toBeVisible()
+
+  const token = await page.getByLabel('Copy value').last().inputValue()
+  const { call, tool, subscribe } = client(await address.inputValue(), token)
+
+  await button(page, 'Done').click()
+  await expect(page.getByLabel('Copy value')).toHaveCount(1)
+  await button(page, 'Close').click()
+
+  const list = await call('tools/list')
+  const tools = list.tools.map((entry: { name: string }) => entry.name)
+
+  expect(tools).toContain('upload_asset')
+  expect(tools).not.toContain('create_item')
+
+  const base64 = Buffer.from('Research notes').toString('base64')
+  const upload = await tool('upload_asset', { name: 'notes.txt', base64 })
+  const file = await call('resources/read', { uri: upload.uri })
+
+  expect(file.contents[0].blob).toBe(base64)
+
+  const home = (await tool('get_workspace')).workspace.home
+  const uri = 'mind://item/' + home
+  const next = await subscribe(uri)
+
+  await button(page, 'Note').click()
+  expect(await next()).toMatchObject({
+    method: 'notifications/resources/updated',
+    params: { uri },
+  })
+  await page.getByLabel('Card text').press('Escape')
+  await button(page, 'Switch workspace').click()
+  await page.getByRole('menuitem', { name: 'MCP connections' }).click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await button(page, 'Disconnect Notebook client').click()
+  await expect(page.getByText('No connections yet.')).toBeVisible()
+  await call(
+    'tools/list',
+    {},
+    401,
+  )
+  expect(await next()).toMatchObject({ result: {} })
+})

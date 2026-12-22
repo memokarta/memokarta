@@ -299,13 +299,6 @@ impl App {
             store.index_layout(&board.id, &next).await?;
         }
 
-        if let Actor::Human(editor) = actor {
-            crate::work::apply_rules(
-                &mut store, editor, &board, &previous, &next,
-            )
-            .await?;
-        }
-
         store
             .update_item(&board, actor, "layout")
             .await?;

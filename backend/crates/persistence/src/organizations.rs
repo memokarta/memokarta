@@ -166,8 +166,6 @@ impl Store {
             "DELETE FROM invitations WHERE workspace_id = $1 AND issued_by = $2",
             "DELETE FROM shares WHERE item_id IN
              (SELECT id FROM items WHERE workspace_id = $1) AND issued_by = $2",
-            "DELETE FROM requests WHERE board_id IN
-             (SELECT id FROM items WHERE workspace_id = $1) AND user_id = $2 AND status = 'pending'",
         ] {
             sqlx::query(statement)
                 .bind(workspace)

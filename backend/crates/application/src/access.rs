@@ -16,12 +16,12 @@ pub(crate) async fn authorize(
         return Err(Error::Forbidden);
     }
 
-    if let Actor::Agent(agent) = actor {
-        let grants = store.agents(user, workspace_id).await?;
+    if let Actor::Mcp(connection) = actor {
+        let grants = store.connections(user, workspace_id).await?;
 
         if !workspace.role.can_edit()
             || !grants.iter().any(|grant| {
-                grant.id == agent.id && grant.scopes.iter().any(|s| s == scope)
+                grant.id == connection.id && grant.scopes.iter().any(|s| s == scope)
             })
         {
             return Err(Error::Forbidden);

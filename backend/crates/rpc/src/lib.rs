@@ -1,5 +1,5 @@
-mod agents;
 mod boards;
+mod connections;
 mod convert;
 mod workspaces;
 
@@ -15,9 +15,9 @@ mod proto {
 
 pub fn routes(app: App) -> axum::Router {
     let router = connectrpc::Router::new()
-        .add_service(Arc::new(agents::Agents(
-            app.clone(),
-        )))
+        .add_service(Arc::new(
+            connections::Connections(app.clone()),
+        ))
         .add_service(Arc::new(
             workspaces::Workspaces(app.clone()),
         ))

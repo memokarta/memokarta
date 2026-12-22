@@ -111,7 +111,6 @@ export function usePresence(board: string, enabled: boolean) {
               debounce = window.setTimeout(() => {
                 debounce = undefined
                 void refreshBoard(board)
-                void cache.invalidateQueries({ queryKey: ['work', board] })
               }, 90)
             }
         }

@@ -444,7 +444,7 @@ impl Store {
         .bind(&item.id)
         .bind(i64::from(item.version))
         .bind(&actor.user().id)
-        .bind(actor.agent_id())
+        .bind(actor.connection_id())
         .bind(actor.attribution())
         .bind(action)
         .bind(encode(&item.content)?)

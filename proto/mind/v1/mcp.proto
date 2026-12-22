@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+package mind.v1;
+
+service McpService {
+  rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse);
+  rpc CreateToken(CreateTokenRequest) returns (CreateTokenResponse);
+  rpc RevokeConnection(RevokeConnectionRequest) returns (RevokeConnectionResponse);
+}
+
+message McpConnection {
+  string id = 1;
+  string name = 2;
+  repeated string scopes = 3;
+  double created_at = 4;
+}
+
+message ListConnectionsRequest {
+  string workspace_id = 1;
+}
+
+message ListConnectionsResponse {
+  repeated McpConnection connections = 1;
+}
+
+message CreateTokenRequest {
+  string workspace_id = 1;
+  string name = 2;
+  repeated string scopes = 3;
+}
+
+message CreateTokenResponse {
+  string token = 1;
+}
+
+message RevokeConnectionRequest {
+  string id = 1;
+}
+
+message RevokeConnectionResponse {}

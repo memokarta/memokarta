@@ -10,14 +10,6 @@ export const scopeNames = (t: Translate): Record<string, string> => ({
     'Создавать и изменять материалы',
   ),
   'assets:write': t('Upload files', 'Загружать файлы'),
-  'requests:manage': t(
-    'Claim and resolve requests',
-    'Принимать и выполнять запросы',
-  ),
-  'automations:manage': t(
-    'Manage automation rules',
-    'Управлять правилами автоматизации',
-  ),
 })
 
 type Props = {

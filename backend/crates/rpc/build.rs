@@ -7,7 +7,7 @@ fn main() -> anyhow::Result<()> {
     let files = [
         "mind/v1/workspace.proto",
         "mind/v1/board.proto",
-        "mind/v1/agent.proto",
+        "mind/v1/mcp.proto",
     ];
 
     println!(

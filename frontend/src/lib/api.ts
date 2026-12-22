@@ -1,7 +1,7 @@
 import { createClient } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import { QueryClient, useQuery } from '@tanstack/react-query'
-import { AgentService } from '@/gen/mind/v1/agent_pb'
+import { McpService } from '@/gen/mind/v1/mcp_pb'
 import { BoardService } from '@/gen/mind/v1/board_pb'
 import { WorkspaceService } from '@/gen/mind/v1/workspace_pb'
 
@@ -9,7 +9,7 @@ const transport = createConnectTransport({ baseUrl: '/rpc' })
 
 export const workspaceApi = createClient(WorkspaceService, transport)
 export const boardApi = createClient(BoardService, transport)
-export const agentApi = createClient(AgentService, transport)
+export const mcpApi = createClient(McpService, transport)
 export const cache = new QueryClient({
   defaultOptions: {
     queries: { retry: false, staleTime: 10_000 },

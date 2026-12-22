@@ -1,12 +1,12 @@
-mod blobs;
-mod oauth;
-mod work;
-pub use blobs::Blobs;
 mod accounts;
 mod assets;
+mod blobs;
 mod grants;
 mod items;
+mod oauth;
 mod organizations;
+
+pub use blobs::Blobs;
 
 use mind_domain::{Error, Result};
 use sqlx::{Any, AnyPool, Transaction, any::AnyPoolOptions};
