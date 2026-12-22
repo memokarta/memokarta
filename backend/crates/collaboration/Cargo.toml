@@ -1,0 +1,12 @@
+[package]
+name = "mind-collaboration"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mind-domain.workspace = true
+yrs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
