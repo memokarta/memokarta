@@ -165,6 +165,12 @@ test('block faces, sources, edge ports and fit work together', async ({
     ),
   ).toEqual(['25%', '30%', '75%'])
   await phone.hover()
+
+  const cover = page.locator('.block-phone')
+
+  await expect(cover).toHaveCSS('outline-style', 'solid')
+  await expect(cover).toHaveCSS('overflow', 'hidden')
+  await expect(page.locator('.card-face').filter({ has: cover })).toHaveCSS('overflow', 'visible')
   await expect(page.locator('.connected-edge')).toHaveCount(3)
   await page.mouse.move(20, 200)
   await first.focus()

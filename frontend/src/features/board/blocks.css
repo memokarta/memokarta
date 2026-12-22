@@ -125,6 +125,7 @@
   background: currentColor;
 }
 .card-face[data-display='screen'] {
+  overflow: visible;
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -163,10 +164,9 @@
   box-shadow: var(--float-shadow);
   overflow: hidden;
 }
-.block-phone:hover {
-  box-shadow:
-    0 0 0 3px var(--blue),
-    var(--float-shadow);
+.block-phone:is(:hover, :focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: 0;
 }
 .card-face .block-phone img,
 .card-face[data-display='screen'] > img {
