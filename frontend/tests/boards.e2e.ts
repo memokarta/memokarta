@@ -81,6 +81,7 @@ test('invite an editor, collaborate, share a nested board, revoke access', async
   await expect(second).toHaveCount(0)
   await expect(editor.locator('.kind-note')).toHaveCount(0)
   await button(editor, 'Close').click()
+  await expect(editor.getByText('This item is unavailable.')).toHaveCount(0)
 
   const { members } = await rpc(page, 'WorkspaceService/GetMembers', {
     workspaceId: board.workspaceId,

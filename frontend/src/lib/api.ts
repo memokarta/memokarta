@@ -22,6 +22,15 @@ export const boardApi = createClient(BoardService, transport)
 export const mcpApi = createClient(McpService, transport)
 const failures = new WeakMap<object, number>()
 
+function clearFailure(query: object) {
+  const id = failures.get(query)
+
+  if (!id) return
+
+  dismiss(id)
+  failures.delete(query)
+}
+
 export const cache = new QueryClient({
   queryCache: new QueryCache({
     onError(error, query) {
@@ -32,6 +41,7 @@ export const cache = new QueryClient({
         query.setState({ data: undefined, dataUpdatedAt: 0 })
       }
 
+      if (!query.getObserversCount()) return
       if (query.meta?.page && query.state.data === undefined) return
 
       const retry = () => {
@@ -46,18 +56,24 @@ export const cache = new QueryClient({
       failures.set(query, id)
     },
     onSuccess(_, query) {
-      const id = failures.get(query)
-
-      if (id) {
-        dismiss(id)
-        failures.delete(query)
-      }
+      clearFailure(query)
     },
   }),
   defaultOptions: {
     queries: { retry: false, staleTime: 10_000, networkMode: 'always' },
     mutations: { retry: false, networkMode: 'always' },
   },
+})
+
+// A retry belongs to the view that requested the data. Once that view is
+// gone, stale warnings must not follow the user to another card or account.
+cache.getQueryCache().subscribe(({ type, query }) => {
+  if (
+    type === 'removed' ||
+    (type === 'observerRemoved' && !query.getObserversCount())
+  ) {
+    clearFailure(query)
+  }
 })
 
 export function useSession() {
