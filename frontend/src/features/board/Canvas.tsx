@@ -260,11 +260,12 @@ function Surface({
       {children}
       {!share && (
         <div className="live-status" aria-live="polite">
-          {!presence.connected
-            ? t('Connecting…', 'Подключение…')
-            : history.pending
-              ? t('Saving…', 'Сохранение…')
-              : ''}
+          {canvas.uploading ||
+            (!presence.connected
+              ? t('Connecting…', 'Подключение…')
+              : history.pending
+                ? t('Saving…', 'Сохранение…')
+                : '')}
           {presence.peers.map((peer, i) => (
             <span
               key={peer.peer}

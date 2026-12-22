@@ -43,6 +43,7 @@ export function useCanvas(board: Board, actions: Owner) {
     collectionItemIds?: string[]
   }>()
   const [bookmark, addBookmark] = useState<XYPosition>()
+  const [uploading, setUploading] = useState('')
   const selected = board.placements.filter((place) => ids.includes(place.id))
   const items = new Map(board.items.map((item) => [item.id, item]))
   const places = new Map(board.placements.map((place) => [place.id, place]))
@@ -170,44 +171,103 @@ export function useCanvas(board: Board, actions: Owner) {
         title: parsed.hostname,
       })
 
-      commit({ create: [card], place: [place] }, () => addBookmark(undefined))
+      commit({ create: [card], place: [place] }, () => {
+        addBookmark(undefined)
+        select([place.id])
+        reveal(point)
+      })
     } catch {
       notify(t('Enter a valid web link.', 'Введите корректную ссылку.'))
     }
   }
 
-  async function upload(
-    files: File[],
-    point = vacantSpot(board, center(), 'image'),
-  ) {
+  async function upload(files: File[], drop?: XYPosition) {
     if (!editable || !files.length) return
 
-    const change: Change = { create: [], place: [] }
-
-    for (const [index, file] of files.entries()) {
-      const asset = await uploadFile(board.workspaceId, file)
-      const { card, place } = makeCard(
-        asset.type.startsWith('image/') ? 'image' : 'file',
-        { x: point.x + index * 48, y: point.y + index * 40 },
-        { title: asset.name },
-        asset.id,
+    if (uploading) {
+      notify(
+        t(
+          'Wait for the current upload to finish.',
+          'Дождитесь окончания загрузки.',
+        ),
       )
-
-      change.create!.push(card)
-      change.place!.push(place)
+      return
     }
 
-    commit(change)
+    if (files.some((file) => !file.size || file.size > 16 * 1024 * 1024)) {
+      notify(
+        t(
+          'Choose non-empty files up to 16 MB each.',
+          'Выберите непустые файлы до 16 МБ каждый.',
+        ),
+      )
+      return
+    }
+
+    const origin = drop ?? center()
+    const cards: ReturnType<typeof makeCard>[] = []
+
+    try {
+      for (const [index, file] of files.entries()) {
+        setUploading(
+          t('Uploading', 'Загрузка') + ' ' + (index + 1) + '/' + files.length,
+        )
+
+        const asset = await uploadFile(board.workspaceId, file)
+        const kind = asset.type.startsWith('image/') ? 'image' : 'file'
+        const point =
+          drop && index === 0
+            ? drop
+            : vacantSpot(
+                board,
+                origin,
+                kind,
+                cards.map(({ place }) => place),
+              )
+
+        cards.push(
+          makeCard(
+            kind,
+            point,
+            { title: asset.name },
+            asset.id,
+          ),
+        )
+      }
+
+      const create = cards.map(({ card }) => card)
+      const place = cards.map(({ place }) => place)
+
+      commit({ create, place }, () => {
+        select(place.map(({ id }) => id))
+
+        if (!drop) {
+          const first = place[0]
+
+          reveal({
+            x: first.x + first.width / 2,
+            y: first.y + first.height / 2,
+          })
+        }
+      })
+    } finally {
+      setUploading('')
+    }
   }
 
   function branch(parent: Placement) {
     const children = board.connections.filter(
       (edge) => edge.source === parent.id,
     )
-    const { card, place } = makeCard('note', {
-      x: parent.x + parent.width + 226,
-      y: parent.y + parent.height / 2 + children.length * 220,
-    })
+    const point = vacantSpot(
+      board,
+      {
+        x: parent.x + parent.width + 226,
+        y: parent.y + parent.height / 2 + children.length * 220,
+      },
+      'note',
+    )
+    const { card, place } = makeCard('note', point)
 
     commit(
       {
@@ -480,6 +540,7 @@ export function useCanvas(board: Board, actions: Owner) {
     bookmark,
     addBookmark,
     link,
+    uploading,
     upload: (files: File[], point?: XYPosition) =>
       void upload(files, point).catch(report),
     resize: (place: Placement) => commit({ place: [place] }, () => move({})),

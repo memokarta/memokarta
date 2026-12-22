@@ -234,13 +234,24 @@ export function contains(parent: Placement, child: XYPosition) {
   )
 }
 
-export function vacantSpot(board: Board, point: XYPosition, kind: Kind) {
-  const { width, height } = kinds[kind]
-  const blocked = board.placements.filter((p) => {
-    const item = board.items.find((item) => item.id === p.itemId)
+type Rectangle = Pick<Placement, 'x' | 'y' | 'width' | 'height'>
 
-    return item?.kind !== 'frame' && item?.kind !== 'column'
-  })
+export function vacantSpot(
+  board: Board,
+  point: XYPosition,
+  kind: Kind,
+  reserved: Rectangle[] = [],
+) {
+  const { width, height } = kinds[kind]
+  const containers = new Set(
+    board.items
+      .filter((item) => item.kind === 'frame' || item.kind === 'column')
+      .map((item) => item.id),
+  )
+  const blocked = [
+    ...board.placements.filter((p) => !containers.has(p.itemId)),
+    ...reserved,
+  ]
 
   function fits({ x, y }: XYPosition) {
     return blocked.every(

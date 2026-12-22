@@ -110,3 +110,49 @@ test('collect selected cards and edit an original from the collection', async ({
   await page.locator('.kind-collection').dblclick()
   await expect(page.locator('.collection-table')).toContainText('Updated sketch')
 })
+
+test('lay out attachments separately and revoke access to the shared bytes', async ({
+  page,
+  browser,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const image = await page.screenshot({
+    clip: { x: 0, y: 0, width: 240, height: 100 },
+  })
+  const file = Buffer.from('Visual references')
+  const chooser = page.waitForEvent('filechooser')
+
+  await button(page, 'Upload image or file').click()
+  await (await chooser).setFiles([
+    { name: 'Preview.png', mimeType: 'image/png', buffer: image },
+    { name: 'Описание.txt', mimeType: 'text/plain', buffer: file },
+  ])
+  await expect(page.locator('.kind-image img')).toBeVisible()
+  await expect(page.locator('.kind-file')).toContainText('Описание.txt')
+
+  const preview = (await page.locator('.kind-image').boundingBox())!
+  const attachment = (await page.locator('.kind-file').boundingBox())!
+
+  expect(attachment.x).toBeGreaterThan(preview.x + preview.width)
+  await button(page, 'Share').click()
+  await button(page, 'Create read-only link').click()
+
+  const visitor = await browser.newPage()
+  const url = await page.getByLabel('Copy value').inputValue()
+
+  await visitor.goto(url)
+  await visitor.locator('.kind-file').click()
+
+  const download = visitor.getByRole('link', { name: 'Download' })
+  const href = await download.getAttribute('href')
+  const endpoint = new URL(href!, url).href
+  const response = await visitor.request.get(endpoint)
+
+  expect(await response.body()).toEqual(file)
+  await button(page, 'Revoke link').click()
+  await expect(button(page, 'Revoke link')).toHaveCount(0)
+  expect((await visitor.request.get(endpoint)).status()).toBe(404)
+  await visitor.close()
+})
