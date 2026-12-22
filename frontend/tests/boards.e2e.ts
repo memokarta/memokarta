@@ -1,0 +1,134 @@
+import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { button, login, newSpace, rpc } from './helpers'
+
+test('invite an editor, collaborate, share a nested board, revoke access', async ({
+  browser,
+  page,
+}) => {
+  const editor = await browser.newPage()
+  const guest = await browser.newPage()
+  const email = randomUUID() + '@example.org'
+
+  await login(page)
+  await newSpace(page)
+  await button(page, 'Switch workspace').click()
+  await page.getByRole('menuitem', { name: 'Manage members' }).click()
+  await page.getByLabel('Invite by email').fill(email)
+  await button(page, 'Create link').click()
+
+  const invite = await page.getByLabel('Copy value').inputValue()
+  await button(page, 'Close').click()
+  await editor.goto(invite)
+  await editor.getByLabel('Local account').fill(email)
+  await editor.getByLabel('Display name').fill('Sam')
+  await button(editor, 'Continue locally').click()
+  await expect(button(editor, 'Switch workspace')).toHaveText('Studio')
+
+  await button(page, 'Board').click()
+  await page.getByLabel('Name', { exact: true }).fill('Ideas')
+  await button(page, 'Create').click()
+  await expect(editor.locator('.kind-board')).toHaveText('Ideas')
+  await button(page, 'Open').click()
+  await editor.locator('.kind-board').dblclick()
+
+  for (const instance of [page, editor]) {
+    await expect(instance.locator('.crumbs')).toContainText('Ideas')
+  }
+
+  await button(page, 'Note').click()
+  const first = page.getByLabel('Card text')
+  await first.fill('Запуск')
+  await expect(editor.locator('.kind-note')).toContainText('Запуск')
+  await editor.locator('.kind-note').dblclick()
+
+  const second = editor.getByLabel('Card text')
+  await expect(second).toHaveValue('Запуск')
+  await Promise.all([first.fill('🪴 Запуск'), second.fill('Запуск tomorrow')])
+  await expect(first).toHaveValue('🪴 Запуск tomorrow')
+  await expect(second).toHaveValue('🪴 Запуск tomorrow')
+  await first.press('Escape')
+  await second.press('Escape')
+  await page.reload()
+  await expect(page.locator('.kind-note')).toHaveText('🪴 Запуск tomorrow')
+
+  await button(page, 'Share').click()
+  await button(page, 'Create read-only link').click()
+
+  const url = await page.getByLabel('Copy value').inputValue()
+  await guest.goto(url)
+  await expect(guest.locator('.kind-note')).toHaveText('🪴 Запуск tomorrow')
+  await expect(guest.getByRole('toolbar')).toHaveCount(0)
+  await button(page, 'Revoke link').click()
+  await expect(button(page, 'Revoke link')).toHaveCount(0)
+  await guest.reload()
+  await expect(
+    guest.getByText('This link is no longer available.'),
+  ).toBeVisible()
+  await button(page, 'Close').click()
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()
+  const { board } = await rpc(page, 'BoardService/GetBoard', { id: boardId })
+  const { members } = await rpc(page, 'WorkspaceService/GetMembers', {
+    workspaceId: board.workspaceId,
+  })
+  const target = members.find(
+    (entry: { user: { email: string } }) => entry.user.email === email,
+  )
+
+  await rpc(page, 'WorkspaceService/ChangeMember', {
+    workspaceId: board.workspaceId,
+    userId: target.user.id,
+  })
+  await expect(editor.getByRole('toolbar')).toHaveCount(0)
+  await expect(editor.getByText('This item is unavailable.')).toBeVisible()
+  await guest.close()
+  await editor.close()
+})
+
+test('phone capture, preferences, rich text and collections', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, 'Account').click()
+  await button(page, 'Русский').click()
+  await page.keyboard.press('Escape')
+  await button(page, 'Аккаунт').click()
+  await button(page, 'Тема оформления').click()
+  await page.getByText('Тёмная', { exact: true }).click()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(button(page, 'Заметка')).toBeInViewport()
+  await button(page, 'Заметка').click()
+
+  const text = page.getByLabel('Текст карточки')
+  await expect(text).toBeFocused()
+  await text.fill('Изучить прототип')
+  await text.press('Escape')
+  await expect(page.locator('.kind-note')).toHaveText('Изучить прототип')
+  await button(page, 'Документ').click()
+  await page.locator('.tiptap').fill('Первые выводы')
+  await expect(page.getByText('Сохранено', { exact: true })).toBeVisible()
+  await button(page, 'Закрыть').click()
+  await page.reload()
+  await expect(page.locator('.kind-document')).toContainText('Первые выводы')
+  await button(page, 'Ещё инструменты').click()
+  await page.getByRole('menuitem', { name: 'Коллекция' }).click()
+  await page.getByLabel('Название', { exact: true }).fill('Ссылки')
+  await button(page, 'Создать').click()
+  await button(page, 'Добавить карточки').click()
+  await page.locator('label').filter({ hasText: 'Изучить прототип' }).click()
+  await button(page, 'Добавить (1)').click()
+  await expect(page.locator('.collection-table')).toContainText(
+    'Изучить прототип',
+  )
+  await page.reload()
+  await expect(page.locator('.collection-table')).toContainText(
+    'Изучить прототип',
+  )
+  await button(page, 'Исключить из коллекции').click()
+  await expect(page.locator('.collection-table')).toHaveCount(0)
+})
