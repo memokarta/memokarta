@@ -1,4 +1,5 @@
 mod accounts;
+mod items;
 mod organizations;
 
 use mind_domain::{Error, Result};
@@ -95,4 +96,12 @@ impl<T> DbResult<T> for sqlx::Result<T> {
             error => Error::internal(error),
         })
     }
+}
+
+fn encode(value: &impl serde::Serialize) -> Result<String> {
+    serde_json::to_string(value).map_err(Error::internal)
+}
+
+fn decode<T: serde::de::DeserializeOwned>(value: &str) -> Result<T> {
+    serde_json::from_str(value).map_err(Error::internal)
 }

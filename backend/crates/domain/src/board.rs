@@ -207,3 +207,11 @@ pub struct Share {
     pub nested: bool,
     pub created_at: i64,
 }
+
+#[derive(Default, Debug)]
+pub struct Search {
+    pub query: String,
+    pub kind: String,
+    pub tag: String,
+    pub offset: u32,
+}

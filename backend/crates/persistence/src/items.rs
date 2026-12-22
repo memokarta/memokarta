@@ -1,0 +1,512 @@
+use mind_domain::{Actor, Content, Error, Item, Layout, Result, Revision, id};
+use sqlx::{Row, any::AnyRow};
+
+use crate::{DbResult, Store, decode, encode};
+
+// The parent chain owns access. Additional canvas placements are references
+// and never introduce another path around a restricted ancestor.
+macro_rules! visible {
+    ($select:literal) => {
+        concat!(
+            "WITH RECURSIVE visible(id) AS (
+                SELECT id FROM items WHERE workspace_id = $1 AND parent IS NULL
+                UNION ALL
+                SELECT child.id FROM items child
+                JOIN visible parent ON child.parent = parent.id
+                WHERE child.workspace_id = $1 AND (
+                    child.visibility = 'workspace' OR child.author = $2
+                    OR (child.visibility = 'restricted' AND EXISTS (
+                        SELECT 1 FROM grants g WHERE g.item_id = child.id AND g.user_id = $2
+                    ))
+                )
+             ) ",
+            $select
+        )
+    };
+}
+
+fn item(row: &AnyRow) -> Result<Item> {
+    Ok(Item {
+        id: row.try_get("id").db()?,
+        workspace_id: row.try_get("workspace_id").db()?,
+        parent: row
+            .try_get::<Option<String>, _>("parent")
+            .db()?
+            .unwrap_or_default(),
+        kind: row.try_get("kind").db()?,
+        author: row.try_get("author").db()?,
+        content: decode(&row.try_get::<String, _>("content").db()?)?,
+        visibility: row.try_get("visibility").db()?,
+        readers: Vec::new(),
+        asset_id: row
+            .try_get::<Option<String>, _>("asset_id")
+            .db()?
+            .unwrap_or_default(),
+        version: row.try_get::<i64, _>("version").db()? as u32,
+        epoch: row.try_get::<i64, _>("epoch").db()? as u32,
+        updated_at: row.try_get("updated_at").db()?,
+        state: Vec::new(),
+    })
+}
+
+fn searchable(content: &Content) -> String {
+    let mut fields = vec![
+        content.title.as_str(),
+        content.text.as_str(),
+        content.url.as_str(),
+    ];
+
+    fields.extend(content.tags.iter().map(String::as_str));
+
+    for (key, value) in &content.properties {
+        fields.extend([key.as_str(), value.as_str()]);
+    }
+
+    fields.join(" ").to_lowercase()
+}
+
+impl Store {
+    pub async fn workspace_of(&mut self, item_id: &str) -> Result<String> {
+        sqlx::query_scalar("SELECT workspace_id FROM items WHERE id = $1")
+            .bind(item_id)
+            .fetch_one(&mut *self.tx)
+            .await
+            .db()
+    }
+
+    pub async fn visible_item(
+        &mut self,
+        workspace: &str,
+        user: &str,
+        item_id: &str,
+    ) -> Result<Item> {
+        let row = sqlx::query(visible!(
+            "SELECT i.* FROM items i JOIN visible v ON v.id = i.id WHERE i.id = $3"
+        ))
+        .bind(workspace)
+        .bind(user)
+        .bind(item_id)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        let mut result = item(&row)?;
+
+        if result.author == user && result.visibility == "restricted" {
+            result.readers =
+                sqlx::query_scalar("SELECT user_id FROM grants WHERE item_id = $1")
+                    .bind(item_id)
+                    .fetch_all(&mut *self.tx)
+                    .await
+                    .db()?;
+        }
+
+        Ok(result)
+    }
+
+    pub async fn load_state(&mut self, item: &mut Item) -> Result<()> {
+        item.state = sqlx::query_scalar(
+            "SELECT s.state FROM revision_state s JOIN revisions r ON r.id = s.revision_id
+             WHERE r.item_id = $1 AND r.version = $2",
+        )
+        .bind(&item.id)
+        .bind(i64::from(item.version))
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(())
+    }
+
+    pub async fn visible_children(
+        &mut self,
+        board: &Item,
+        user: &str,
+    ) -> Result<Vec<Item>> {
+        sqlx::query(visible!(
+            "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
+             WHERE i.id IN (SELECT item_id FROM placements WHERE board_id = $3)"
+        ))
+        .bind(&board.workspace_id)
+        .bind(user)
+        .bind(&board.id)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(item)
+        .collect()
+    }
+
+    pub async fn backlinks(&mut self, target: &Item, user: &str) -> Result<Vec<Item>> {
+        sqlx::query(visible!(
+            "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
+             WHERE i.id IN (
+                SELECT board_id FROM placements WHERE item_id = $3
+                UNION SELECT source_id FROM relations
+                WHERE target_id = $3 AND board_id IN (SELECT id FROM visible)
+             )"
+        ))
+        .bind(&target.workspace_id)
+        .bind(user)
+        .bind(&target.id)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(item)
+        .collect()
+    }
+
+    pub async fn search(
+        &mut self,
+        workspace: &str,
+        user: &str,
+        search: &mind_domain::Search,
+    ) -> Result<Vec<Item>> {
+        let tokens: Vec<_> = search
+            .query
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .take(20)
+            .collect();
+
+        let (sql, query) = if tokens.is_empty() {
+            (
+                visible!(
+                    "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
+                 WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
+                 (SELECT item_id FROM tags WHERE name = $4))
+                 AND $5 = ''
+                 ORDER BY i.updated_at DESC, i.id LIMIT 101 OFFSET $6"
+                ),
+                String::new(),
+            )
+        } else if self.sqlite {
+            (
+                visible!(
+                    "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
+                 WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
+                 (SELECT item_id FROM tags WHERE name = $4))
+                 AND i.id IN (SELECT id FROM item_search WHERE item_search MATCH $5)
+                 ORDER BY i.updated_at DESC, i.id LIMIT 101 OFFSET $6"
+                ),
+                tokens
+                    .iter()
+                    .map(|word| format!("\"{word}\"*"))
+                    .collect::<Vec<_>>()
+                    .join(" AND "),
+            )
+        } else {
+            (
+                visible!(
+                    "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
+                 WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
+                 (SELECT item_id FROM tags WHERE name = $4))
+                 AND to_tsvector('simple', i.searchable) @@ to_tsquery('simple', $5)
+                 ORDER BY i.updated_at DESC, i.id LIMIT 101 OFFSET $6"
+                ),
+                tokens
+                    .iter()
+                    .map(|word| format!("{word}:*"))
+                    .collect::<Vec<_>>()
+                    .join(" & "),
+            )
+        };
+
+        sqlx::query(sql)
+            .bind(workspace)
+            .bind(user)
+            .bind(&search.kind)
+            .bind(search.tag.to_lowercase())
+            .bind(query)
+            .bind(i64::from(search.offset))
+            .fetch_all(&mut *self.tx)
+            .await
+            .db()?
+            .iter()
+            .map(item)
+            .collect()
+    }
+
+    pub async fn insert_item(&mut self, item: &Item, actor: &Actor) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO items
+             (id, workspace_id, parent, kind, author, visibility, content, searchable,
+              version, epoch, updated_at, asset_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        )
+        .bind(&item.id)
+        .bind(&item.workspace_id)
+        .bind(nonempty(&item.parent))
+        .bind(&item.kind)
+        .bind(&item.author)
+        .bind(&item.visibility)
+        .bind(encode(&item.content)?)
+        .bind(searchable(&item.content))
+        .bind(i64::from(item.version))
+        .bind(i64::from(item.epoch))
+        .bind(item.updated_at)
+        .bind(nonempty(&item.asset_id))
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        self.revise(item, actor, "create").await
+    }
+
+    pub async fn update_item(
+        &mut self,
+        item: &Item,
+        actor: &Actor,
+        action: &str,
+    ) -> Result<()> {
+        let result = sqlx::query(
+            "UPDATE items SET content = $1, searchable = $2, updated_at = $3,
+             version = $4, epoch = $5 WHERE id = $6 AND version = $7",
+        )
+        .bind(encode(&item.content)?)
+        .bind(searchable(&item.content))
+        .bind(item.updated_at)
+        .bind(i64::from(item.version))
+        .bind(i64::from(item.epoch))
+        .bind(&item.id)
+        .bind(i64::from(item.version) - 1)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        if result.rows_affected() != 1 {
+            return Err(Error::Conflict(
+                "Another editor changed this item",
+            ));
+        }
+
+        self.revise(item, actor, action).await
+    }
+
+    async fn revise(&mut self, item: &Item, actor: &Actor, action: &str) -> Result<()> {
+        let revision = id();
+
+        if action != "layout" && action != "text" {
+            sqlx::query("DELETE FROM tags WHERE item_id = $1")
+                .bind(&item.id)
+                .execute(&mut *self.tx)
+                .await
+                .db()?;
+
+            for tag in &item.content.tags {
+                sqlx::query(
+                    "INSERT INTO tags (item_id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                )
+                .bind(&item.id)
+                .bind(tag.to_lowercase())
+                .execute(&mut *self.tx)
+                .await
+                .db()?;
+            }
+        }
+
+        sqlx::query(
+            "INSERT INTO revisions
+             (id, item_id, version, user_id, agent_id, actor, action, content, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(&revision)
+        .bind(&item.id)
+        .bind(i64::from(item.version))
+        .bind(&actor.user().id)
+        .bind(actor.agent_id())
+        .bind(actor.attribution())
+        .bind(action)
+        .bind(encode(&item.content)?)
+        .bind(item.updated_at)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        sqlx::query("INSERT INTO revision_state (revision_id, state) VALUES ($1, $2)")
+            .bind(revision)
+            .bind(&item.state)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(())
+    }
+
+    pub async fn history(&mut self, item_id: &str) -> Result<Vec<Revision>> {
+        sqlx::query(
+            "SELECT id, version, actor, action, content, created_at FROM revisions
+             WHERE item_id = $1 ORDER BY version DESC LIMIT 100",
+        )
+        .bind(item_id)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(|row| {
+            let content: Content = decode(&row.try_get::<String, _>("content").db()?)?;
+
+            Ok(Revision {
+                id: row.try_get("id").db()?,
+                version: row.try_get::<i64, _>("version").db()? as u32,
+                actor: row.try_get("actor").db()?,
+                action: row.try_get("action").db()?,
+                created_at: row.try_get("created_at").db()?,
+                preview: format!(
+                    "{} {}",
+                    content.title, content.text
+                )
+                .trim()
+                .chars()
+                .take(180)
+                .collect(),
+            })
+        })
+        .collect()
+    }
+
+    pub async fn restore_state(
+        &mut self,
+        item: &mut Item,
+        revision_id: &str,
+    ) -> Result<()> {
+        let row = sqlx::query(
+            "SELECT r.content, s.state FROM revisions r JOIN revision_state s
+             ON s.revision_id = r.id WHERE r.item_id = $1 AND r.id = $2",
+        )
+        .bind(&item.id)
+        .bind(revision_id)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        item.content = decode(&row.try_get::<String, _>("content").db()?)?;
+        item.state = row.try_get("state").db()?;
+
+        Ok(())
+    }
+
+    pub async fn set_access(&mut self, item: &Item) -> Result<()> {
+        sqlx::query("UPDATE items SET visibility = $1 WHERE id = $2")
+            .bind(&item.visibility)
+            .bind(&item.id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        sqlx::query("DELETE FROM grants WHERE item_id = $1")
+            .bind(&item.id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        for reader in &item.readers {
+            sqlx::query("INSERT INTO grants (item_id, user_id) VALUES ($1, $2)")
+                .bind(&item.id)
+                .bind(reader)
+                .execute(&mut *self.tx)
+                .await
+                .db()?;
+        }
+
+        sqlx::query("DELETE FROM shares WHERE item_id = $1")
+            .bind(&item.id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(())
+    }
+
+    pub async fn operation(
+        &mut self,
+        board: &str,
+        user: &str,
+        key: &str,
+    ) -> Result<Option<u32>> {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT version FROM operations WHERE board_id = $1 AND user_id = $2 AND operation_id = $3",
+        )
+        .bind(board)
+        .bind(user)
+        .bind(key)
+        .fetch_optional(&mut *self.tx)
+        .await
+        .db()
+        .map(|item| item.map(|v| v as u32))
+    }
+
+    pub async fn record_operation(
+        &mut self,
+        item: &Item,
+        user: &str,
+        key: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO operations (board_id, user_id, operation_id, version)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&item.id)
+        .bind(user)
+        .bind(key)
+        .bind(i64::from(item.version))
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(())
+    }
+
+    pub async fn index_layout(&mut self, board: &str, layout: &Layout) -> Result<()> {
+        sqlx::query("DELETE FROM placements WHERE board_id = $1")
+            .bind(board)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        sqlx::query("DELETE FROM relations WHERE board_id = $1")
+            .bind(board)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        for place in layout.placements.values() {
+            sqlx::query(
+                "INSERT INTO placements (board_id, id, item_id) VALUES ($1, $2, $3)",
+            )
+            .bind(board)
+            .bind(&place.id)
+            .bind(&place.item_id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+        }
+
+        for edge in layout
+            .connections
+            .values()
+            .filter(|edge| edge.semantic)
+        {
+            sqlx::query(
+                "INSERT INTO relations (board_id, id, source_id, target_id, label)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(board)
+            .bind(&edge.id)
+            .bind(&layout.placements[&edge.source].item_id)
+            .bind(&layout.placements[&edge.target].item_id)
+            .bind(&edge.label)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+        }
+
+        Ok(())
+    }
+}
+
+pub(crate) fn nonempty(value: &str) -> Option<&str> {
+    (!value.is_empty()).then_some(value)
+}
