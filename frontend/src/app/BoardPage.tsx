@@ -137,6 +137,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
           <Inspector
             key={itemId}
             id={itemId}
+            boardItem={board.items.find((item) => item.id === itemId)}
             boardId={boardId}
             workspaceId={workspace.id}
             editable={board.canEdit}

@@ -1,18 +1,10 @@
-import {
-  lazy,
-  Suspense,
-  useState,
-  useEffect,
-  useSyncExternalStore,
-} from 'react'
+import { useState, useEffect, useSyncExternalStore } from 'react'
 import type * as Y from 'yjs'
 import { useQuery } from '@tanstack/react-query'
 import type { Item } from '@/gen/mind/v1/board_pb'
 import { boardApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { documentFrom, patchText, synchronize, type SyncStatus } from './crdt'
-
-const RichText = lazy(() => import('./RichText'))
 
 function PlainText({
   doc,
@@ -70,27 +62,30 @@ function PlainText({
 
 type Props = {
   item: Item
-  workspaceId?: string
   state: Uint8Array
   editable: boolean
   reload: () => void
   finish?: () => void
 }
 
-export function Body({
+export function useLiveText({
   item,
-  workspaceId,
   state,
   editable,
-  reload,
-  finish,
-}: Props) {
+}: Pick<Props, 'item' | 'state' | 'editable'>) {
   const t = useText()
   const [doc] = useState(() => documentFrom(state))
   const [status, setStatus] = useState<SyncStatus>('saved')
 
   useEffect(
-    () => synchronize(doc, item.id, item.epoch, editable, setStatus),
+    () =>
+      synchronize(
+        doc,
+        item.id,
+        item.epoch,
+        editable,
+        setStatus,
+      ),
     [doc, item.id, item.epoch, editable],
   )
 
@@ -106,28 +101,28 @@ export function Body({
   }
   const enabled = editable && status !== 'replaced' && status !== 'unavailable'
 
+  return { doc, status, message: messages[status], enabled }
+}
+
+export function Body({ item, state, editable, reload, finish }: Props) {
+  const t = useText()
+  const { doc, status, message, enabled } = useLiveText({
+    item,
+    state,
+    editable,
+  })
+
   return (
     <div className="stack gap-2">
-      {item.kind === 'document' ? (
-        <Suspense fallback={<p>…</p>}>
-          <RichText
-            doc={doc}
-            workspaceId={workspaceId}
-            itemId={item.id}
-            editable={enabled}
-          />
-        </Suspense>
-      ) : (
-        <PlainText
-          doc={doc}
-          finish={finish}
-          editable={enabled}
-          checklist={item.kind === 'checklist'}
-        />
-      )}
+      <PlainText
+        doc={doc}
+        finish={finish}
+        editable={enabled}
+        checklist={item.kind === 'checklist'}
+      />
       {(!finish || status !== 'saved') && (
         <small className="between">
-          <span>{messages[status]}</span>
+          <span>{message}</span>
           {!enabled && editable && (
             <button className="text-primary" onClick={reload}>
               {t('Reload', 'Обновить')}

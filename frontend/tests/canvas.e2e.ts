@@ -149,8 +149,11 @@ test('collect selected cards and edit an original from the collection', async ({
   await text.fill('Updated sketch')
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await button(page, 'Close').click()
+  await expect(page.getByRole('dialog', { name: 'Note' })).toBeHidden()
   await expect(page.locator('.kind-note')).toHaveCount(2)
-  await expect(page.getByText('Updated sketch')).toBeVisible()
+  await expect(
+    page.locator('.kind-note').getByText('Updated sketch', { exact: true }),
+  ).toBeVisible()
   await page.locator('.kind-collection').dblclick()
   await expect(page.locator('.collection-table')).toContainText('Updated sketch')
 })

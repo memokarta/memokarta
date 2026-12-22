@@ -1,38 +1,48 @@
-import { useState } from 'react'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { Fragment, useState } from 'react'
+import {
+  EditorContent,
+  useEditor,
+  useEditorState,
+  type Editor,
+} from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
 import {
   Bold,
+  Check,
+  ChevronDown,
+  CodeXml,
+  Heading1,
   Heading2,
+  Heading3,
   Italic,
   Link2,
   List,
   ListOrdered,
   Quote,
   Redo2,
+  Strikethrough,
+  Type,
   Undo2,
 } from 'lucide-react'
 import type * as Y from 'yjs'
 import { IconButton } from '@/components/kit'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useText } from '@/lib/locale'
 import { Search } from '../search/Search'
 import { CardReference } from './CardReference'
 
-export default function RichText({
-  doc,
-  workspaceId,
-  itemId,
-  editable,
-}: {
-  doc: Y.Doc
-  workspaceId?: string
-  itemId: string
-  editable: boolean
-}) {
+export function useRichEditor(doc: Y.Doc, editable: boolean) {
   const t = useText()
-  const [linking, setLinking] = useState(false)
-  const editor = useEditor(
+
+  return useEditor(
     {
       extensions: [
         StarterKit.configure({ undoRedo: false, link: { openOnClick: false } }),
@@ -44,83 +54,222 @@ export default function RichText({
         attributes: {
           class: 'prose-body',
           role: 'textbox',
+          'aria-multiline': 'true',
+          'aria-readonly': String(!editable),
           'aria-label': t('Document text', 'Текст документа'),
+          'data-placeholder': editable
+            ? t('Start writing…', 'Начните писать…')
+            : t('This document is empty.', 'Документ пока пуст.'),
         },
       },
       editable,
     },
     [doc, editable],
   )
+}
 
-  if (!editor) return null
+function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
+  const t = useText()
+  const active = useEditorState({
+    editor,
+    selector: ({ editor }) => ({
+      heading: editor.getAttributes('heading').level,
+      bold: editor.isActive('bold'),
+      italic: editor.isActive('italic'),
+      strike: editor.isActive('strike'),
+      bullet: editor.isActive('bulletList'),
+      ordered: editor.isActive('orderedList'),
+      quote: editor.isActive('blockquote'),
+      code: editor.isActive('codeBlock'),
+      undo: editor.can().undo(),
+      redo: editor.can().redo(),
+    }),
+  })
+  const styles = [
+    {
+      label: t('Text', 'Текст'),
+      icon: Type,
+      active: !active.heading && !active.code,
+      run: () => editor.chain().focus().setParagraph().run(),
+    },
+    ...([1, 2, 3] as const).map((level) => ({
+      label: t('Heading', 'Заголовок') + ' ' + level,
+      icon: [Heading1, Heading2, Heading3][level - 1],
+      active: active.heading === level,
+      run: () => editor.chain().focus().setHeading({ level }).run(),
+    })),
+    {
+      label: t('Code block', 'Блок кода'),
+      icon: CodeXml,
+      active: active.code,
+      run: () => editor.chain().focus().toggleCodeBlock().run(),
+    },
+  ]
+  const current = styles.find((style) => style.active) ?? styles[0]
+  const actions = [
+    {
+      label: t('Bold', 'Жирный'),
+      shortcut: '⌘ B',
+      icon: Bold,
+      active: active.bold,
+      run: () => editor.chain().focus().toggleBold().run(),
+    },
+    {
+      label: t('Italic', 'Курсив'),
+      shortcut: '⌘ I',
+      icon: Italic,
+      active: active.italic,
+      run: () => editor.chain().focus().toggleItalic().run(),
+    },
+    {
+      label: t('Strikethrough', 'Зачёркнутый'),
+      shortcut: '⇧ ⌘ S',
+      icon: Strikethrough,
+      wide: true,
+      active: active.strike,
+      run: () => editor.chain().focus().toggleStrike().run(),
+    },
+    {
+      label: t('Bullets', 'Список'),
+      icon: List,
+      wide: true,
+      divider: true,
+      active: active.bullet,
+      run: () => editor.chain().focus().toggleBulletList().run(),
+    },
+    {
+      label: t('Numbered list', 'Нумерация'),
+      icon: ListOrdered,
+      wide: true,
+      active: active.ordered,
+      run: () => editor.chain().focus().toggleOrderedList().run(),
+    },
+    {
+      label: t('Quote', 'Цитата'),
+      icon: Quote,
+      wide: true,
+      active: active.quote,
+      run: () => editor.chain().focus().toggleBlockquote().run(),
+    },
+  ]
 
   return (
-    <section className="rich-editor">
-      {editable && (
-        <div
-          className="format-bar"
-          onMouseDown={(event) => event.preventDefault()}
+    <div
+      className="format-bar"
+      role="group"
+      aria-label={t('Text formatting', 'Форматирование текста')}
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            className="format-style"
+            aria-label={t('Text style', 'Стиль текста')}
+          >
+            <current.icon />
+            <span>{current.label}</span>
+            <ChevronDown />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          sideOffset={9}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            editor.commands.focus()
+          }}
         >
-          <IconButton
-            label={t('Heading', 'Заголовок')}
-            onClick={() =>
-              editor.chain().focus().toggleHeading({ level: 2 }).run()
-            }
-          >
-            <Heading2 />
-          </IconButton>
-          <IconButton
-            label={t('Bold', 'Жирный')}
-            onClick={() => editor.chain().focus().toggleBold().run()}
-          >
-            <Bold />
-          </IconButton>
-          <IconButton
-            label={t('Italic', 'Курсив')}
-            onClick={() => editor.chain().focus().toggleItalic().run()}
-          >
-            <Italic />
-          </IconButton>
-          <IconButton
-            label={t('Bullets', 'Список')}
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-          >
-            <List />
-          </IconButton>
-          <IconButton
-            label={t('Numbered list', 'Нумерация')}
-            onClick={() => editor.chain().focus().toggleOrderedList().run()}
-          >
-            <ListOrdered />
-          </IconButton>
-          <IconButton
-            label={t('Quote', 'Цитата')}
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-          >
-            <Quote />
-          </IconButton>
-          <IconButton
-            label={t('Link a card', 'Ссылка на карточку')}
-            onClick={() => setLinking(true)}
-          >
-            <Link2 />
-          </IconButton>
-          <IconButton
-            label={t('Undo', 'Отменить')}
-            onClick={() => editor.chain().focus().undo().run()}
-          >
-            <Undo2 />
-          </IconButton>
-          <IconButton
-            label={t('Redo', 'Повторить')}
-            onClick={() => editor.chain().focus().redo().run()}
-          >
-            <Redo2 />
-          </IconButton>
-        </div>
+          {styles.map(({ label, icon: Icon, active, run }) => (
+            <DropdownMenuItem key={label} onSelect={run}>
+              <Icon />
+              {label}
+              {active && <Check className="ml-auto" />}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator className="format-compact" />
+          {actions
+            .filter((action) => action.wide)
+            .map(({ label, icon: Icon, active, run }) => (
+              <DropdownMenuItem
+                key={label}
+                className="format-compact"
+                onSelect={run}
+              >
+                <Icon />
+                {label}
+                {active && <Check className="ml-auto" />}
+              </DropdownMenuItem>
+            ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <span className="format-divider" />
+      {actions.map(
+        ({ label, icon: Icon, active, shortcut, wide, divider, run }) => (
+          <Fragment key={label}>
+            {divider && <span className="format-divider format-wide" />}
+            <IconButton
+              label={label}
+              shortcut={shortcut}
+              className={wide ? 'format-wide' : undefined}
+              aria-pressed={active}
+              onClick={run}
+            >
+              <Icon />
+            </IconButton>
+          </Fragment>
+        ),
       )}
-      <EditorContent editor={editor} />
-      {linking && workspaceId && (
+      <span className="format-divider" />
+      <IconButton label={t('Link a card', 'Ссылка на карточку')} onClick={link}>
+        <Link2 />
+      </IconButton>
+      <div className="format-history">
+        <IconButton
+          label={t('Undo', 'Отменить')}
+          shortcut="⌘ Z"
+          disabled={!active.undo}
+          onClick={() => editor.chain().focus().undo().run()}
+        >
+          <Undo2 />
+        </IconButton>
+        <IconButton
+          label={t('Redo', 'Повторить')}
+          shortcut="⇧ ⌘ Z"
+          disabled={!active.redo}
+          onClick={() => editor.chain().focus().redo().run()}
+        >
+          <Redo2 />
+        </IconButton>
+      </div>
+    </div>
+  )
+}
+
+type Props = {
+  editor: Editor
+  workspaceId: string
+  itemId: string
+}
+
+export function RichText({ editor, workspaceId, itemId }: Props) {
+  const [linking, setLinking] = useState(false)
+  const empty = useEditorState({
+    editor,
+    selector: ({ editor }) => editor.isEmpty,
+  })
+
+  return (
+    <>
+      {editor.isEditable && (
+        <FormatBar editor={editor} link={() => setLinking(true)} />
+      )}
+      <EditorContent
+        editor={editor}
+        className="document-text"
+        data-empty={empty}
+      />
+      {linking && (
         <Search
           workspaceId={workspaceId}
           exclude={itemId}
@@ -138,6 +287,6 @@ export default function RichText({
           }}
         />
       )}
-    </section>
+    </>
   )
 }
