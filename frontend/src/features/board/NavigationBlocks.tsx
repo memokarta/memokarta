@@ -16,6 +16,7 @@ import { boardApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { frameFit } from './BoardLegend'
 import { boardFit, title } from './model'
+import { useItemHref } from './itemLocation'
 import { sourceUrl } from './blocks'
 import './navigation-blocks.css'
 
@@ -28,7 +29,6 @@ function destination(row: BlockRow, tabs?: Item) {
 
   if (tabs) params.set('tabs', tabs.id)
   if (row.frameId) params.set('frame', row.frameId)
-  if (row.itemId) params.set('item', row.itemId)
 
   const boardId = row.boardId || (row.frameId && tabs?.parent)
   const path = boardId ? '/b/' + encodeURIComponent(boardId) : ''
@@ -37,6 +37,8 @@ function destination(row: BlockRow, tabs?: Item) {
 }
 
 function Rows({ rows, shared }: { rows: BlockRow[]; shared?: boolean }) {
+  const itemHref = useItemHref()
+
   return (
     <ul className="block-rows" onClick={(event) => {
       if ((event.target as Element).closest('a')) event.stopPropagation()
@@ -44,7 +46,7 @@ function Rows({ rows, shared }: { rows: BlockRow[]; shared?: boolean }) {
       {rows.map((entry, index) => {
         const url = sourceUrl(entry.url)
         const label = <span className="truncate">{entry.label}</span>
-        const to = !shared && destination(entry)
+        const to = !shared && (entry.itemId ? itemHref(entry.itemId) : destination(entry))
 
         return (
           <li key={index} title={entry.label}>

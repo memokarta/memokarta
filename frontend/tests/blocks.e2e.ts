@@ -335,3 +335,107 @@ test('drop a toolbar card into a local tab, rename the tab and drag the card bac
   await second.click()
   await expect(note).toHaveText('My first note')
 })
+
+test('double-clicking a linked title or cover keeps the inspector open and preserves the board view', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()!
+  const { board } = await rpc(
+    page,
+    'BoardService/GetBoard',
+    { id: boardId },
+  )
+  const origin = new URL(page.url()).origin
+  const image = await page.screenshot({
+    clip: { x: 0, y: 0, width: 150, height: 300 },
+  })
+  const asset = await page.request.post(
+    origin + '/files/' + board.workspaceId + '?name=cover.png',
+    { data: image, headers: { Origin: origin } },
+  )
+  const frame = randomUUID()
+  const card = randomUUID()
+  const cover = randomUUID()
+  // The frame deliberately sorts last among equal-layer placements.
+  const positions = [randomUUID(), randomUUID(), randomUUID()].sort()
+  const { version } = await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: [
+        { id: frame, kind: 'frame', content: { title: 'Overview' } },
+        {
+          id: card,
+          kind: 'record',
+          content: { title: 'Guide', properties: { display: 'compact' } },
+        },
+        {
+          id: cover,
+          kind: 'image',
+          assetId: (await asset.json()).id,
+          content: { title: 'Landscape', properties: { display: 'cover' } },
+        },
+      ],
+      place: [
+        { id: positions[2], itemId: frame, x: 0, y: 0, width: 1200, height: 640 },
+        { id: positions[0], itemId: card, x: 85, y: 120, width: 260, height: 120 },
+        { id: positions[1], itemId: cover, x: 90, y: 310, width: 160, height: 280 },
+      ],
+    },
+  )
+
+  await rpc(
+    page,
+    'BoardService/UpdateItem',
+    {
+      id: boardId,
+      version,
+      content: { title: 'Home', properties: { start_frame_id: frame } },
+    },
+  )
+  await page.reload()
+  await expect(page).toHaveURL(new RegExp('frame=' + frame))
+
+  const viewport = page.locator('.react-flow__viewport')
+  const root = (await page.locator('.react-flow').elementHandle())!
+  const title = page.locator('.block-title')
+  const transform = () => viewport.evaluate((view) => view.style.transform)
+
+  await title.hover()
+  const before = await transform()
+
+  await page.mouse.wheel(120, 45)
+  await expect.poll(transform).not.toBe(before)
+
+  const panned = await transform()
+  const initialUrl = page.url()
+  const reloads: string[] = []
+
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() || request.url().endsWith('/GetBoard')) {
+      reloads.push(request.url())
+    }
+  })
+
+  for (const [selector, item] of [
+    ['.block-title', card],
+    ['.block-cover', cover],
+    ['.kind-record', card],
+  ]) {
+    await page.locator(selector).dblclick({ delay: 50 })
+    await expect(button(page, 'Notes')).toBeVisible()
+    await expect(page).toHaveURL(initialUrl + '&item=' + item)
+    await page.mouse.click(10, 300)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page).toHaveURL(initialUrl)
+    expect(await transform()).toBe(panned)
+    expect(await root.evaluate((node) => node.isConnected)).toBe(true)
+  }
+
+  expect(reloads).toEqual([])
+})

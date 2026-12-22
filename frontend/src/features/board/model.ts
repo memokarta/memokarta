@@ -271,6 +271,10 @@ export function title(item: Item, t: Translate) {
   return item.content?.title || kindName(item.kind, t)
 }
 
+export function defaultLayer(kind: string) {
+  return ['frame', 'column', 'tab_view'].includes(kind) ? -1 : 0
+}
+
 export function makeCard(
   kind: Kind,
   point: XYPosition,
@@ -294,7 +298,7 @@ export function makeCard(
     y: Math.round(point.y) - height / 2,
     width: Number(width),
     height: Number(height),
-    layer: ['frame', 'column', 'tab_view'].includes(kind) ? -1 : 0,
+    layer: defaultLayer(kind),
     groupId: '',
     tabId: '',
   }

@@ -13,6 +13,7 @@ import { boardApi, refreshBoard } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { WorkspaceMenu } from '@/features/account/WorkspaceMenu'
+import { itemParams } from '@/features/board/itemLocation'
 import { shareBoard } from '@/features/board/projection'
 import { useProjectedBoard } from '@/features/board/useChanges'
 import { BoardLegend, LegendButton } from '@/features/board/BoardLegend'
@@ -25,6 +26,7 @@ import { Inspector } from '@/features/editor/Inspector'
 export function BoardPage({ session }: { session: GetSessionResponse }) {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
+  const [openedAtRoot] = useState(() => !params.size)
   const [legendOpen, showLegend] = useState(false)
   const [dialog, show] = useState<'share' | 'search'>()
   const t = useText()
@@ -43,19 +45,11 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
   function inspect(id: string) {
     show(undefined)
 
-    const next = new URLSearchParams(params)
-
-    next.delete('notes')
-    next.set('item', id)
-    setParams(next)
+    setParams(itemParams(params, id))
   }
 
   function closeInspector() {
-    const next = new URLSearchParams(params)
-
-    next.delete('item')
-    next.delete('notes')
-    setParams(next, { replace: true })
+    setParams(itemParams(params), { replace: true })
   }
 
   function open(item: Item) {
@@ -92,7 +86,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
   const legend = hasLegend && legendOpen
 
   if (
-    !params.size && start &&
+    openedAtRoot && !params.size && start &&
     board.items.some((entry) => entry.id === start && entry.kind === 'frame')
   ) {
     const query = new URLSearchParams({ frame: start })

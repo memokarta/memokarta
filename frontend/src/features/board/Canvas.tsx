@@ -38,7 +38,7 @@ import { frameFit } from './BoardLegend'
 import { MoveToTab } from './TabView'
 import { ViewNavigation } from './NavigationBlocks'
 import { displayOf, connectionPorts } from './blocks'
-import { boardFit, inlineField } from './model'
+import { boardFit, defaultLayer, inlineField } from './model'
 import { useCardNodes } from './useCardNodes'
 import { useCanvas, type CanvasNode } from './useCanvas'
 import { UploadTile } from './UploadTile'
@@ -295,7 +295,7 @@ function Surface({
             canvas.select([])
             canvas.chooseLines([])
           }}
-          elevateNodesOnSelect={!board.placements.some((place) => place.tabs.length)}
+          elevateNodesOnSelect={!board.items.some((item) => defaultLayer(item.kind) < 0)}
           nodesDraggable={editable && !hand}
           nodesConnectable={editable && !hand}
           connectOnClick={editable}

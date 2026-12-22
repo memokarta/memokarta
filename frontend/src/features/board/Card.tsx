@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef, useState, type CSSProperties } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import {
   Handle,
   NodeResizer,
@@ -31,6 +31,7 @@ import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { Lists, Tabs } from './NavigationBlocks'
 import { TabView } from './TabView'
+import { useItemHref } from './itemLocation'
 import { BlockFace } from './BlockFace'
 import { displayOf, type coverGeometry, type Port } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
@@ -455,17 +456,13 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
 
 function ActionBadge({ item }: { item: Item }) {
   const t = useText()
-  const [params] = useSearchParams()
-  const destination = new URLSearchParams(params)
+  const itemHref = useItemHref()
   const label = t('Open actions', 'Открытые задачи') + ' · ' + item.openActions
-
-  destination.set('item', item.id)
-  destination.set('notes', '1')
 
   return (
     <Link
       className="action-badge nodrag nopan"
-      to={'?' + destination}
+      to={itemHref(item.id, true)}
       aria-label={label}
       title={label}
       onClick={(event) => event.stopPropagation()}

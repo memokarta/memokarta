@@ -49,14 +49,16 @@ function SheetContent({
   children,
   side = 'right',
   showCloseButton = true,
+  onOverlayClick,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: 'top' | 'right' | 'bottom' | 'left'
   showCloseButton?: boolean
+  onOverlayClick?: React.MouseEventHandler<HTMLDivElement>
 }) {
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay onClick={onOverlayClick} />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(

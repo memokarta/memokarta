@@ -3,7 +3,7 @@ import type { Item, Placement } from '@/gen/mind/v1/board_pb'
 import { cardHandles, type CardNode } from './Card'
 import { coverGeometry, displayOf, type Port } from './blocks'
 import { selectedTab } from './tabView'
-import { inlineField } from './model'
+import { defaultLayer, inlineField } from './model'
 import type { useCanvas } from './useCanvas'
 
 type Canvas = ReturnType<typeof useCanvas>
@@ -88,7 +88,9 @@ function nodeFactory(current: () => Actions) {
             height,
             cover?.ports ?? view.ports,
           ),
-      zIndex: place.tabs.length ? -1 : place.layer,
+      // Imported placements can omit their layer. A frame should never win
+      // hit testing over its contents just because its UUID sorts last.
+      zIndex: place.layer || defaultLayer(item.kind),
       ariaLabel: item.content?.title || item.kind,
       selected,
       data: sameData && prior.cover === cover

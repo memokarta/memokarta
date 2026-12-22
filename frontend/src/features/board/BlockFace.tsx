@@ -6,6 +6,7 @@ import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { displayOf, sourceUrl, sources, visibleFields } from './blocks'
 import { layoutContent } from './legacyLayouts'
+import { useItemHref } from './itemLocation'
 import { title } from './model'
 import { Source, SourceLinks } from './Sources'
 import { FieldValue, FieldValues } from './FieldValues'
@@ -24,12 +25,13 @@ function InlineFields({ fields }: { fields: CardField[] }) {
 
 export function MasterLink({ item }: { item: Item }) {
   const t = useText()
+  const itemHref = useItemHref()
 
   if (!item.master) return null
 
   return (
     <Link
-      to={'?item=' + encodeURIComponent(item.master.id)}
+      to={itemHref(item.master.id)}
       className="master-link nodrag"
       title={t('Open original card', 'Открыть исходную карточку')}
     >
@@ -69,11 +71,12 @@ export function BlockSummary({ item }: { item: Item }) {
 
 function PreviewLink({ content, share }: { content: Content; share?: string }) {
   const t = useText()
+  const itemHref = useItemHref()
   const { item_id, board_id, link_url, link_label } = content.properties
   const url = sourceUrl(link_url)
   const destination = board_id
     ? '/b/' + encodeURIComponent(board_id)
-    : item_id && '?item=' + encodeURIComponent(item_id)
+    : item_id && itemHref(item_id)
 
   const details = visibleFields(content).filter(
     (field) => field.kind !== 'status' && field.kind !== 'link',
@@ -124,7 +127,8 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
   const position = /^(100|[1-9]?\d)%$/.test(fields.image_position)
     ? fields.image_position
     : '0%'
-  const destination = '?item=' + item.id
+  const itemHref = useItemHref()
+  const destination = itemHref(item.id)
   const source = sources(content)[0]
 
   switch (layout) {
@@ -152,7 +156,7 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
     case 'destination': {
       const target = fields.board_id
         ? '/b/' + encodeURIComponent(fields.board_id)
-        : fields.item_id && '?item=' + encodeURIComponent(fields.item_id)
+        : fields.item_id && itemHref(fields.item_id)
 
       if (!target && source) {
         return (

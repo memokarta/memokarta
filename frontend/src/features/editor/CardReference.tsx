@@ -10,10 +10,12 @@ import { Link } from 'react-router'
 import { Shimmer } from '@/components/Shimmer'
 import { boardApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { useItemHref } from '../board/itemLocation'
 import { kinds, type Kind, title } from '../board/model'
 
 function Reference({ node }: NodeViewProps) {
   const t = useText()
+  const itemHref = useItemHref()
   const id = node.attrs.itemId as string
   const { data, isPending } = useQuery({
     queryKey: ['reference', id],
@@ -44,7 +46,7 @@ function Reference({ node }: NodeViewProps) {
 
   const Icon = kinds[data.kind as Kind].icon
   const label = data.content?.title || data.content?.text || title(data, t)
-  const destination = data.kind === 'board' ? '/b/' + id : '?item=' + id
+  const destination = data.kind === 'board' ? '/b/' + id : itemHref(id)
 
   return (
     <NodeViewWrapper as="span" contentEditable={false}>

@@ -185,6 +185,18 @@ export function Inspector(props: InspectorProps) {
         data-expanded={controls.expanded}
         aria-describedby={undefined}
         showCloseButton={false}
+        onPointerDownOutside={(event) => {
+          // A first click on a card link can mount the backdrop under the
+          // second press. Only a completed click has a native click count.
+          const target = event.detail.originalEvent.target
+
+          if (target instanceof Element && target.matches('[data-slot="sheet-overlay"]')) {
+            event.preventDefault()
+          }
+        }}
+        onOverlayClick={(event) => {
+          if (event.detail === 1) controls.dismiss()
+        }}
         onOpenAutoFocus={(event) => {
           if (
             props.editable &&
