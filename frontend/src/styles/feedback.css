@@ -108,3 +108,17 @@ body:has(.board-root) > .snackbars,
     animation: none;
   }
 }
+
+.asset-retry {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  color: var(--subtle);
+  background: var(--soft);
+  border-radius: 12px;
+}
+.asset-retry:hover { color: var(--ink); }
+img.shimmer { color: transparent; }
+img.shimmer:not(.kind-image img) { min-height: 140px; }

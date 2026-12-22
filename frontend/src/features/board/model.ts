@@ -217,8 +217,10 @@ export function makeCard(
   point: XYPosition,
   content: Fields = {},
   assetId = '',
+  size: Size = kinds[kind],
 ) {
-  const { width, height, color } = kinds[kind]
+  const { width, height } = size
+  const { color } = kinds[kind]
   const itemId = crypto.randomUUID()
   const card = {
     id: itemId,
@@ -229,8 +231,8 @@ export function makeCard(
   const place = {
     id: crypto.randomUUID(),
     itemId,
-    x: Math.round(point.x - width / 2),
-    y: Math.round(point.y - height / 2),
+    x: Math.round(point.x) - width / 2,
+    y: Math.round(point.y) - height / 2,
     width: Number(width),
     height: Number(height),
     layer: kind === 'frame' || kind === 'column' ? -1 : 0,
@@ -284,6 +286,7 @@ export function contains(parent: Placement, child: XYPosition) {
   )
 }
 
+type Size = Pick<Placement, 'width' | 'height'>
 type Rectangle = Pick<Placement, 'x' | 'y' | 'width' | 'height'>
 
 export function vacantSpot(
@@ -291,8 +294,9 @@ export function vacantSpot(
   point: XYPosition,
   kind: Kind,
   reserved: Rectangle[] = [],
+  size: Size = kinds[kind],
 ) {
-  const { width, height } = kinds[kind]
+  const { width, height } = size
   const containers = new Set(
     board.items
       .filter((item) => item.kind === 'frame' || item.kind === 'column')

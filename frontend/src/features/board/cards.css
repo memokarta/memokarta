@@ -217,23 +217,36 @@
   transform: rotate(0) scale(1.05);
 }
 .card-face.kind-image {
-  padding: 6px;
+  padding: 0;
+  border: 0;
+  animation: none;
 }
 .kind-image figure {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  position: relative;
   height: 100%;
 }
 .kind-image img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  border-radius: 10px;
+  object-fit: contain;
 }
 .kind-image figcaption {
+  position: absolute;
+  inset: auto 8px 8px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
   font-size: 12px;
-  font-weight: 550;
-  padding: 8px 6px 2px;
+  font-weight: 500;
+  padding: 4px 8px;
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 7px;
+  opacity: 0;
+  transition: opacity .16s;
+}
+.kind-image:hover figcaption,
+.react-flow__node-card:focus-visible .kind-image figcaption {
+  opacity: 1;
 }
 .kind-frame,
 .kind-column {
@@ -467,4 +480,68 @@
 
 .shape-diamond .card-field {
   width: 65%;
+}
+
+.upload-tile {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  padding: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 16px;
+  box-shadow: var(--node-shadow);
+  border: 1px solid var(--line);
+}
+
+.upload-target,
+.upload-preview {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--canvas);
+}
+
+.upload-target svg {
+  color: var(--subtle);
+  margin-bottom: 12px;
+}
+
+.upload-target:hover,
+.upload-tile[data-over='true'] .upload-target {
+  border-color: var(--blue);
+  background: var(--wash);
+}
+
+.upload-target strong {
+  font-size: 15px;
+  font-weight: 590;
+}
+
+.upload-target small { margin-top: 3px; }
+
+.remove-upload {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  color: var(--subtle);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}
+
+.remove-upload:hover { background: var(--line); }
+
+.upload-preview {
+  gap: 12px;
+  padding: 16px;
+  border: 0;
+  align-items: flex-start;
 }

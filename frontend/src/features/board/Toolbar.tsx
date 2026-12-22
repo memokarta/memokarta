@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import {
   ViewportPortal,
   useReactFlow,
@@ -38,7 +38,6 @@ type Props = {
   tool: Tool
   changeTool: (tool: Tool) => void
   add: (kind: Kind, point?: XYPosition) => void
-  upload: (files: File[], point?: XYPosition) => void
   snap: boolean
   setSnap: (value: boolean) => void
   shortcutsOpen: boolean
@@ -114,29 +113,15 @@ export function Toolbar({
   tool,
   changeTool,
   add,
-  upload,
   snap,
   setSnap,
   shortcutsOpen,
   showShortcuts,
 }: Props) {
   const t = useText()
-  const input = useRef<HTMLInputElement>(null)
-  const uploadPoint = useRef<XYPosition>(undefined)
   const [more, setMore] = useState(false)
   const primary: Kind[] = ['note', 'text', 'document', 'board', 'bookmark']
-  const drag = useToolDrag(
-    () => setMore(false),
-    (kind, point) => {
-      if (kind === 'image') chooseFiles(point)
-      else add(kind, point)
-    },
-  )
-
-  function chooseFiles(point?: XYPosition) {
-    uploadPoint.current = point
-    input.current?.click()
-  }
+  const drag = useToolDrag(() => setMore(false), add)
 
   return (
     <div
@@ -147,17 +132,6 @@ export function Toolbar({
       aria-label={t('Board tools', 'Инструменты доски')}
     >
       {drag.preview && <ToolPreview {...drag.preview} />}
-      <input
-        type="file"
-        hidden
-        ref={input}
-        multiple
-        onChange={(event) => {
-          upload(Array.from(event.target.files || []), uploadPoint.current)
-          uploadPoint.current = undefined
-          event.target.value = ''
-        }}
-      />
       <IconButton
         label={t('Select', 'Выбор')}
         shortcut="V"
@@ -195,7 +169,7 @@ export function Toolbar({
         label={t('Upload image or file', 'Загрузить изображение или файл')}
         data-kind="image"
         onPointerDown={drag.start('image')}
-        onClick={() => chooseFiles()}
+        onClick={() => add('image')}
       >
         <ImagePlus />
       </IconButton>

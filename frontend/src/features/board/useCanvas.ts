@@ -5,7 +5,6 @@ import {
   type XYPosition,
 } from '@xyflow/react'
 import type { Board, Placement } from '@/gen/mind/v1/board_pb'
-import { uploadFile } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { warn, report } from '@/lib/notice'
 import {
@@ -22,8 +21,12 @@ import {
   type Tool,
 } from './model'
 import { arrange } from './layout'
+import { useUploads } from './useUploads'
+import type { UploadNode } from './UploadTile'
 import { useChanges, useCardEdits } from './useChanges'
 import type { CardNode } from './Card'
+
+export type CanvasNode = CardNode | UploadNode
 
 type Owner = {
   inspect: (id: string) => void
@@ -37,7 +40,7 @@ type CardDraft = {
 }
 
 export function useCanvas(board: Board, actions: Owner) {
-  const flow = useReactFlow<CardNode>()
+  const flow = useReactFlow<CanvasNode>()
   const t = useText()
   const history = useChanges(board)
   const { toggle, update } = useCardEdits(board.board!.id)
@@ -48,7 +51,6 @@ export function useCanvas(board: Board, actions: Owner) {
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
-  const [uploading, setUploading] = useState(false)
   const active = useMemo(() => new Set(ids), [ids])
   const selected = useMemo(
     () => board.placements.filter((place) => active.has(place.id)),
@@ -139,9 +141,23 @@ export function useCanvas(board: Board, actions: Owner) {
     return group?.id ?? ''
   }
 
+  const uploads = useUploads({
+    board,
+    groupAt,
+    center,
+    reveal,
+    save: history.save,
+    select,
+  })
+
   function createCard(input: CardDraft, content: Fields = {}) {
     const { kind, point, collectionItemIds } = input
-    const pos = point ?? vacantSpot(board, center(), kind)
+    const pos = point ?? vacantSpot(
+      board,
+      center(),
+      kind,
+      uploads.tiles,
+    )
     const { card, place } = makeCard(
       kind,
       pos,
@@ -166,7 +182,14 @@ export function useCanvas(board: Board, actions: Owner) {
     if (!editable) return
 
     setTool('select')
-    createCard({ kind, point })
+
+    if (kind === 'image' || kind === 'file') {
+      edit(undefined)
+      chooseLines([])
+      uploads.add(point)
+    } else {
+      createCard({ kind, point })
+    }
   }
 
   function collect() {
@@ -191,80 +214,6 @@ export function useCanvas(board: Board, actions: Owner) {
       { kind: 'bookmark', point },
       { url: parsed.href, title: parsed.hostname },
     )
-  }
-
-  async function upload(files: File[], drop?: XYPosition) {
-    if (!editable || !files.length) return
-
-    if (uploading) {
-      warn(
-        t(
-          'Wait for the current upload to finish.',
-          'Дождитесь окончания загрузки.',
-        ),
-      )
-      return
-    }
-
-    if (files.some((file) => !file.size || file.size > 16 * 1024 * 1024)) {
-      warn(
-        t(
-          'Choose non-empty files up to 16 MB each.',
-          'Выберите непустые файлы до 16 МБ каждый.',
-        ),
-      )
-      return
-    }
-
-    const origin = drop ?? center()
-    const cards: ReturnType<typeof makeCard>[] = []
-
-    setUploading(true)
-
-    try {
-      for (const [index, file] of files.entries()) {
-        const asset = await uploadFile(board.workspaceId, file)
-        const kind = asset.type.startsWith('image/') ? 'image' : 'file'
-        const point =
-          drop && index === 0
-            ? drop
-            : vacantSpot(
-                board,
-                origin,
-                kind,
-                cards.map(({ place }) => place),
-              )
-
-        const entry = makeCard(
-          kind,
-          point,
-          { title: asset.name },
-          asset.id,
-        )
-
-        if (drop) entry.place.groupId = groupAt(point)
-
-        cards.push(entry)
-      }
-
-      const create = cards.map(({ card }) => card)
-      const place = cards.map(({ place }) => place)
-
-      commit({ create, place }, () => {
-        select(place.map(({ id }) => id))
-
-        if (!drop) {
-          const first = place[0]
-
-          reveal({
-            x: first.x + first.width / 2,
-            y: first.y + first.height / 2,
-          })
-        }
-      })
-    } finally {
-      setUploading(false)
-    }
   }
 
   function branch(parent: Placement) {
@@ -371,7 +320,7 @@ export function useCanvas(board: Board, actions: Owner) {
     commit({ place: [...updates.values()] }, () => move({}))
   }
 
-  const onNodesChange: OnNodesChange<CardNode> = (changes) => {
+  const onNodesChange: OnNodesChange<CanvasNode> = (changes) => {
     const selection = changes.getByType('select')
 
     if (selection.length) {
@@ -392,6 +341,11 @@ export function useCanvas(board: Board, actions: Owner) {
 
     for (const change of changes) {
       if (change.type === 'position' && change.position) {
+        if (uploads.tiles.some((tile) => tile.id === change.id)) {
+          uploads.move(change.id, change.position)
+          continue
+        }
+
         patch[change.id] = { ...patch[change.id], ...change.position }
 
         if (change.dragging === false) {
@@ -501,7 +455,7 @@ export function useCanvas(board: Board, actions: Owner) {
       const text = event.clipboardData.getData('text/plain')
 
       if (files.length) {
-        void upload(files).catch(report)
+        uploads.upload(files)
       } else if (/^https?:\/\/\S+$/.test(text)) {
         link(text)
       } else if (text.trim()) {
@@ -552,9 +506,8 @@ export function useCanvas(board: Board, actions: Owner) {
     snap,
     setSnap,
     link,
-    uploading,
-    upload: (files: File[], point?: XYPosition) =>
-      void upload(files, point).catch(report),
+    uploads: uploads.nodes,
+    upload: uploads.upload,
     resize: (place: Placement) => commit({ place: [place] }, () => move({})),
     align: () =>
       commit({ place: selected.map((p) => ({ ...p, x: bounds(selected).x })) }),

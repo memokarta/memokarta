@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowUpRight, Eye } from 'lucide-react'
+import { AssetImage } from '@/components/AssetImage'
 import { Canvas } from '@/features/board/Canvas'
 import type { Item } from '@/gen/mind/v1/board_pb'
 import { Mark, Modal } from '@/components/kit'
@@ -90,7 +91,7 @@ export function PublicPage() {
       {preview && (
         <Modal title={title(preview, t)} close={() => setPreview(undefined)}>
           {preview.kind === 'image' && (
-            <img
+            <AssetImage
               className="max-h-[65dvh] mx-auto"
               src={fileUrl(preview.assetId, token)}
               alt={title(preview, t)}

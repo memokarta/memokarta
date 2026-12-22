@@ -18,6 +18,7 @@ import {
   Square,
 } from 'lucide-react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
+import { AssetImage } from '@/components/AssetImage'
 import { Shimmer } from '@/components/Shimmer'
 import { dismiss, warn } from '@/lib/notice'
 import type { CardEdit } from './projection'
@@ -192,7 +193,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
     case 'image':
       return (
         <figure>
-          <img
+          <AssetImage
             src={fileUrl(item.assetId, share)}
             alt={label}
             loading="lazy"

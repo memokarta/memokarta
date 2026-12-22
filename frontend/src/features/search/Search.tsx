@@ -4,9 +4,10 @@ import { Plus, Search as Lens } from 'lucide-react'
 import type { Board, Item } from '@/gen/mind/v1/board_pb'
 import { QueryPlaceholder } from '@/components/Shimmer'
 import { Modal, IconButton } from '@/components/kit'
-import { boardApi } from '@/lib/api'
+import { boardApi, fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
+import { measureImage } from '../board/imageSize'
 import { useApplyChanges } from '../board/useChanges'
 import { kinds, kindName, title, type Kind } from '../board/model'
 
@@ -39,30 +40,31 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
 
   const results = response.data?.items.filter((entry) => entry.id !== exclude)
 
-  function place(item: Item) {
+  async function place(item: Item) {
     if (!board) return
 
-    const definition = kinds[item.kind as Kind]
+    const size =
+      item.kind === 'image'
+        ? await measureImage(fileUrl(item.assetId))
+        : kinds[item.kind as Kind]
+    const write = placement.mutateAsync({
+      reference: item,
+      change: {
+        place: [
+          {
+            itemId: item.id,
+            id: crypto.randomUUID(),
+            width: size.width,
+            height: size.height,
+            x: Math.max(0, ...board.placements.map((p) => p.x + p.width)) + 50,
+            y: Math.min(0, ...board.placements.map((p) => p.y)),
+          },
+        ],
+      },
+    })
 
-    void placement
-      .mutateAsync({
-        reference: item,
-        change: {
-          place: [
-            {
-              itemId: item.id,
-              id: crypto.randomUUID(),
-              width: definition.width,
-              height: definition.height,
-              x:
-                Math.max(0, ...board.placements.map((p) => p.x + p.width)) + 50,
-              y: Math.min(0, ...board.placements.map((p) => p.y)),
-            },
-          ],
-        },
-      })
-      .catch(report)
     close()
+    await write
   }
 
   return (
@@ -135,7 +137,7 @@ export function Search({ board, workspaceId, exclude, close, open }: Props) {
               {board?.canEdit && item.id !== board.board!.id && (
                 <IconButton
                   label={t('Place on this board', 'Добавить на эту доску')}
-                  onClick={() => place(item)}
+                  onClick={() => void place(item).catch(report)}
                 >
                   <Plus />
                 </IconButton>

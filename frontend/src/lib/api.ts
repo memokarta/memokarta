@@ -140,9 +140,8 @@ export async function uploadFile(workspaceId: string, file: File) {
     body: file,
   })
 
-  if (!response.ok) {
-    throw new Error('upload')
-  }
+  if (response.status === 413) throw new Error('upload')
+  if (!response.ok) throw response
 
   return (await response.json()) as {
     id: string

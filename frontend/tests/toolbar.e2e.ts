@@ -85,7 +85,7 @@ test('place tools on a zoomed board and keep cards inside their frame', async ({
   await expect.poll(() => note.boundingBox()).toEqual(preview)
 })
 
-test('cancel a tool drag or drop a file picker without triggering a second click', async ({
+test('cancel a tool drag and choose a file from a placed upload tile', async ({
   page,
 }) => {
   await login(page)
@@ -102,7 +102,10 @@ test('cancel a tool drag or drop a file picker without triggering a second click
   await button(page, 'More tools').click()
   await page.getByRole('menuitem', { name: 'Snap to grid' }).click()
 
-  const picker = page.waitForEvent('filechooser')
+  let pickers = 0
+
+  page.on('filechooser', () => pickers++)
+
   const point = { x: 929, y: 233 }
 
   await dragTool(
@@ -110,6 +113,12 @@ test('cancel a tool drag or drop a file picker without triggering a second click
     button(page, 'Upload image or file'),
     point,
   )
+  await expect(button(page, 'Choose a file')).toBeVisible()
+  expect(pickers).toBe(0)
+
+  const picker = page.waitForEvent('filechooser')
+
+  await button(page, 'Choose a file').click()
   await (await picker).setFiles({
     name: 'references.txt',
     mimeType: 'text/plain',

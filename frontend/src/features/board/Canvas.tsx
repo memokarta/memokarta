@@ -24,22 +24,22 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Board, Connection, Item } from '@/gen/mind/v1/board_pb'
-import { Shimmer } from '@/components/Shimmer'
 import { IconButton, Modal } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
-import { Card, type CardNode } from './Card'
+import { Card } from './Card'
 import { inlineField } from './model'
 import { useCardNodes } from './useCardNodes'
-import { useCanvas } from './useCanvas'
+import { useCanvas, type CanvasNode } from './useCanvas'
+import { UploadTile } from './UploadTile'
 import { Toolbar, Zoom } from './Toolbar'
 import { Sketch } from './Sketch'
 import '@xyflow/react/dist/style.css'
 import './canvas.css'
 import './cards.css'
 
-const nodeTypes = { card: Card }
+const nodeTypes = { card: Card, upload: UploadTile }
 const peerColors = ['#3155f5', '#c43950', '#457023', '#b83778']
 
 type Props = {
@@ -53,7 +53,7 @@ type Props = {
 
 function Surface({ board, share, open, inspect, search, children }: Props) {
   const t = useText()
-  const flow = useReactFlow<CardNode>()
+  const flow = useReactFlow<CanvasNode>()
   const boardId = board.board!.id
   const presence = usePresence(boardId, !share)
   const canvas = useCanvas(board, { inspect, search })
@@ -133,8 +133,8 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           canvas.link(event.dataTransfer.getData('text/uri-list'), point)
       }}
     >
-      <ReactFlow<CardNode, Edge>
-        nodes={nodes}
+      <ReactFlow<CanvasNode, Edge>
+        nodes={canvas.uploads.length ? [...nodes, ...canvas.uploads] : nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={canvas.onNodesChange}
@@ -148,7 +148,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           }
         }}
         onNodeClick={(_, node) => {
-          if (share) open(node.data.item)
+          if (share && node.type === 'card') open(node.data.item)
         }}
         onEdgeDoubleClick={(_, line) => {
           if (editable)
@@ -230,11 +230,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       )}
       {children}
       {!share && (
-        <div
-          className="live-status"
-          aria-busy={!!canvas.uploading || history.pending}
-        >
-          {canvas.uploading && <Shimmer className="w-24 h-2" />}
+        <div className="live-status" aria-busy={history.pending}>
           {presence.peers.map((peer, i) => (
             <span
               key={peer.peer}
@@ -253,7 +249,6 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
           showShortcuts={canvas.showShortcuts}
           changeTool={canvas.setTool}
           add={canvas.add}
-          upload={canvas.upload}
           snap={canvas.snap}
           setSnap={canvas.setSnap}
         />

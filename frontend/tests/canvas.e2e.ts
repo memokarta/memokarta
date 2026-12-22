@@ -198,9 +198,11 @@ test('lay out attachments separately and revoke access to the shared bytes', asy
     clip: { x: 0, y: 0, width: 240, height: 100 },
   })
   const file = Buffer.from('Visual references')
+  await button(page, 'Upload image or file').click()
+
   const chooser = page.waitForEvent('filechooser')
 
-  await button(page, 'Upload image or file').click()
+  await button(page, 'Choose a file').click()
   await (await chooser).setFiles([
     { name: 'Preview.png', mimeType: 'image/png', buffer: image },
     { name: 'Описание.txt', mimeType: 'text/plain', buffer: file },
@@ -211,6 +213,7 @@ test('lay out attachments separately and revoke access to the shared bytes', asy
   const preview = (await page.locator('.kind-image').boundingBox())!
   const attachment = (await page.locator('.kind-file').boundingBox())!
 
+  expect(preview.width / preview.height).toBeCloseTo(2.4)
   expect(attachment.x).toBeGreaterThan(preview.x + preview.width)
   await button(page, 'Share').click()
   await button(page, 'Create read-only link').click()
