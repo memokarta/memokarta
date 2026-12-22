@@ -30,6 +30,25 @@ macro_rules! visible {
     };
 }
 
+fn stored_content(row: &AnyRow) -> Result<Content> {
+    let encoded = row.try_get::<&str, _>("content").db()?;
+
+    decode(encoded).or_else(|error| {
+        // Old revisions can include a retired boolean. Keep new writes strict.
+        let mut saved: serde_json::Value = decode(encoded)?;
+
+        if let Some(fields) = saved
+            .get_mut("diff")
+            .and_then(serde_json::Value::as_object_mut)
+            && fields.remove("proposed").is_some()
+        {
+            return serde_json::from_value(saved).map_err(Error::internal);
+        }
+
+        Err(error)
+    })
+}
+
 fn item(row: &AnyRow) -> Result<Item> {
     let parent = row
         .try_get::<Option<String>, _>("parent")
@@ -39,7 +58,11 @@ fn item(row: &AnyRow) -> Result<Item> {
         .try_get::<Option<i64>, _>("master_version")
         .db()?;
 
+    let content = stored_content(row)?;
+
     Ok(Item {
+        has_diff: content.diff.is_some(),
+        content,
         master: version.map(|value| CardMaster {
             id: parent.clone(),
             version: value as u32,
@@ -49,7 +72,6 @@ fn item(row: &AnyRow) -> Result<Item> {
         parent,
         kind: row.try_get("kind").db()?,
         author: row.try_get("author").db()?,
-        content: decode(&row.try_get::<String, _>("content").db()?)?,
         visibility: row.try_get("visibility").db()?,
         readers: Vec::new(),
         asset_id: row
@@ -62,6 +84,14 @@ fn item(row: &AnyRow) -> Result<Item> {
         references: Vec::new(),
         state: Vec::new(),
     })
+}
+
+// Keep large comparisons off board, search, collection and backlink payloads.
+fn summary(row: &AnyRow) -> Result<Item> {
+    let mut entry = item(row)?;
+    entry.content.diff = None;
+
+    Ok(entry)
 }
 
 fn searchable(content: &Content) -> String {
@@ -207,7 +237,7 @@ impl Store {
         .await
         .db()?
         .iter()
-        .map(item)
+        .map(summary)
         .collect()
     }
 
@@ -362,7 +392,7 @@ impl Store {
         .await
         .db()?
         .iter()
-        .map(item)
+        .map(summary)
         .collect()
     }
 
@@ -433,7 +463,7 @@ impl Store {
             .await
             .db()?
             .iter()
-            .map(item)
+            .map(summary)
             .collect()
     }
 
@@ -616,7 +646,7 @@ impl Store {
         .db()?
         .iter()
         .map(|row| {
-            let content: Content = decode(&row.try_get::<String, _>("content").db()?)?;
+            let content = stored_content(row)?;
 
             Ok(Revision {
                 id: row.try_get("id").db()?,
@@ -652,7 +682,7 @@ impl Store {
         .await
         .db()?;
 
-        item.content = decode(&row.try_get::<String, _>("content").db()?)?;
+        item.content = stored_content(&row)?;
         item.state = row.try_get("state").db()?;
 
         Ok(())
@@ -858,7 +888,7 @@ impl Store {
         for row in rows {
             let id: String = row.try_get("collection_id").db()?;
             let preview = previews.entry(id).or_default();
-            let content: Content = decode(&row.try_get::<String, _>("content").db()?)?;
+            let content = stored_content(&row)?;
             let label = [&content.title, &content.text, &content.url]
                 .into_iter()
                 .map(|part| part.trim())
@@ -916,7 +946,7 @@ impl Store {
             .await
             .db()?
             .iter()
-            .map(item)
+            .map(summary)
             .collect()
     }
 }

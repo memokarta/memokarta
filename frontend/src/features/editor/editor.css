@@ -241,3 +241,35 @@
 .target-picker button {
   max-width: 55%;
 }
+
+.comparison-editor {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.comparison-editor > button {
+  justify-self: start;
+}
+
+.comparison-editor .syntax-input {
+  max-width: 40%;
+}
+
+.comparison-editor textarea {
+  resize: vertical;
+  min-height: 100px;
+  white-space: pre;
+  font: 12px/1.5 ui-monospace, monospace;
+}
+
+.comparison-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 8px;
+}
+
+.comparison-inputs > div {
+  min-width: 0;
+}

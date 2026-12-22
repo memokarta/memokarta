@@ -62,6 +62,7 @@ export function MasterLink({ item }: { item: Item }) {
 }
 
 export function BlockSummary({ item }: { item: Item }) {
+  const t = useText()
   const display = displayOf(item)
   const fields = item.content!.properties
   const route = display === 'endpoint' || display === 'preview'
@@ -77,6 +78,16 @@ export function BlockSummary({ item }: { item: Item }) {
       {display === 'composed' && <FieldValues content={item.content!} full />}
       {display !== 'composed' && <Status fields={fields} />}
       <SourceLinks item={item} />
+      {display === 'endpoint' && item.content!.fields.length > 0 && (
+        <details className="endpoint-notes">
+          <summary>
+            <ChevronRight size={14} />
+            {t('Notes', 'Заметки')}
+            <small>{item.content!.fields.length}</small>
+          </summary>
+          <FieldValues content={item.content!} full />
+        </details>
+      )}
     </div>
   )
 }

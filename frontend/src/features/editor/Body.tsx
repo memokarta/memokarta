@@ -13,12 +13,14 @@ import { documentFrom, patchText, synchronize, type SyncStatus } from './crdt'
 
 export function PlainText({
   inputRef,
+  focusOnOpen = true,
   doc,
   editable,
   checklist,
   finish,
 }: {
   inputRef?: Ref<HTMLTextAreaElement>
+  focusOnOpen?: boolean
   doc: Y.Doc
   editable: boolean
   checklist: boolean
@@ -40,7 +42,7 @@ export function PlainText({
       ref={inputRef}
       rows={8}
       className="nodrag nowheel nopan"
-      autoFocus={!!finish || editable}
+      autoFocus={focusOnOpen && (!!finish || editable)}
       onBlur={finish}
       onKeyDown={(event) => {
         if (!finish || event.nativeEvent.isComposing) return

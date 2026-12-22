@@ -46,6 +46,13 @@
   color: var(--subtle);
 }
 
+.format-bar .syntax-input {
+  width: min(170px, 34vw);
+  min-width: 0;
+  height: 32px;
+  font-size: 13px;
+}
+
 .format-divider {
   height: 18px;
   border-left: 1px solid var(--line-strong);
@@ -178,6 +185,12 @@
   border-radius: 10px;
   padding: 16px;
 }
+.prose-body pre code {
+  padding: 0;
+  background: none;
+  overflow-wrap: anywhere;
+}
+
 .prose-body a {
   cursor: pointer;
   color: var(--blue);

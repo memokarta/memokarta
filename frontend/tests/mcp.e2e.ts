@@ -1063,3 +1063,122 @@ test('pinned legend focuses sections beside the panel, protects references and c
   await expect(panel).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp('frame=' + overview.item_id))
 })
+
+test('record comparisons preserve the baseline, isolate cited notes, highlight code and copy exact text', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+  await page.context().grantPermissions(['clipboard-write', 'clipboard-read'])
+
+  const { tool, rejected, boardId } = await connect(page)
+  const diff = {
+    title: 'Result structure',
+    before: 'type: object\ncount: 1',
+    after: 'type: object\ncount: 2',
+    language: 'yaml',
+    before_label: 'Baseline',
+    after_label: 'Preview',
+    badge: 'For review',
+  }
+  const { item_id: id } = await tool('create_item', {
+    board_id: boardId,
+    kind: 'record',
+    content: {
+      title: 'List',
+      properties: { display: 'endpoint', method: 'GET', path: '/items' },
+      fields: [{
+        name: 'Suggested by Alex',
+        value: 'Include a total',
+        source_label: 'Cite',
+        source_url: 'https://example.org/review',
+      }],
+      diff,
+    },
+  })
+
+  await rejected('update_item', {
+    id,
+    version: 1,
+    content: { diff: { after: 'a'.repeat(131073) } },
+  })
+  await tool('update_item', { id, version: 1, content: { title: 'List items' } })
+
+  const fromBoard = (await tool('get_board', { id: boardId })).board.items[0]
+
+  expect(fromBoard.has_diff).toBe(true)
+  expect(fromBoard.content.diff).toBeUndefined()
+  expect((await tool('get_item', { id })).item.content.diff).toEqual(diff)
+  await page.reload()
+  await expect(page.locator('.block-route')).toHaveText('GET/items')
+  await expect(page.locator('.card-face')).not.toContainText('Include a total')
+  await page.locator('.block-title').click()
+
+  const comparison = page.locator('.comparison')
+  const syntax = comparison.locator('code span[style*="--shiki-token-"]').first()
+
+  await expect(comparison).toContainText(diff.badge)
+  await expect(comparison).toContainText('Baseline')
+  await expect(comparison.locator('.comparison-line[data-change="+"]')).toHaveCount(1)
+  await expect(comparison.locator('.comparison-line[data-change="-"]')).toHaveCount(1)
+  await expect(syntax).toBeVisible()
+  await page.locator('.endpoint-notes summary').click()
+  await expect(page.getByRole('link', { name: 'Cite' })).toHaveAttribute(
+    'href',
+    'https://example.org/review',
+  )
+
+  for (const [tab, source] of [['Before', diff.before], ['After', diff.after]]) {
+    await comparison.getByRole('tab', { name: tab }).click()
+    await expect(syntax).toBeVisible()
+    await button(page, 'Copy text').click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(source)
+  }
+
+  await page.getByRole('dialog').getByRole('button', { name: 'Details' }).click()
+  await button(page, 'Edit comparison').click()
+  await page.getByRole('textbox', { name: 'After', exact: true }).fill(diff.before)
+  await button(page, 'Save details').click()
+  await expect(comparison).toContainText('Unchanged')
+  expect((await tool('get_item', { id })).item.content.diff.after).toBe(diff.before)
+})
+
+
+test('document code uses language aliases, preserves source and falls back to plain text', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, boardId } = await connect(page)
+  const source = '@doc("Tree")\nmodel Tree { name?: string; }'
+  const { item_id: id } = await tool('create_item', {
+    board_id: boardId,
+    kind: 'document',
+    content: { title: 'Trees' },
+    markdown: '```tsp\n' + source + '\n```',
+  })
+
+  await page.goto('/b/' + boardId + '?item=' + id)
+
+  const code = page.getByLabel('Document text').locator('pre code')
+  const colored = code.locator('span[style*="--shiki-token-"]')
+  const language = page.getByLabel('Syntax')
+
+  await expect(colored.first()).toBeVisible()
+  expect(await code.textContent()).toBe(source)
+  await code.click()
+  await expect(language).toHaveValue('tsp')
+  await language.fill('unknown-syntax')
+  await expect(colored).toHaveCount(0)
+  expect(await code.textContent()).toBe(source)
+  await language.fill('ts')
+  await expect(colored.first()).toBeVisible()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(colored.first()).toBeVisible()
+  await code.click()
+  await expect(language).toHaveValue('ts')
+  expect(await code.textContent()).toBe(source)
+  expect((await tool('get_item', { id })).item.content.text).toBe(source)
+})

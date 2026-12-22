@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlockColumn, BlockRow, CardField, Error, Result, blocks::validate_link, check_id,
+    BlockColumn, BlockRow, CardField, Error, Result, TextDiff, blocks::validate_link,
+    check_id,
 };
 
 pub const KINDS: &[&str] = &[
@@ -51,6 +52,9 @@ pub struct Content {
     /// Names to show on the canvas, in display order. Empty shows every field.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub composition: Vec<String>,
+    /// Optional inspector-only comparison. Read the full text with get_item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff: Option<TextDiff>,
 }
 
 #[derive(schemars::JsonSchema, Default, PartialEq, Deserialize)]
@@ -66,6 +70,8 @@ pub struct ContentPatch {
     pub columns: Option<Vec<BlockColumn>>,
     pub fields: Option<Vec<CardField>>,
     pub composition: Option<Vec<String>>,
+    /// Replace the comparison. Omit to keep it or supply {} to clear it.
+    pub diff: Option<TextDiff>,
 }
 
 impl ContentPatch {
@@ -81,6 +87,11 @@ impl ContentPatch {
             columns: self.columns.unwrap_or(previous.columns),
             fields: self.fields.unwrap_or(previous.fields),
             composition: self.composition.unwrap_or(previous.composition),
+            diff: match self.diff {
+                None => previous.diff,
+                Some(value) if value == TextDiff::default() => None,
+                Some(value) => Some(value),
+            },
         }
     }
 }
@@ -98,6 +109,7 @@ impl From<Content> for ContentPatch {
             columns: Some(content.columns),
             fields: Some(content.fields),
             composition: Some(content.composition),
+            diff: content.diff,
         }
     }
 }
@@ -121,6 +133,10 @@ impl Content {
             ));
         }
 
+        if let Some(diff) = &self.diff {
+            diff.validate(kind)?;
+        }
+
         validate_link(&self.url)?;
         self.validate_fields(kind)?;
 
@@ -138,6 +154,8 @@ pub struct CardMaster {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_diff: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub master: Option<CardMaster>,
     pub id: String,

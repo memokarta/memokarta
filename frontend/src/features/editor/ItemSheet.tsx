@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import {
   ArrowDownLeft,
@@ -33,6 +33,8 @@ import { Collection } from './Collection'
 import type { InspectorProps, SheetControls } from './Inspector'
 import { Backlinks, Details, RevisionList } from './ItemPanels'
 import './item-sheet.css'
+
+const TextComparison = lazy(() => import('./TextComparison'))
 
 export type EditorProps = InspectorProps & {
   item: Item
@@ -254,6 +256,11 @@ export function ItemSheet({
             <p className="mb-3 whitespace-pre-wrap break-words">{latest.content!.text}</p>
           )}
           <BlockSummary item={latest} />
+          {item.content?.diff && (
+            <Suspense fallback={<Shimmer className="mb-4 h-52 w-full" />}>
+              <TextComparison value={item.content.diff} />
+            </Suspense>
+          )}
           {children}
           {collection && (
             <Collection

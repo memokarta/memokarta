@@ -38,6 +38,8 @@ import {
 import { useText } from '@/lib/locale'
 import { Search } from '../search/Search'
 import { CardReference } from './CardReference'
+import { CodeBlocks } from './codeBlocks'
+import { SyntaxInput } from './SyntaxInput'
 
 export function useRichEditor(doc: Y.Doc, editable: boolean) {
   const t = useText()
@@ -45,9 +47,14 @@ export function useRichEditor(doc: Y.Doc, editable: boolean) {
   return useEditor(
     {
       extensions: [
-        StarterKit.configure({ undoRedo: false, link: { openOnClick: false } }),
+        StarterKit.configure({
+          undoRedo: false,
+          trailingNode: false,
+          link: { openOnClick: false },
+        }),
         Collaboration.configure({ document: doc }),
         CardReference,
+        CodeBlocks,
       ],
       autofocus: editable ? 'start' : false,
       editorProps: {
@@ -62,11 +69,7 @@ export function useRichEditor(doc: Y.Doc, editable: boolean) {
           if (!link) return false
 
           event.preventDefault()
-          window.open(
-            link.href,
-            '_blank',
-            'noopener,noreferrer',
-          )
+          window.open(link.href, '_blank', 'noopener,noreferrer')
 
           return true
         },
@@ -100,6 +103,7 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
       ordered: editor.isActive('orderedList'),
       quote: editor.isActive('blockquote'),
       code: editor.isActive('codeBlock'),
+      language: editor.getAttributes('codeBlock').language as string | null,
       undo: editor.can().undo(),
       redo: editor.can().redo(),
     }),
@@ -177,7 +181,9 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
       className="format-bar"
       role="group"
       aria-label={t('Text formatting', 'Форматирование текста')}
-      onMouseDown={(event) => event.preventDefault()}
+      onMouseDown={(event) => {
+        if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
+      }}
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -207,42 +213,57 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator className="format-compact" />
-          {actions
-            .filter((action) => action.wide)
-            .map(({ label, icon: Icon, active, run }) => (
-              <DropdownMenuItem
-                key={label}
-                className="format-compact"
-                onSelect={run}
-              >
-                <Icon />
-                {label}
-                {active && <Check className="ml-auto" />}
-              </DropdownMenuItem>
-            ))}
+          {!active.code &&
+            actions
+              .filter((action) => action.wide)
+              .map(({ label, icon: Icon, active, run }) => (
+                <DropdownMenuItem
+                  key={label}
+                  className="format-compact"
+                  onSelect={run}
+                >
+                  <Icon />
+                  {label}
+                  {active && <Check className="ml-auto" />}
+                </DropdownMenuItem>
+              ))}
         </DropdownMenuContent>
       </DropdownMenu>
       <span className="format-divider" />
-      {actions.map(
-        ({ label, icon: Icon, active, shortcut, wide, divider, run }) => (
-          <Fragment key={label}>
-            {divider && <span className="format-divider format-wide" />}
-            <IconButton
-              label={label}
-              shortcut={shortcut}
-              className={wide ? 'format-wide' : undefined}
-              aria-pressed={active}
-              onClick={run}
-            >
-              <Icon />
-            </IconButton>
-          </Fragment>
-        ),
+      {active.code ? (
+        <SyntaxInput
+          value={active.language ?? ''}
+          change={(language) =>
+            editor.commands.updateAttributes('codeBlock', { language })
+          }
+        />
+      ) : (
+        <>
+          {actions.map(
+            ({ label, icon: Icon, active, shortcut, wide, divider, run }) => (
+              <Fragment key={label}>
+                {divider && <span className="format-divider format-wide" />}
+                <IconButton
+                  label={label}
+                  shortcut={shortcut}
+                  className={wide ? 'format-wide' : undefined}
+                  aria-pressed={active}
+                  onClick={run}
+                >
+                  <Icon />
+                </IconButton>
+              </Fragment>
+            ),
+          )}
+          <span className="format-divider" />
+          <IconButton
+            label={t('Link a card', 'Ссылка на карточку')}
+            onClick={link}
+          >
+            <Link2 />
+          </IconButton>
+        </>
       )}
-      <span className="format-divider" />
-      <IconButton label={t('Link a card', 'Ссылка на карточку')} onClick={link}>
-        <Link2 />
-      </IconButton>
       <div className="format-history">
         <IconButton
           label={t('Undo', 'Отменить')}

@@ -1,0 +1,158 @@
+.comparison {
+  --added: #186c38;
+  --removed: #ae3445;
+  margin-bottom: 20px;
+  min-width: 0;
+  font-size: 13px;
+}
+.dark .comparison {
+  --added: #95dfa8;
+  --removed: #ffa2ad;
+}
+.comparison-title,
+.comparison-baseline,
+.comparison-tools,
+.comparison-tools [role='tablist'],
+.comparison-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.comparison-title {
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+}
+.comparison-title h3 {
+  font-size: 15px;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.comparison-title > span {
+  overflow-wrap: anywhere;
+  color: var(--blue);
+  background: var(--wash);
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.comparison-title small {
+  color: var(--subtle);
+}
+.comparison-baseline {
+  margin-bottom: 10px;
+  color: var(--subtle);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.comparison-baseline svg {
+  flex-shrink: 0;
+}
+.comparison-view {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.comparison-tools {
+  background: var(--soft);
+  border-bottom: 1px solid var(--line);
+  padding: 5px 8px;
+  gap: 6px;
+}
+.comparison-tools [role='tablist'] {
+  gap: 2px;
+}
+.comparison-tools [role='tab'] {
+  padding: 5px 11px;
+  border-radius: 7px;
+  color: var(--subtle);
+  font-weight: 540;
+}
+.comparison-tools [role='tab'][data-state='active'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #0001;
+}
+.comparison-stats {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--subtle);
+}
+.comparison-stats span {
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  font-size: 11px;
+}
+.comparison [data-change='+'] { --change: var(--added); }
+.comparison [data-change='-'] { --change: var(--removed); }
+.comparison b {
+  color: var(--change);
+  font-weight: 620;
+}
+.comparison-empty {
+  padding: 20px;
+  color: var(--subtle);
+}
+.comparison-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(52dvh, 550px);
+  scrollbar-width: thin;
+  padding-block: 9px;
+}
+.comparison-scroll pre {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  font: 12px/21px ui-monospace, SFMono-Regular, Consolas, monospace;
+  tab-size: 2;
+}
+.comparison-line {
+  display: flex;
+  height: 21px;
+  padding-right: 14px;
+  background: color-mix(in srgb, var(--change, transparent) 9%, transparent);
+}
+.comparison-gutter {
+  position: sticky;
+  left: 0;
+  display: flex;
+  user-select: none;
+  padding-right: 8px;
+  color: var(--subtle);
+  background: color-mix(in srgb, var(--change, transparent) 14%, var(--surface));
+}
+.comparison-gutter span {
+  width: 4.5ch;
+  text-align: right;
+  font-size: 11px;
+}
+.comparison-gutter b {
+  width: 3ch;
+  text-align: center;
+}
+.comparison-line code {
+  white-space: pre;
+  font: inherit;
+  padding-inline: 5px;
+}
+@media (max-width: 580px) {
+  .comparison-tools {
+    padding-inline: 4px;
+    font-size: 12px;
+    gap: 2px;
+  }
+  .comparison-tools [role='tab'] {
+    padding-inline: 6px;
+  }
+  .comparison-stats span {
+    display: none;
+  }
+  .comparison-stats {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .comparison-gutter span {
+    width: 3.5ch;
+  }
+}

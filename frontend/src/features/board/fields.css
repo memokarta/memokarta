@@ -284,3 +284,55 @@
   top: 50%;
   border-radius: 6px;
 }
+
+.endpoint-notes {
+  width: 100%;
+  padding: 9px 13px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+
+.endpoint-notes summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+
+.endpoint-notes summary small {
+  color: var(--subtle);
+}
+
+.endpoint-notes[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.endpoint-notes .field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  margin-top: 9px;
+}
+
+.endpoint-notes .field-pair dt:not(.sr-only) {
+  font-weight: 600;
+  opacity: 1;
+}
+
+.endpoint-notes .field-pair dd:first-of-type {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.endpoint-notes .field-citation {
+  grid-area: 1 / 2;
+  max-width: 100%;
+}
+
+.endpoint-notes .field-value {
+  font-weight: 440;
+  line-height: 1.55;
+}

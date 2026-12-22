@@ -31,7 +31,9 @@
     "elkjs": "^0.11.0",
     "motion": "^12.23.0",
     "yjs": "^13.6.33",
-    "zustand": "^5.0.8"
+    "zustand": "^5.0.8",
+    "diff": "^9.0.0",
+    "shiki": "^4.8.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

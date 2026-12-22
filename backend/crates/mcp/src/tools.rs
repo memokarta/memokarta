@@ -132,7 +132,7 @@ impl Mind {
         let mut available = vec![
             tool::<crate::catalog::Catalog>(
                 "list_blocks",
-                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
+                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, comparisons, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
@@ -153,7 +153,7 @@ impl Mind {
             ),
             tool::<Target>(
                 "get_item",
-                "Read one item with its source, properties, current version and backlinks.",
+                "Read one item with its source, properties, current version, backlinks and full text comparison when has_diff is true.",
             ),
             tool::<Target>(
                 "get_history",
@@ -182,7 +182,7 @@ impl Mind {
                 ),
                 tool::<Update>(
                     "update_item",
-                    "Patch item content at its current version. Omitted fields and rich formatting are preserved. Set markdown to replace a document, or text for plain text.",
+                    "Patch item content at its current version. Omitted fields and rich formatting are preserved. Set content.diff for a text comparison. Set markdown to replace a document, or text for plain text.",
                 ),
                 tool::<Restore>(
                     "restore_revision",

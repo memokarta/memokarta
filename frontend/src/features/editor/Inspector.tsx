@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { IconButton } from '@/components/kit'
@@ -77,6 +77,7 @@ function TextEditor(props: EditorProps) {
     <ItemSheet {...props} live={live} focusBody={() => input.current?.focus()}>
       <PlainText
         inputRef={input}
+        focusOnOpen={!props.item.hasDiff}
         doc={live.doc}
         editable={live.enabled}
         checklist={props.item.kind === 'checklist'}
@@ -115,7 +116,15 @@ export function Inspector(props: InspectorProps) {
     void refreshBoard(boardId)
   }
 
-  const { data } = query
+  const { data, refetch } = query
+
+  useEffect(() => {
+    if (boardItem && data?.item && boardItem.version > data.item.version &&
+      (boardItem.hasDiff || data.item.hasDiff)) {
+      void refetch()
+    }
+  }, [boardItem, data?.item, refetch])
+
   const controls = useSheetControls(props, data?.item)
   const preview = data?.item ?? (query.isPending ? boardItem : undefined)
   const kind = preview?.kind
@@ -171,7 +180,7 @@ export function Inspector(props: InspectorProps) {
       <SheetContent
         className="item-sheet"
         data-kind={kind}
-        data-wide={kind === 'document' || kind === 'collection'}
+        data-wide={kind === 'document' || kind === 'collection' || !!preview?.hasDiff}
         data-expanded={controls.expanded}
         aria-describedby={undefined}
         showCloseButton={false}

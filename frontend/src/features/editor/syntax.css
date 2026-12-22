@@ -1,0 +1,18 @@
+.comparison, .prose-body pre {
+  --shiki-foreground: var(--ink);
+  --shiki-token-comment: var(--subtle);
+  --shiki-token-keyword: #235bc4;
+  --shiki-token-function: #ae3653;
+  --shiki-token-string: #236a39;
+  --shiki-token-string-expression: var(--shiki-token-string);
+  --shiki-token-constant: var(--shiki-token-function);
+  --shiki-token-link: var(--shiki-token-keyword);
+  --shiki-token-parameter: var(--ink);
+  --shiki-token-punctuation: var(--subtle);
+}
+
+.dark :is(.comparison, .prose-body pre) {
+  --shiki-token-keyword: #96baff;
+  --shiki-token-function: #ffa5b4;
+  --shiki-token-string: #a7e7af;
+}

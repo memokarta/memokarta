@@ -23,6 +23,14 @@ pub(crate) fn list(request: Catalog) -> Value {
             ],"composition":["Status","Version","Spec"]}
         }),
         json!({
+            "kind":"record",
+            "use":"Inspector text comparison with Diff, Before and After views. Supply your own title, version labels and optional badge (128 characters). Language accepts Shiki language IDs or aliases, including typespec/tsp and typescript/ts. Unknown languages use plain text. Up to 128 KiB UTF-8 per side. Read with get_item, replace with update_item, clear with diff: {}.",
+            "content":{"title":"Settings","diff":{
+                "language":"yaml","title":"Changes","before_label":"v1","after_label":"v2",
+                "before":"size: 4","after":"size: 8","badge":"Preview"
+            }}
+        }),
+        json!({
             "kind":"derivative",
             "use":"Read-only snapshot of a record or note at its current version. Use get_item first. Only the displayed field order, subset and color are editable. A later master edit leaves the copy unchanged.",
             "master":{"id":"<master item UUID>","version":1},

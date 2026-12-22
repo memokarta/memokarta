@@ -61,6 +61,7 @@ pub(crate) async fn project(
 }
 
 pub(crate) fn advance(item: &mut Item) {
+    item.has_diff = item.content.diff.is_some();
     item.version += 1;
     item.updated_at = now();
 }

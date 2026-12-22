@@ -30,6 +30,18 @@ message Content {
   repeated BlockColumn columns = 8;
   repeated CardField fields = 9;
   repeated string composition = 10;
+  TextDiff diff = 11;
+}
+
+message TextDiff {
+  string title = 1;
+  string language = 2;
+  string before = 3;
+  string after = 4;
+  string before_label = 5;
+  string after_label = 6;
+  reserved 7;
+  string badge = 8;
 }
 
 message CardField {
@@ -74,6 +86,7 @@ message Item {
   uint32 epoch = 12;
   CollectionPreview collection = 13;
   CardMaster master = 14;
+  bool has_diff = 15;
 }
 
 message CollectionPreview {

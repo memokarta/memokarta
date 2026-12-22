@@ -128,6 +128,7 @@ async fn create(
     };
 
     let mut item = Item {
+        has_diff: new.content.diff.is_some(),
         id: new.id,
         kind: new.kind,
         parent,
