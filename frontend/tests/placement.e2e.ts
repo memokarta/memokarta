@@ -35,6 +35,9 @@ test('place named cards and a link without opening a dialog', async ({
 
   await expect(dialog).toHaveCount(0)
   await expect(url).toBeFocused()
+  await expect(url).toHaveAttribute('placeholder', 'Paste a link')
+  await expect(page.locator('.kind-bookmark h3')).toHaveCount(0)
+  await expect(button(page, 'Add branch')).toHaveCount(0)
   await url.fill('not a valid address')
   await url.press('Enter')
   await expect(page.getByRole('alert')).toHaveText('Enter a valid web link.')

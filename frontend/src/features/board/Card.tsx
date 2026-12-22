@@ -127,7 +127,10 @@ function InlineField({
       aria-label={link ? 'URL' : t('Name', 'Название')}
       inputMode={link ? 'url' : 'text'}
       maxLength={link ? 4096 : 256}
-      placeholder={link ? 'https://' : kindName(item.kind, t)}
+      placeholder={
+        link ? t('Paste a link', 'Вставьте ссылку') : kindName(item.kind, t)
+      }
+      enterKeyHint="done"
       defaultValue={before}
       onFocus={(event) => event.currentTarget.select()}
       onInput={clearWarning}
@@ -211,29 +214,30 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
           </div>
         </>
       )
-    case 'bookmark':
-      if (data.editing === 'url') {
-        return (
-          <>
-            <h3 className="card-heading">
-              <Link2 size={17} />
-              {t('Link', 'Ссылка')}
-            </h3>
-            <InlineField data={data} field="url" />
-          </>
-        )
-      }
+    case 'bookmark': {
+      const url = content.url && new URL(content.url)
+      const editing = data.editing === 'url'
+      const subtitle = content.text || (url && (
+        content.title && content.title !== url.hostname
+          ? url.hostname
+          : url.pathname !== '/' || url.search || url.hash
+            ? url.href.slice(url.protocol.length + 2)
+            : ''
+      ))
 
       return (
-        <>
-          <div className="between">
-            <div className="row min-w-0 text-[12px] opacity-70">
-              <Link2 size={17} />
-              <span className="truncate">
-                {content.url && new URL(content.url).hostname}
-              </span>
-            </div>
-            {content.url && (
+        <div className="link-row">
+          <span className="link-icon">
+            <Link2 size={19} />
+          </span>
+          {editing ? (
+            <InlineField data={data} field="url" />
+          ) : url ? (
+            <>
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate">{content.title || url.hostname}</h3>
+                {subtitle && <p className="truncate">{subtitle}</p>}
+              </div>
               <a
                 className="nodrag"
                 href={content.url}
@@ -243,14 +247,21 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
               >
                 <ArrowUpRight size={17} />
               </a>
-            )}
-          </div>
-          <h3 className="line-clamp-2">{heading}</h3>
-          <div className="truncate text-xs opacity-70">
-            {content.text || content.url}
-          </div>
-        </>
+            </>
+          ) : editable ? (
+            <button
+              type="button"
+              className="nodrag"
+              onClick={() => data.inspect(item)}
+            >
+              {t('Paste a link', 'Вставьте ссылку')}
+            </button>
+          ) : (
+            <span className="truncate">{label}</span>
+          )}
+        </div>
       )
+    }
     case 'checklist':
       return (
         <>
@@ -338,12 +349,13 @@ export const Card = memo(function Card({
 }: NodeProps<CardNode>) {
   const t = useText()
   const { item, place, editable } = data
+  const showControls = selected && editable && !data.editing
 
   return (
     <>
       <NodeResizer
         color="var(--blue)"
-        isVisible={selected && editable}
+        isVisible={showControls}
         minWidth={62}
         minHeight={42}
         onResizeEnd={(_, rect) => data.resize({ ...place, ...rect })}
@@ -359,6 +371,7 @@ export const Card = memo(function Card({
         data-color={item.content?.color || kinds[item.kind as Kind].color}
         style={{ '--peer': data.highlight } as CSSProperties}
         data-peer={Boolean(data.highlight)}
+        data-editing={!!data.editing}
         onDoubleClick={(event) => {
           const target = event.target as Element
 
@@ -392,7 +405,7 @@ export const Card = memo(function Card({
         style={handleSize}
         isConnectable={isConnectable}
       />
-      {selected && editable && (
+      {showControls && (
         <button
           className="branch nodrag"
           onClick={() => data.branch(place)}

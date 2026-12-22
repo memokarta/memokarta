@@ -59,8 +59,8 @@ export const kinds = {
   bookmark: {
     label: ['Link', 'Ссылка'],
     icon: Link2,
-    width: 286,
-    height: 158,
+    width: 300,
+    height: 72,
     color: 'paper',
   },
   image: {
