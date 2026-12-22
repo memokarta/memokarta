@@ -1,0 +1,15 @@
+[package]
+name = "mind-application"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mind-domain.workspace = true
+mind-persistence.workspace = true
+mind-collaboration.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true

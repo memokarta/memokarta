@@ -272,3 +272,20 @@ impl Store {
         Ok(())
     }
 }
+
+impl Store {
+    pub async fn revoke_issued_invites(
+        &mut self,
+        workspace: &str,
+        user: &str,
+    ) -> Result<()> {
+        sqlx::query("DELETE FROM invitations WHERE workspace_id = $1 AND issued_by = $2")
+            .bind(workspace)
+            .bind(user)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(())
+    }
+}
