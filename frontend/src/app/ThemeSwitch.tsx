@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useTheme } from './preferences'
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
 import { useText } from '@/lib/locale'
 import { Button } from '@/components/ui/button'
@@ -17,24 +17,7 @@ export function ThemeSwitch() {
     { id: 'dark', label: t('Dark', 'Тёмная'), icon: Moon },
   ]
 
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem('theme') || 'system',
-  )
-
-  useEffect(() => {
-    const scheme = matchMedia('(prefers-color-scheme: dark)')
-
-    function applyTheme() {
-      const dark = theme === 'dark' || (theme === 'system' && scheme.matches)
-      document.documentElement.classList.toggle('dark', dark)
-    }
-
-    localStorage.setItem('theme', theme)
-    applyTheme()
-    scheme.addEventListener('change', applyTheme)
-
-    return () => scheme.removeEventListener('change', applyTheme)
-  }, [theme])
+  const theme = useTheme((state) => state.theme)
 
   return (
     <DropdownMenu>
@@ -51,7 +34,10 @@ export function ThemeSwitch() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {themes.map(({ id, icon: Icon, label }) => (
-          <DropdownMenuItem key={id} onSelect={() => setTheme(id)}>
+          <DropdownMenuItem
+            key={id}
+            onSelect={() => useTheme.setState({ theme: id })}
+          >
             <Icon />
             {label}
             {theme === id && <Check className="ml-auto" />}

@@ -1,0 +1,91 @@
+[data-slot='sheet-content'].panel.edit-document {
+  width: min(780px, 100vw);
+  padding: 38px clamp(22px, 5vw, 68px);
+}
+.format-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  border-block: 1px solid var(--line);
+  padding-block: 6px;
+  position: sticky;
+  top: -20px;
+  z-index: 2;
+  background: var(--surface);
+}
+.prose-body {
+  outline: none;
+  min-height: 40dvh;
+  font-size: 16px;
+  line-height: 1.75;
+  padding: 24px 0;
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+.prose-body p {
+  margin: 0 0 0.75em;
+}
+.prose-body h1,
+.prose-body h2,
+.prose-body h3 {
+  margin: 0.9em 0 0.6em;
+}
+.prose-body h2 {
+  font-size: 24px;
+}
+.prose-body ul,
+.prose-body ol {
+  padding-left: 1.5em;
+  margin: 1em 0;
+  list-style: disc;
+}
+.prose-body ol {
+  list-style: decimal;
+}
+.prose-body li p {
+  margin: 0;
+}
+.prose-body blockquote {
+  border-left: 3px solid var(--blue);
+  padding-left: 1em;
+  margin: 1em 0;
+  color: var(--subtle);
+}
+.prose-body code {
+  padding: 2px 6px;
+  background: var(--soft);
+  border-radius: 4px;
+  font-size: 0.9em;
+}
+.prose-body pre {
+  white-space: pre-wrap;
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 16px;
+}
+.prose-body a {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.swatches {
+  display: flex;
+  gap: 9px;
+}
+.swatch {
+  height: 26px;
+  width: 26px;
+  border: 1px solid #2222;
+  border-radius: 50%;
+  background: var(--paper, var(--surface));
+}
+.swatch[aria-pressed='true'] {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.inspector-image {
+  width: 100%;
+  max-height: 50dvh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: var(--soft);
+}

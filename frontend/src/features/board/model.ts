@@ -1,0 +1,270 @@
+import type { MessageInitShape } from '@bufbuild/protobuf'
+import type { XYPosition } from '@xyflow/react'
+import {
+  type ApplyChangesRequestSchema,
+  type Board,
+  type ContentSchema,
+  type Item,
+  type Placement,
+} from '@/gen/mind/v1/board_pb'
+import type { Translate } from '@/lib/locale'
+import {
+  AlignLeft,
+  Archive,
+  CheckSquare,
+  File,
+  FileText,
+  Frame,
+  Image,
+  Kanban,
+  Link2,
+  Pencil,
+  Shapes,
+  StickyNote,
+  Table2,
+  Type,
+} from 'lucide-react'
+
+export type Change = Omit<
+  Extract<
+    MessageInitShape<typeof ApplyChangesRequestSchema>,
+    { $typeName?: never }
+  >,
+  'operationId' | 'boardId' | '$typeName' | '$unknown'
+>
+export type Fields = MessageInitShape<typeof ContentSchema>
+
+export const kinds = {
+  note: {
+    label: ['Note', 'Заметка'],
+    icon: StickyNote,
+    width: 246,
+    height: 188,
+    color: 'lemon',
+  },
+  document: {
+    label: ['Document', 'Документ'],
+    icon: FileText,
+    width: 280,
+    height: 260,
+    color: 'paper',
+  },
+  board: {
+    label: ['Board', 'Доска'],
+    icon: Archive,
+    width: 226,
+    height: 158,
+    color: 'sky',
+  },
+  bookmark: {
+    label: ['Link', 'Ссылка'],
+    icon: Link2,
+    width: 286,
+    height: 158,
+    color: 'paper',
+  },
+  image: {
+    label: ['Image', 'Изображение'],
+    icon: Image,
+    width: 300,
+    height: 236,
+    color: 'paper',
+  },
+  file: {
+    label: ['File', 'Файл'],
+    icon: File,
+    width: 254,
+    height: 112,
+    color: 'paper',
+  },
+  checklist: {
+    label: ['Checklist', 'Список задач'],
+    icon: CheckSquare,
+    width: 250,
+    height: 194,
+    color: 'paper',
+  },
+  text: {
+    label: ['Text', 'Текст'],
+    icon: Type,
+    width: 242,
+    height: 80,
+    color: 'paper',
+  },
+  record: {
+    label: ['Card', 'Карточка'],
+    icon: AlignLeft,
+    width: 252,
+    height: 180,
+    color: 'coral',
+  },
+  collection: {
+    label: ['Collection', 'Коллекция'],
+    icon: Table2,
+    width: 284,
+    height: 170,
+    color: 'lime',
+  },
+  drawing: {
+    label: ['Drawing', 'Рисунок'],
+    icon: Pencil,
+    width: 200,
+    height: 160,
+    color: 'ink',
+  },
+  frame: {
+    label: ['Frame', 'Рамка'],
+    icon: Frame,
+    width: 620,
+    height: 418,
+    color: 'paper',
+  },
+  column: {
+    label: ['Column', 'Колонка'],
+    icon: Kanban,
+    width: 304,
+    height: 520,
+    color: 'paper',
+  },
+  shape: {
+    label: ['Shape', 'Фигура'],
+    icon: Shapes,
+    width: 162,
+    height: 144,
+    color: 'sky',
+  },
+} as const
+
+export type Kind = keyof typeof kinds
+export type Tool = 'select' | 'hand' | 'draw' | 'lasso'
+
+export const colors = [
+  'paper',
+  'lemon',
+  'sky',
+  'lime',
+  'coral',
+  'rose',
+  'ink',
+] as const
+
+export function kindName(kind: string, t: Translate) {
+  const [en, ru] = (kinds[kind as Kind] || kinds.record).label
+
+  return t(en, ru)
+}
+
+export function title(item: Item, t: Translate) {
+  if (item.kind === 'board' && !item.parent && item.content?.title === 'Home') {
+    return t('Home', 'Главная')
+  }
+
+  return item.content?.title || kindName(item.kind, t)
+}
+
+export function makeCard(
+  kind: Kind,
+  point: XYPosition,
+  content: Fields = {},
+  assetId = '',
+) {
+  const { width, height, color } = kinds[kind]
+  const itemId = crypto.randomUUID()
+  const card = {
+    id: itemId,
+    kind,
+    assetId,
+    content: { color, ...content },
+  }
+  const place = {
+    id: crypto.randomUUID(),
+    itemId,
+    x: Math.round(point.x - width / 2),
+    y: Math.round(point.y - height / 2),
+    width: Number(width),
+    height: Number(height),
+    layer: kind === 'frame' || kind === 'column' ? -1 : 0,
+    groupId: '',
+  }
+
+  return { card, place }
+}
+
+export function inverse(board: Board, change: Change): Change {
+  const moved = new Set(change.place?.map((p) => p.id))
+  const removed = new Set(change.remove)
+  const updated = new Set(change.connect?.map((e) => e.id))
+  const disconnected = new Set(change.disconnect)
+
+  return {
+    remove: change.place
+      ?.filter((p) => !board.placements.some((before) => before.id === p.id))
+      .map((p) => p.id!),
+    place: board.placements.filter(
+      (p) => moved.has(p.id) || removed.has(p.id) || removed.has(p.groupId),
+    ),
+    disconnect: change.connect
+      ?.filter((e) => !board.connections.some((before) => before.id === e.id))
+      .map((e) => e.id!),
+    connect: board.connections.filter(
+      (e) =>
+        updated.has(e.id) ||
+        disconnected.has(e.id) ||
+        removed.has(e.source) ||
+        removed.has(e.target),
+    ),
+  }
+}
+
+export function bounds(places: Placement[]) {
+  const x = Math.min(...places.map((p) => p.x))
+  const y = Math.min(...places.map((p) => p.y))
+  const width = Math.max(...places.map((p) => p.x + p.width)) - x
+  const height = Math.max(...places.map((p) => p.y + p.height)) - y
+
+  return { x, y, width, height }
+}
+
+export function contains(parent: Placement, child: XYPosition) {
+  return (
+    child.x >= parent.x &&
+    child.x <= parent.x + parent.width &&
+    child.y >= parent.y &&
+    child.y <= parent.y + parent.height
+  )
+}
+
+export function vacantSpot(board: Board, point: XYPosition, kind: Kind) {
+  const { width, height } = kinds[kind]
+  const blocked = board.placements.filter((p) => {
+    const item = board.items.find((item) => item.id === p.itemId)
+
+    return item?.kind !== 'frame' && item?.kind !== 'column'
+  })
+
+  function fits({ x, y }: XYPosition) {
+    return blocked.every(
+      (p) =>
+        p.x + p.width + 24 <= x - width / 2 ||
+        x + width / 2 + 24 <= p.x ||
+        p.y + p.height + 24 <= y - height / 2 ||
+        y + height / 2 + 24 <= p.y,
+    )
+  }
+
+  if (fits(point)) return point
+
+  for (let distance = 1; distance <= blocked.length + 1; distance++) {
+    for (let i = 0; i < distance * 8; i++) {
+      const angle = (Math.PI * 2 * i) / (distance * 8)
+      const candidate = {
+        x: point.x + Math.round(Math.cos(angle) * distance * (width + 44)),
+        y: point.y + Math.round(Math.sin(angle) * distance * (height + 44)),
+      }
+
+      if (fits(candidate)) return candidate
+    }
+  }
+
+  return point
+}

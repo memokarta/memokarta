@@ -1,0 +1,133 @@
+import { useDeferredValue, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Plus, Search as Lens } from 'lucide-react'
+import type { Board, Item } from '@/gen/mind/v1/board_pb'
+import { Modal, IconButton } from '@/components/kit'
+import { boardApi, refreshBoard } from '@/lib/api'
+import { useText } from '@/lib/locale'
+import { report } from '@/lib/notice'
+import { kinds, kindName, title, type Kind } from '../board/model'
+
+type Props = { board: Board; close: () => void; open: (item: Item) => void }
+
+export function Search({ board, close, open }: Props) {
+  const t = useText()
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState('')
+  const [tag, setTag] = useState('')
+  const input = {
+    workspaceId: board.workspaceId,
+    kind,
+    tag: useDeferredValue(tag),
+    query: useDeferredValue(query),
+  }
+  const response = useQuery({
+    queryKey: ['search', input],
+    queryFn: () => boardApi.search(input),
+    staleTime: 0,
+  })
+
+  async function place(item: Item) {
+    const definition = kinds[item.kind as Kind]
+    const boardId = board.board!.id
+
+    await boardApi.applyChanges({
+      boardId,
+      operationId: crypto.randomUUID(),
+      place: [
+        {
+          itemId: item.id,
+          id: crypto.randomUUID(),
+          width: definition.width,
+          height: definition.height,
+          x: Math.max(0, ...board.placements.map((p) => p.x + p.width)) + 50,
+          y: Math.min(0, ...board.placements.map((p) => p.y)),
+        },
+      ],
+    })
+    await refreshBoard(boardId)
+    close()
+  }
+
+  return (
+    <Modal
+      title={t('Search workspace', 'Поиск в пространстве')}
+      close={close}
+      className="sm:max-w-xl"
+    >
+      <div className="row">
+        <Lens size={19} />
+        <input
+          type="search"
+          autoFocus
+          aria-label={t('Search', 'Поиск')}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t(
+            'Find a board, card or source…',
+            'Найти доску, карточку или источник…',
+          )}
+        />
+      </div>
+      <div className="row">
+        <select
+          value={kind}
+          aria-label={t('Type', 'Тип')}
+          onChange={(event) => setKind(event.target.value)}
+        >
+          <option value="">{t('All types', 'Все типы')}</option>
+          {Object.keys(kinds).map((key) => (
+            <option value={key} key={key}>
+              {kindName(key, t)}
+            </option>
+          ))}
+        </select>
+        <input
+          value={tag}
+          placeholder={t('Filter by tag', 'Метка')}
+          onChange={(event) => setTag(event.target.value)}
+        />
+      </div>
+      <div className="max-h-[52dvh] overflow-auto">
+        {response.data?.items.map((item) => {
+          const Icon = kinds[item.kind as Kind].icon
+
+          return (
+            <div key={item.id} className="row rounded-xl px-2 hover:bg-muted">
+              <button
+                className="row flex-1 text-left py-3"
+                onClick={() => open(item)}
+              >
+                <Icon size={18} />
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{title(item, t)}</p>
+                  <small className="block truncate">
+                    {item.content!.text ||
+                      item.content!.url ||
+                      kindName(item.kind, t)}
+                  </small>
+                </div>
+              </button>
+              {board.canEdit && item.id !== board.board!.id && (
+                <IconButton
+                  label={t('Place on this board', 'Добавить на эту доску')}
+                  onClick={() => void place(item).catch(report)}
+                >
+                  <Plus />
+                </IconButton>
+              )}
+            </div>
+          )
+        })}
+        {response.data?.items.length === 0 && (
+          <p className="hint text-center p-5">
+            {t('No matching items.', 'Ничего не найдено.')}
+          </p>
+        )}
+        {response.error && (
+          <p className="hint">{t('Search unavailable', 'Поиск недоступен')}</p>
+        )}
+      </div>
+    </Modal>
+  )
+}

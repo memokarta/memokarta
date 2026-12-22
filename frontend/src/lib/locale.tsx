@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { create } from 'zustand'
 import { Button } from '@/components/ui/button'
 
@@ -30,11 +29,6 @@ export function Localized({ en, ru }: { en: string; ru: string }) {
 export function LanguageSwitch() {
   const current = useLocale((state) => state.language)
   const next = current === 'en' ? 'ru' : 'en'
-
-  useEffect(() => {
-    localStorage.setItem('language', current)
-    document.documentElement.lang = current
-  }, [current])
 
   return (
     <Button
