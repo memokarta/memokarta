@@ -13,6 +13,21 @@ pub(crate) struct Catalog {
 pub(crate) fn list(request: Catalog) -> Value {
     let mut examples = vec![
         json!({
+            "kind":"record",
+            "use":"Composable card or note. Order or hide fields with composition. Empty shows all. Each field can cite a source_url with an optional source_label. Types are text, status, badge, code, link, solid or dashed. Tones are neutral, ok, review or gap.",
+            "content":{"title":"Release decision","color":"paper","fields":[
+                {"name":"Status","kind":"status","value":"Approved","tone":"ok","source_label":"Review","source_url":"https://example.org/review"},
+                {"name":"Version","kind":"code","value":"1.0"},
+                {"name":"Spec","kind":"link","value":"https://example.org/spec"}
+            ],"composition":["Status","Version","Spec"]}
+        }),
+        json!({
+            "kind":"derivative",
+            "use":"Read-only snapshot of a record or note at its current version. Use get_item first. Only the displayed field order, subset and color are editable. A later master edit leaves the copy unchanged.",
+            "master":{"id":"<master item UUID>","version":1},
+            "content":{"composition":["Status","Version"]}
+        }),
+        json!({
             "kind": "list",
             "use": "Ordered rows of text or links. A row is a label with at most one url, item_id, board_id or frame_id.",
             "content": {"title": "Requirements", "rows": [
@@ -76,7 +91,10 @@ pub(crate) fn list(request: Catalog) -> Value {
     ];
 
     for (kind, usage) in [
-        ("board", "Nested canvas. Set content.properties.start_frame_id to a placed frame item UUID to focus it on entry. Fit board still shows everything."),
+        (
+            "board",
+            "Nested canvas. Set content.properties.start_frame_id to a placed frame item UUID to focus it on entry. Fit board still shows everything.",
+        ),
         ("note", "Sticky note"),
         (
             "text",
@@ -174,6 +192,20 @@ pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
                 list_height(rows) + heading,
             )
         }
+        ("record" | "note", _) if !content.fields.is_empty() => {
+            let count = if content.composition.is_empty() {
+                content.fields.len()
+            } else {
+                content.composition.len()
+            };
+            let body = if content.text.is_empty() { 0. } else { 58. };
+
+            (
+                320.,
+                78. + body + (count as f64 * 32.),
+            )
+        }
+        ("derivative", _) => (320., 196.),
         ("record", Some("endpoint")) => (313., 130.),
         ("document", Some("report")) => (510., 134.),
         ("bookmark", Some("destination")) => (160., 40.),

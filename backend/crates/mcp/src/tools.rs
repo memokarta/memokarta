@@ -31,6 +31,8 @@ struct Create {
     #[schemars(schema_with = "mind_domain::kind_schema")]
     kind: String,
     content: Content,
+    /// Required for kind derivative. Copy this exact card version. Only color and composition can differ.
+    master: Option<mind_domain::CardMaster>,
     /// Document Markdown with headings, emphasis, lists, [web citations](https://example.org) and [cards](mind://item/UUID). Omit content.text.
     markdown: Option<String>,
     asset_id: Option<String>,
@@ -381,6 +383,7 @@ impl Mind {
             id: item_id.clone(),
             kind: value.kind,
             content: value.content,
+            master: value.master,
             markdown: value.markdown,
             asset_id: value.asset_id.unwrap_or_default(),
             collection_item_ids: value.collection_item_ids,

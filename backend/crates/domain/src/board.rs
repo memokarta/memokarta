@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlockColumn, BlockRow, Error, Result, blocks::validate_link, check_id};
+use crate::{
+    BlockColumn, BlockRow, CardField, Error, Result, blocks::validate_link, check_id,
+};
 
 pub const KINDS: &[&str] = &[
     "board",
@@ -21,6 +23,7 @@ pub const KINDS: &[&str] = &[
     "tabs",
     "collection",
     "record",
+    "derivative",
     "text",
 ];
 
@@ -41,6 +44,12 @@ pub struct Content {
     /// Side-by-side lists for a columns block.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<BlockColumn>,
+    /// Ordered, independently cited values on a record or note.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<CardField>,
+    /// Names to show on the canvas, in display order. Empty shows every field.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub composition: Vec<String>,
 }
 
 #[derive(schemars::JsonSchema, Default, PartialEq, Deserialize)]
@@ -54,6 +63,8 @@ pub struct ContentPatch {
     pub properties: Option<HashMap<String, String>>,
     pub rows: Option<Vec<BlockRow>>,
     pub columns: Option<Vec<BlockColumn>>,
+    pub fields: Option<Vec<CardField>>,
+    pub composition: Option<Vec<String>>,
 }
 
 impl ContentPatch {
@@ -67,6 +78,8 @@ impl ContentPatch {
             properties: self.properties.unwrap_or(previous.properties),
             rows: self.rows.unwrap_or(previous.rows),
             columns: self.columns.unwrap_or(previous.columns),
+            fields: self.fields.unwrap_or(previous.fields),
+            composition: self.composition.unwrap_or(previous.composition),
         }
     }
 }
@@ -82,6 +95,8 @@ impl From<Content> for ContentPatch {
             properties: Some(content.properties),
             rows: Some(content.rows),
             columns: Some(content.columns),
+            fields: Some(content.fields),
+            composition: Some(content.composition),
         }
     }
 }
@@ -106,13 +121,24 @@ impl Content {
         }
 
         validate_link(&self.url)?;
+        self.validate_fields(kind)?;
 
         self.validate_rows(kind)
     }
 }
 
+#[derive(schemars::JsonSchema, Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardMaster {
+    pub id: String,
+    /// Exact current version to snapshot. Reject the operation if it has changed.
+    pub version: u32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master: Option<CardMaster>,
     pub id: String,
     pub workspace_id: String,
     pub parent: String,
@@ -231,6 +257,9 @@ impl Layout {
 #[derive(schemars::JsonSchema, Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewItem {
+    /// Required for derivatives. Provide only a composition and optional color in content.
+    #[serde(default)]
+    pub master: Option<CardMaster>,
     pub id: String,
     #[schemars(schema_with = "crate::kind_schema")]
     pub kind: String,

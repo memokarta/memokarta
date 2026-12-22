@@ -78,6 +78,7 @@ export function projectLayout(
     if (items.has(card.id)) continue
 
     const picked = card.collectionItemIds.map((id) => items.get(id))
+    const source = card.master && items.get(card.master.id)?.content
 
     items.set(
       card.id,
@@ -85,8 +86,17 @@ export function projectLayout(
         id: card.id,
         kind: card.kind,
         assetId: card.assetId,
-        parent: board.board!.id,
-        content: card.content,
+        parent: card.master?.id || board.board!.id,
+        master: card.master,
+        content: source
+          ? {
+              ...source,
+              color: card.content?.color || source.color,
+              composition: card.content?.composition.length
+                ? card.content.composition
+                : source.composition,
+            }
+          : card.content,
         collection:
           card.kind === 'collection'
             ? create(CollectionPreviewSchema, {

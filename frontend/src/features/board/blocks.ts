@@ -2,9 +2,14 @@ import type { Board, Content, Item } from '@/gen/mind/v1/board_pb'
 import { webLink } from './model'
 
 export function displayOf(item: Item) {
+  if (item.content?.fields?.length) return 'composed'
+
   const display = item.content?.properties.display
 
-  if (item.kind === 'record' && display === 'endpoint') return display
+  if (['record', 'derivative'].includes(item.kind) && display === 'endpoint') {
+    return display
+  }
+  if (item.master) return 'composed'
   if (item.kind === 'document' && display === 'report') return display
   if (item.kind === 'image' && (display === 'screen' || display === 'preview')) {
     return display
@@ -46,6 +51,8 @@ export function tableFields(item: Item) {
   if (item.kind === 'drawing' || item.kind === 'shape') return []
 
   switch (displayOf(item)) {
+    case 'composed':
+      return item.content!.fields.map((field) => field.name)
     case 'report':
       return ['status']
     case 'endpoint':

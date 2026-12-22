@@ -50,6 +50,7 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
             board_id: space.home.clone(),
             operation_id: id(),
             create: vec![NewItem {
+                master: None,
                 markdown: None,
                 id: item_id.clone(),
                 kind: "file".into(),

@@ -83,6 +83,7 @@ async fn provision(
         .await?;
 
     let board = Item {
+        master: None,
         id: workspace.home.clone(),
         workspace_id: workspace.id.clone(),
         parent: String::new(),

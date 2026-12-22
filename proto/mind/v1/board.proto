@@ -28,6 +28,17 @@ message Content {
   map<string, string> properties = 6;
   repeated BlockRow rows = 7;
   repeated BlockColumn columns = 8;
+  repeated CardField fields = 9;
+  repeated string composition = 10;
+}
+
+message CardField {
+  string name = 1;
+  string value = 2;
+  string kind = 3;
+  string tone = 4;
+  string source_url = 5;
+  string source_label = 6;
 }
 
 message BlockRow {
@@ -41,6 +52,11 @@ message BlockRow {
 message BlockColumn {
   string title = 1;
   repeated BlockRow rows = 2;
+}
+
+message CardMaster {
+  string id = 1;
+  uint32 version = 2;
 }
 
 message Item {
@@ -57,6 +73,7 @@ message Item {
   repeated string readers = 11;
   uint32 epoch = 12;
   CollectionPreview collection = 13;
+  CardMaster master = 14;
 }
 
 message CollectionPreview {
@@ -116,6 +133,7 @@ message NewItem {
   Content content = 3;
   string asset_id = 4;
   repeated string collection_item_ids = 5;
+  CardMaster master = 6;
 }
 
 // All changes are committed together. An operation ID deduplicates retries.

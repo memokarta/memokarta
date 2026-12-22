@@ -234,7 +234,7 @@ export function ItemSheet({
               placeholder={t('Untitled', 'Без названия')}
               rows={1}
               maxLength={256}
-              readOnly={!enabled}
+              readOnly={!enabled || !!item.master}
               value={title.value}
               onChange={(event) =>
                 title.edit(event.target.value.replace(/[\r\n]+/g, ' '))
@@ -250,6 +250,9 @@ export function ItemSheet({
               }}
             />
           </div>
+          {item.master && latest.content!.text && (
+            <p className="mb-3 whitespace-pre-wrap break-words">{latest.content!.text}</p>
+          )}
           <BlockSummary item={latest} />
           {children}
           {collection && (

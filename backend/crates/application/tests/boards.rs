@@ -3,7 +3,8 @@ mod common;
 use common::{identity, invite, setup};
 use mind_application::{App, PublicView};
 use mind_domain::{
-    Actor, Changes, Content, Error, NewItem, Placement, Result, Role, Search, id,
+    Actor, CardMaster, Changes, Content, Error, NewItem, Placement, Result, Role, Search,
+    id,
 };
 
 fn place(item_id: &str) -> Placement {
@@ -25,6 +26,7 @@ async fn insert(app: &App, actor: &Actor, board: &str, kind: &str) -> Result<Str
         board_id: board.to_string(),
         operation_id: id(),
         create: vec![NewItem {
+            master: None,
             markdown: None,
             id: item_id.clone(),
             kind: kind.into(),
@@ -284,7 +286,7 @@ async fn contract(url: &str) -> Result<()> {
     let (unchanged, picked) = app.collection(&author, &collection).await?;
 
     assert_eq!(unchanged.len(), 1);
-    assert_eq!(picked, [note]);
+    assert_eq!(picked, [note.as_str()]);
     assert!(
         app.search(&other, &org.id, &query)
             .await?
@@ -359,6 +361,82 @@ async fn contract(url: &str) -> Result<()> {
     }
 
     assert!(app.read_share(token, "").await.is_err());
+
+    // A snapshot placed on a different board still follows its master's
+    // access path, even if it was created by the other editor.
+    let snapshot = id();
+    let source = app.inspect(&author, &note).await?.0;
+
+    app.apply(
+        &other,
+        Changes {
+            operation_id: id(),
+            board_id: org.home.clone(),
+            create: vec![NewItem {
+                id: snapshot.clone(),
+                kind: "derivative".into(),
+                master: Some(CardMaster {
+                    id: note.clone(),
+                    version: source.version,
+                }),
+                content: Content::default(),
+                markdown: None,
+                asset_id: String::new(),
+                collection_item_ids: vec![],
+            }],
+            place: vec![place(&snapshot)],
+            ..Default::default()
+        },
+    )
+    .await?;
+
+    assert_eq!(
+        app.inspect(&other, &snapshot).await?.0.content,
+        source.content
+    );
+    assert!(
+        app.edit_text(
+            &other,
+            &snapshot,
+            1,
+            &source.state
+        )
+        .await
+        .is_err()
+    );
+
+    app.set_visibility(
+        &owner,
+        &note,
+        "private",
+        vec![],
+    )
+    .await?;
+
+    assert!(app.inspect(&other, &snapshot).await.is_err());
+    assert!(
+        app.get_board(&other, &org.home)
+            .await?
+            .items
+            .iter()
+            .all(|item| item.id != snapshot)
+    );
+    assert!(
+        app.search(
+            &other,
+            &org.id,
+            &Search {
+                kind: "derivative".into(),
+                ..Default::default()
+            }
+        )
+        .await?
+        .is_empty()
+    );
+    assert_eq!(
+        app.inspect(&author, &snapshot).await?.0.content,
+        source.content
+    );
 
     app.change_member(
         &owner,

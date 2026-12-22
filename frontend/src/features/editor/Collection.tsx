@@ -9,6 +9,7 @@ import { boardApi, cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
 import { Method, Status } from '../board/BlockFace'
+import { FieldValue } from '../board/FieldValues'
 import { tableFields } from '../board/blocks'
 import { kindName, kinds, type Kind } from '../board/model'
 
@@ -20,6 +21,12 @@ type Props = {
 }
 
 function statusOf(item: Item) {
+  const status = item.content!.fields.find((field) =>
+    field.kind === 'status' || /^(status|статус)$/i.test(field.name),
+  )
+
+  if (status) return status.value.trim()
+
   const match = Object.entries(item.content!.properties).find(([key]) =>
     /^(status|статус)$/i.test(key.trim()),
   )
@@ -109,9 +116,12 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
         if (status && statusOf(entry) !== status) return false
         if (!needle) return true
 
-        const { title, text, url, tags, properties } = entry.content!
+        const { title, text, url, tags, properties, fields } = entry.content!
+        const values = fields.flatMap((field) => [
+          field.name, field.value, field.sourceLabel, field.sourceUrl,
+        ])
 
-        return [title, text, url, ...tags, ...Object.values(properties)].some(
+        return [title, text, url, ...tags, ...values, ...Object.values(properties)].some(
           (value) => value.toLowerCase().includes(needle),
         )
       }) ?? [],
@@ -288,17 +298,25 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
                         <span className="truncate">{name(entry)}</span>
                       </button>
                     </td>
-                    {fields.map((field) => (
-                      <td key={field}>
-                        {field === 'method' ? (
-                          <Method value={entry.content!.properties.method} />
-                        ) : field === 'status' ? (
-                          <Status fields={entry.content!.properties} />
-                        ) : (
-                          entry.content!.properties[field]
-                        )}
-                      </td>
-                    ))}
+                    {fields.map((field) => {
+                      const value = entry.content!.fields.find(
+                        (value) => value.name === field,
+                      )
+
+                      return (
+                        <td key={field}>
+                          {value ? (
+                            <FieldValue field={value} />
+                          ) : field === 'method' ? (
+                            <Method value={entry.content!.properties.method} />
+                          ) : field === 'status' ? (
+                            <Status fields={entry.content!.properties} />
+                          ) : (
+                            entry.content!.properties[field]
+                          )}
+                        </td>
+                      )
+                    })}
                     <td>
                       {data.picked.includes(entry.id) ? (
                         editable && (

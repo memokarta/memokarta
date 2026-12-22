@@ -14,6 +14,7 @@ import {
 import {
   AlignStartVertical,
   Archive,
+  CopyPlus,
   ChevronRight,
   ExternalLink,
   Frame,
@@ -44,6 +45,7 @@ import '@xyflow/react/dist/style.css'
 import './canvas.css'
 import './cards.css'
 import './blocks.css'
+import './fields.css'
 
 const nodeTypes = { card: Card, upload: UploadTile }
 const peerColors = ['#3155f5', '#c43950', '#457023', '#b83778']
@@ -382,6 +384,14 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
               >
                 <SlidersHorizontal />
               </IconButton>
+              {editable && ['note', 'record'].includes(first.kind) && (
+                <IconButton
+                  label={t('Create snapshot', 'Создать снимок карточки')}
+                  onClick={() => canvas.snapshot(selected[0])}
+                >
+                  <CopyPlus />
+                </IconButton>
+              )}
               {first.content?.url && (
                 <IconButton
                   label={t('Open source', 'Открыть источник')}

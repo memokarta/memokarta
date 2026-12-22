@@ -16,6 +16,7 @@ fn redact(item: &mut Item) {
     item.workspace_id.clear();
     item.parent.clear();
     item.state.clear();
+    item.master = None;
 
     // A public board link never grants access to workspace destinations.
     for row in item.content.rows.iter_mut().chain(

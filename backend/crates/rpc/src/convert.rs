@@ -78,6 +78,33 @@ impl From<BlockColumn> for d::BlockColumn {
     }
 }
 
+impl From<d::CardField> for CardField {
+    fn from(field: d::CardField) -> Self {
+        Self {
+            name: field.name,
+            value: field.value,
+            kind: field.kind,
+            tone: field.tone,
+            source_url: field.source_url,
+            source_label: field.source_label,
+            ..Default::default()
+        }
+    }
+}
+
+impl From<CardField> for d::CardField {
+    fn from(field: CardField) -> Self {
+        Self {
+            name: field.name,
+            value: field.value,
+            kind: field.kind,
+            tone: field.tone,
+            source_url: field.source_url,
+            source_label: field.source_label,
+        }
+    }
+}
+
 impl From<d::Content> for Content {
     fn from(content: d::Content) -> Self {
         Self {
@@ -86,6 +113,12 @@ impl From<d::Content> for Content {
             color: content.color,
             url: content.url,
             tags: content.tags,
+            fields: content
+                .fields
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            composition: content.composition,
             rows: content
                 .rows
                 .into_iter()
@@ -110,6 +143,12 @@ impl From<Content> for d::Content {
             color: content.color,
             url: content.url,
             tags: content.tags,
+            fields: content
+                .fields
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            composition: content.composition,
             rows: content
                 .rows
                 .into_iter()
@@ -147,6 +186,14 @@ impl From<d::CollectionPreview> for CollectionPreview {
 
 pub(crate) fn item(value: d::Item, user: &str) -> Item {
     Item {
+        master: value
+            .master
+            .map(|origin| CardMaster {
+                id: origin.id,
+                version: origin.version,
+                ..Default::default()
+            })
+            .into(),
         id: value.id,
         kind: value.kind,
         can_manage: !user.is_empty() && value.author == user && !value.parent.is_empty(),
@@ -262,6 +309,13 @@ impl From<ApplyChangesRequest> for d::Changes {
                 .create
                 .into_iter()
                 .map(|entry| d::NewItem {
+                    master: entry
+                        .master
+                        .into_option()
+                        .map(|master| d::CardMaster {
+                            id: master.id,
+                            version: master.version,
+                        }),
                     markdown: None,
                     id: entry.id,
                     kind: entry.kind,

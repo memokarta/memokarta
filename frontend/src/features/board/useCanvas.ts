@@ -234,6 +234,36 @@ export function useCanvas(board: Board, actions: Owner) {
     )
   }
 
+  function snapshot(parent: Placement) {
+    const source = items.get(parent.itemId)
+
+    if (!editable || !source?.version) return
+
+    const point = vacantSpot(
+      board,
+      { x: parent.x + parent.width + 192, y: parent.y + parent.height / 2 },
+      'derivative',
+    )
+    const { card, place } = makeCard(
+      'derivative',
+      point,
+      {},
+      '',
+      { width: Math.max(parent.width, 272), height: parent.height + 30 },
+    )
+    const copy = {
+      ...card,
+      master: { id: source.id, version: source.version },
+      content: {},
+    }
+
+    commit({ create: [copy], place: [place] })
+    select([place.id])
+    chooseLines([])
+    edit(undefined)
+    reveal(point)
+  }
+
   function branch(parent: Placement) {
     const children = board.connections.filter(
       (edge) => edge.source === parent.id,
@@ -523,6 +553,7 @@ export function useCanvas(board: Board, actions: Owner) {
     add,
     toggle,
     branch,
+    snapshot,
     group,
     snap,
     setSnap,

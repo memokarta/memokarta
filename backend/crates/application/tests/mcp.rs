@@ -13,6 +13,7 @@ async fn post(app: &App, actor: &Actor, board: &str) -> Result<String> {
         board_id: board.to_string(),
         operation_id: id(),
         create: vec![NewItem {
+            master: None,
             markdown: None,
             id: item.clone(),
             kind: "bookmark".into(),

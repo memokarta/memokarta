@@ -18,6 +18,7 @@ import {
   Image,
   Kanban,
   Columns3,
+  CopyCheck,
   List,
   PanelsTopLeft,
   Link2,
@@ -111,6 +112,13 @@ export const kinds = {
     height: 180,
     color: 'coral',
   },
+  derivative: {
+    label: ['Snapshot', 'Снимок карточки'],
+    icon: CopyCheck,
+    width: 320,
+    height: 204,
+    color: 'paper',
+  },
   collection: {
     label: ['Collection', 'Коллекция'],
     icon: Table2,
@@ -191,6 +199,7 @@ export function inlineField(kind: string) {
       return 'text'
     case 'bookmark':
       return 'url'
+    case 'derivative':
     case 'tabs':
     case 'drawing':
     case 'file':

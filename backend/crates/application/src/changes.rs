@@ -19,13 +19,70 @@ async fn create(
     mut new: NewItem,
 ) -> Result<Item> {
     check_id(&new.id)?;
-    new.content.validate(&new.kind)?;
 
     if !KINDS.contains(&new.kind.as_str()) {
         return Err(Error::Invalid(
             "Unsupported item type",
         ));
     }
+
+    let mut parent = board.id.clone();
+
+    if new.kind == "derivative" {
+        let master = new.master.as_ref().ok_or(Error::Invalid(
+            "Choose a master card",
+        ))?;
+        let source = store
+            .visible_item(
+                &board.workspace_id,
+                &actor.user().id,
+                &master.id,
+            )
+            .await?;
+
+        if !matches!(
+            source.kind.as_str(),
+            "record" | "note"
+        ) {
+            return Err(Error::Invalid(
+                "Choose a card or note as the master",
+            ));
+        }
+
+        if source.version != master.version {
+            return Err(Error::Conflict(
+                "The master card changed",
+            ));
+        }
+
+        let color = std::mem::take(&mut new.content.color);
+        let composition = std::mem::take(&mut new.content.composition);
+
+        if new.content != Default::default() {
+            return Err(Error::Invalid(
+                "A snapshot accepts only composition and color",
+            ));
+        }
+
+        // The visibility tree follows the master, even when this copy is
+        // placed elsewhere. Values always come from the locked source row.
+        parent = source.id;
+        new.content = source.content;
+
+        if !color.is_empty() {
+            new.content.color = color;
+        }
+
+        if !composition.is_empty() {
+            new.content.composition = composition;
+        }
+    } else if new.master.is_some() {
+        return Err(Error::Invalid(
+            "Only a derivative can have a master",
+        ));
+    }
+
+    new.content.validate(&new.kind)?;
 
     if matches!(
         new.kind.as_str(),
@@ -73,7 +130,8 @@ async fn create(
     let mut item = Item {
         id: new.id,
         kind: new.kind,
-        parent: board.id.clone(),
+        parent,
+        master: new.master,
         workspace_id: board.workspace_id.clone(),
         content: new.content,
         author: actor.user().id.clone(),

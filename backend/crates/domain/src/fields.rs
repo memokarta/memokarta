@@ -1,0 +1,114 @@
+use std::collections::BTreeSet;
+
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde::{Deserialize, Serialize};
+
+use crate::{Content, Error, Result, blocks::validate_link};
+
+const KINDS: &[&str] = &["text", "badge", "code", "status", "link", "solid", "dashed"];
+const TONES: &[&str] = &["neutral", "ok", "review", "gap"];
+
+fn kind_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type":"string", "enum": KINDS })
+}
+
+fn tone_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({ "type":"string", "enum": TONES })
+}
+
+#[derive(JsonSchema, Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardField {
+    /// Unique human-readable name. Also used as the collection column heading.
+    pub name: String,
+    /// For links, use the full HTTP(S) URL. For line swatches, use the legend caption.
+    pub value: String,
+    /// Defaults to text. Solid and dashed draw line samples.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[schemars(schema_with = "kind_schema")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[schemars(schema_with = "tone_schema")]
+    pub tone: String,
+    /// Optional citation for this specific value.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_url: String,
+    /// Defaults to the citation's hostname.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_label: String,
+}
+
+impl Content {
+    pub(crate) fn validate_fields(&self, kind: &str) -> Result<()> {
+        if self.fields.is_empty() && self.composition.is_empty() {
+            return Ok(());
+        }
+
+        if !matches!(
+            kind,
+            "note" | "record" | "derivative"
+        ) {
+            return Err(Error::Invalid(
+                "Use fields on a card or note",
+            ));
+        }
+
+        if self.fields.len() > 64 || self.composition.len() > self.fields.len() {
+            return Err(Error::Invalid(
+                "Use up to 64 fields and a valid composition",
+            ));
+        }
+
+        let mut names = BTreeSet::new();
+
+        for field in &self.fields {
+            if field.name.is_empty()
+                || field.name.trim() != field.name
+                || field.name.len() > 128
+                || !names.insert(&field.name)
+                || field.value.len() > 8192
+                || field.source_label.len() > 128
+            {
+                return Err(Error::Invalid(
+                    "Use short, distinct field names and values",
+                ));
+            }
+
+            if (!field.kind.is_empty() && !KINDS.contains(&field.kind.as_str()))
+                || (!field.tone.is_empty() && !TONES.contains(&field.tone.as_str()))
+            {
+                return Err(Error::Invalid(
+                    "Unknown field type or tone",
+                ));
+            }
+
+            if field.kind == "link" {
+                if field.value.is_empty() {
+                    return Err(Error::Invalid(
+                        "Link fields need a URL",
+                    ));
+                }
+
+                validate_link(&field.value)?;
+            }
+
+            if !field.source_label.is_empty() && field.source_url.is_empty() {
+                return Err(Error::Invalid(
+                    "A citation label needs a source URL",
+                ));
+            }
+
+            validate_link(&field.source_url)?;
+        }
+
+        for key in &self.composition {
+            if !names.remove(key) {
+                return Err(Error::Invalid(
+                    "Show each existing field at most once",
+                ));
+            }
+        }
+
+        Ok(())
+    }
+}

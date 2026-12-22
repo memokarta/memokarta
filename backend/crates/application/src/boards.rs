@@ -299,7 +299,23 @@ impl App {
             (item.state, item.content.text) = from_markdown(source)?;
         }
 
-        item.content = patch.merge(item.content);
+        if item.master.is_some() {
+            let next = patch.merge(item.content.clone());
+
+            item.content.color.clone_from(&next.color);
+            item.content
+                .composition
+                .clone_from(&next.composition);
+
+            if item.content != next {
+                return Err(Error::Invalid(
+                    "A snapshot accepts only composition and color",
+                ));
+            }
+        } else {
+            item.content = patch.merge(item.content);
+        }
+
         item.content.validate(&item.kind)?;
 
         if markdown.is_some()

@@ -671,3 +671,103 @@ test('discover lists and columns, protect linked items and switch between board 
   await expect(zoom).toHaveText('57%')
   expect(new URL(page.url()).searchParams.has('frame')).toBe(false)
 })
+
+test('cited fields stay traceable and snapshot values stay locked across clients', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, rejected, boardId } = await connect(page)
+  const fields = [
+    {
+      name: 'Status',
+      kind: 'status',
+      tone: 'review',
+      value: 'In review',
+      source_label: 'Review notes',
+      source_url: 'https://example.org/review',
+    },
+    { name: 'Owner', kind: 'badge', value: 'Mobile' },
+    { name: 'Ticket', kind: 'link', value: 'https://example.org/ticket' },
+  ]
+  const source = await tool('create_item', {
+    board_id: boardId,
+    kind: 'record',
+    content: { title: 'Release', fields },
+  })
+  const master = { id: source.item_id, version: 1 }
+  const input = {
+    board_id: boardId,
+    kind: 'derivative',
+    master,
+    content: { composition: ['Owner', 'Status'] },
+  }
+  const { item_id: id } = await tool('create_item', input)
+
+  await rejected('create_item', { ...input, content: { title: 'Forgery' } })
+  await rejected('update_item', { id, version: 1, content: { fields: [] } })
+  await rejected('update_item', {
+    id,
+    version: 1,
+    content: { composition: ['Missing'] },
+  })
+  await rejected('update_item', {
+    ...master,
+    content: { fields: [{ ...fields[0], source_url: 'file:///local' }] },
+  })
+  await rejected('update_item', {
+    ...master,
+    content: { fields: [fields[0], fields[0]] },
+  })
+  await tool('update_item', {
+    ...master,
+    content: { title: 'Released', fields: [{ name: 'Result', value: 'Updated' }] },
+  })
+  await rejected('create_item', input)
+
+  const snapshot = await tool('get_item', { id })
+
+  expect(snapshot.item.master).toEqual(master)
+  expect(snapshot.item.content.fields).toEqual(fields)
+  expect(snapshot.item.content.title).toBe('Release')
+  await page.reload()
+
+  const card = page.locator('.kind-derivative')
+  const rows = card.locator('.field-pair')
+
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Mobile')
+  await expect(rows.last().getByRole('link')).toHaveAttribute(
+    'href',
+    'https://example.org/review',
+  )
+  await card.locator('h3 a').click()
+
+  const dialog = page.getByRole('dialog')
+
+  await expect(dialog.getByLabel('Title', { exact: true })).not.toBeEditable()
+  await expect(dialog.locator('.field-pair')).toHaveCount(3)
+  await button(page, 'Hide field Owner').click()
+  await button(page, 'Show field Ticket').click()
+  await button(page, 'Save details').click()
+  await expect(page.getByText('Details saved')).toBeVisible()
+  await expect(rows.last()).toContainText('Ticket')
+  await dialog.locator('.master-link').click()
+  await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Released')
+  await dialog.getByRole('button', { name: 'Details', exact: true }).click()
+  await button(page, 'Add field').click()
+  await page.getByLabel('Field name').fill('Assignee')
+  await page.getByLabel('Field value').fill('Alex')
+  await button(page, 'Cite a source').click()
+  await page.getByLabel('Citation URL').fill('https://example.org/people')
+  await button(page, 'Save details').click()
+  await expect(dialog.getByRole('link', { name: 'example.org' })).toBeVisible()
+  await button(page, 'Close').click()
+  await expect(card).not.toContainText('Alex')
+  await page.locator('.kind-record').click()
+  await button(page, 'Create snapshot').click()
+  await expect(card).toHaveCount(2)
+  await page.reload()
+  await expect(card.filter({ hasText: 'Alex' })).toHaveCount(1)
+})

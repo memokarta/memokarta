@@ -1,0 +1,242 @@
+.card-face[data-display='composed'] {
+  background: var(--paper);
+  color: var(--writing);
+  padding: 14px 16px;
+  gap: 8px;
+}
+
+.card-face[data-display='composed'] p {
+  font-size: 13px;
+  line-height: 1.45;
+  letter-spacing: 0;
+  opacity: .84;
+}
+
+.card-face[data-display='composed'] .block-source {
+  color: inherit;
+  opacity: .78;
+}
+
+.card-face[data-display='composed'] .block-source:hover {
+  text-decoration: underline;
+  opacity: 1;
+}
+
+.field-values {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+
+.field-pair {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 23px;
+}
+
+.field-pair dt:not(.sr-only) {
+  flex: 0 1 32%;
+  min-width: 0;
+  font-size: 12px;
+  opacity: .74;
+  overflow-wrap: anywhere;
+}
+
+.field-pair dd {
+  min-width: 0;
+}
+
+.field-pair .field-citation {
+  margin-left: auto;
+  max-width: 44%;
+}
+
+.field-value {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 7px;
+  font-weight: 540;
+  color: var(--field-color, currentColor);
+  vertical-align: middle;
+}
+
+.field-value > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.field-values[data-expanded] {
+  margin-bottom: 4px;
+}
+
+.field-values[data-expanded] .field-pair {
+  padding-block: 4px;
+  align-items: baseline;
+}
+
+.field-values[data-expanded] .field-pair + .field-pair {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+
+.field-values[data-expanded] .field-value > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.field-values[data-expanded] .block-source {
+  color: var(--blue);
+}
+
+.field-value[data-type='code'] {
+  font: 12px/1.5 ui-monospace, monospace;
+}
+
+.field-value[data-type='badge'] {
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 620;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+.field-value[data-type='status']::before {
+  content: '';
+  border-radius: 50%;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+}
+
+.field-value:is([data-type='solid'],[data-type='dashed'])::before {
+  content: '';
+  width: 32px;
+  flex: none;
+  border-top: 2px solid currentColor;
+}
+
+.field-value[data-type='dashed']::before {
+  border-top-style: dashed;
+}
+
+.field-value[data-tone='ok'] { --field-color: #187640; }
+.field-value[data-tone='review'] { --field-color: #315cd5; }
+.field-value[data-tone='gap'] { --field-color: #bc3445; }
+
+.dark .field-value[data-tone='ok'] { --field-color: #8edcac; }
+.dark .field-value[data-tone='review'] { --field-color: var(--blue); }
+.dark .field-value[data-tone='gap'] { --field-color: #ff9a9f; }
+
+.card-face[data-display='composed']:not([data-color='paper'],[data-color='ink']) .field-value {
+  --field-color: currentColor;
+}
+
+.card-face[data-display='composed'] .field-values {
+  min-height: 0;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.card-face[data-display='composed'] .field-pair dt:not(.sr-only) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.master-link {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  gap: 6px;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 530;
+  opacity: .76;
+}
+
+.master-link:hover {
+  text-decoration: underline;
+  opacity: 1;
+}
+
+.card-face .master-link {
+  margin-top: auto;
+  flex: none;
+}
+
+.field-editor {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.field-editor h3 {
+  font-size: 13px;
+  font-weight: 570;
+}
+
+.field-config {
+  border-radius: 10px;
+  background: var(--soft);
+  padding: 3px 6px;
+}
+
+.field-config .row {
+  gap: 4px;
+}
+
+.field-config button[data-size='icon'] {
+  width: 28px;
+  height: 28px;
+}
+
+.field-config button[aria-pressed='false'] {
+  opacity: .55;
+}
+
+.field-label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  padding: 6px 4px;
+  font-weight: 520;
+  text-align: left;
+}
+
+.field-label:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.field-label[aria-expanded='true'] svg:first-child {
+  transform: rotate(90deg);
+}
+
+.field-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px 6px;
+}
+
+.field-edit :is(input, select) {
+  background: var(--surface);
+  min-width: 0;
+  flex: 1;
+}
+
+.field-edit select {
+  max-width: 42%;
+}

@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mind_domain::{
-    Actor, CollectionEntry, CollectionPreview, Content, Error, Item, Layout, Result,
-    Revision, id,
+    Actor, CardMaster, CollectionEntry, CollectionPreview, Content, Error, Item, Layout,
+    Result, Revision, id,
 };
 use sqlx::{Row, any::AnyRow};
 
@@ -31,13 +31,22 @@ macro_rules! visible {
 }
 
 fn item(row: &AnyRow) -> Result<Item> {
+    let parent = row
+        .try_get::<Option<String>, _>("parent")
+        .db()?
+        .unwrap_or_default();
+    let version = row
+        .try_get::<Option<i64>, _>("master_version")
+        .db()?;
+
     Ok(Item {
+        master: version.map(|value| CardMaster {
+            id: parent.clone(),
+            version: value as u32,
+        }),
         id: row.try_get("id").db()?,
         workspace_id: row.try_get("workspace_id").db()?,
-        parent: row
-            .try_get::<Option<String>, _>("parent")
-            .db()?
-            .unwrap_or_default(),
+        parent,
         kind: row.try_get("kind").db()?,
         author: row.try_get("author").db()?,
         content: decode(&row.try_get::<String, _>("content").db()?)?,
@@ -77,6 +86,15 @@ fn searchable(content: &Content) -> String {
 
     for row in content.all_rows() {
         fields.extend([row.label.as_str(), row.url.as_str()]);
+    }
+
+    for field in &content.fields {
+        fields.extend([
+            field.name.as_str(),
+            field.value.as_str(),
+            field.source_label.as_str(),
+            field.source_url.as_str(),
+        ]);
     }
 
     fields.join(" ").to_lowercase()
@@ -305,6 +323,7 @@ impl Store {
             "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
              WHERE i.id IN (
                 SELECT board_id FROM placements WHERE item_id = $3
+                UNION SELECT id FROM items WHERE parent = $3 AND master_version IS NOT NULL
                 UNION SELECT document_id FROM document_links WHERE item_id = $3
                 UNION SELECT source_id FROM relations
                 WHERE target_id = $3 AND board_id IN (SELECT id FROM visible)
@@ -396,8 +415,8 @@ impl Store {
         sqlx::query(
             "INSERT INTO items
              (id, workspace_id, parent, kind, author, visibility, content, searchable,
-              version, epoch, updated_at, asset_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+              version, epoch, updated_at, asset_id, master_version)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         )
         .bind(&item.id)
         .bind(&item.workspace_id)
@@ -411,6 +430,11 @@ impl Store {
         .bind(i64::from(item.epoch))
         .bind(item.updated_at)
         .bind(nonempty(&item.asset_id))
+        .bind(
+            item.master
+                .as_ref()
+                .map(|master| i64::from(master.version)),
+        )
         .execute(&mut *self.tx)
         .await
         .db()?;

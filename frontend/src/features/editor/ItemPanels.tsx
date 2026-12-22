@@ -16,6 +16,8 @@ import { ContentSchema, type Item, type Content } from '@/gen/mind/v1/board_pb'
 import { boardApi, rememberItem } from '@/lib/api'
 import { notify, report, warn } from '@/lib/notice'
 import { useText } from '@/lib/locale'
+import { sourceUrl } from '../board/blocks'
+import { FieldEditor } from './FieldEditor'
 import { ListEditor } from './ListEditor'
 import { colors, kinds, title, type Kind } from '../board/model'
 
@@ -167,6 +169,8 @@ export function Details({
   const [tags, setTags] = useState(draft.tags.join(', '))
   const [fields, setFields] = useState(Object.entries(draft.properties))
   const [saving, setSaving] = useState(false)
+  const locked = Boolean(item.master)
+  const composable = ['note', 'record'].includes(item.kind)
   const list = ['tabs', 'list', 'columns'].includes(item.kind)
   const textLive = ['note', 'text', 'record', 'checklist', 'document'].includes(
     item.kind,
@@ -180,6 +184,24 @@ export function Details({
   }
 
   async function save() {
+    const names = new Set(draft.fields.map((field) => field.name.trim()))
+
+    if (names.has('') || names.size < draft.fields.length) {
+      warn(t('Give each field a unique name.', 'Укажите разные названия полей.'))
+
+      return
+    }
+
+    if (draft.fields.some((field) => (
+      field.kind === 'link' && !sourceUrl(field.value) ||
+      field.sourceUrl && !sourceUrl(field.sourceUrl) ||
+      field.sourceLabel && !field.sourceUrl
+    ))) {
+      warn(t('Use web links for sources.', 'Укажите веб-ссылку на источник.'))
+
+      return
+    }
+
     setSaving(true)
 
     try {
@@ -219,10 +241,15 @@ export function Details({
         version: current.version,
         content: {
           ...draft,
+          fields: draft.fields.map((field) => ({
+            ...field,
+            name: field.name.trim(),
+          })),
+          composition: draft.composition.map((name) => name.trim()),
           title: latest.title,
           text: textLive ? latest.text : draft.text,
           properties,
-          tags: Array.from(
+          tags: locked ? initial.tags : Array.from(
             new Set(
               tags
                 .split(',')
@@ -250,6 +277,13 @@ export function Details({
         void save()
       }}
     >
+      {editable && (composable || (locked && draft.fields.length > 0)) && (
+        <FieldEditor
+          draft={draft}
+          locked={locked}
+          change={setDraft}
+        />
+      )}
       {item.kind === 'board' && editable && (
         <StartFrame
           boardId={item.id}
@@ -316,7 +350,7 @@ export function Details({
           </div>
         </fieldset>
       )}
-      {!list && (
+      {!list && !locked && (
         <div className="row items-end">
           <label className="field flex-1">
             {t('Source link', 'Источник')}
@@ -342,21 +376,23 @@ export function Details({
           )}
         </div>
       )}
-      <label className="field">
-        {item.kind === 'collection'
-          ? t(
-              'Also include cards tagged with any of these tags',
-              'Также показывать карточки с этими тегами',
-            )
-          : t('Tags', 'Теги')}
-        <input
-          value={tags}
-          aria-label={t('Tags separated by commas', 'Теги через запятую')}
-          placeholder={t('Separate with commas', 'Через запятую')}
-          readOnly={!editable}
-          onChange={(event) => setTags(event.target.value)}
-        />
-      </label>
+      {!locked && (
+        <label className="field">
+          {item.kind === 'collection'
+            ? t(
+                'Also include cards tagged with any of these tags',
+                'Также показывать карточки с этими тегами',
+              )
+            : t('Tags', 'Теги')}
+          <input
+            value={tags}
+            aria-label={t('Tags separated by commas', 'Теги через запятую')}
+            placeholder={t('Separate with commas', 'Через запятую')}
+            readOnly={!editable}
+            onChange={(event) => setTags(event.target.value)}
+          />
+        </label>
+      )}
       {structured && (
         <>
           {fields.map(([name, value], index) => (
@@ -403,7 +439,7 @@ export function Details({
       )}
       {editable && (
         <div className="row flex-wrap">
-          {structured && (
+          {structured && (!composable || fields.length > 0) && (
             <Button
               type="button"
               size="sm"
