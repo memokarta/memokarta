@@ -74,3 +74,88 @@
   .account-preferences button { height: 34px; min-width: 36px; }
   .account-action { min-height: 44px; }
 }
+
+.session-count {
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 5px;
+  background: var(--soft);
+  border-radius: 6px;
+  font-weight: 600;
+}
+.device-list {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  padding: 0 12px;
+}
+.device-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.device-list li + li { border-top: 1px solid var(--line); }
+.device-list details { flex: 1; min-width: 0; }
+.device-list summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding-block: 14px;
+  list-style: none;
+}
+.device-list summary::-webkit-details-marker { display: none; }
+.device-list summary > svg {
+  color: var(--subtle);
+  transition: transform .16s;
+}
+.device-list details[open] summary > svg { transform: rotate(180deg); }
+.device-symbol {
+  width: 38px;
+  height: 38px;
+  background: var(--soft);
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.device-info {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 4px;
+  min-width: 0;
+}
+.device-info strong { font-size: 13px; font-weight: 600; }
+.device-info small { order: 2; width: 100%; }
+.device-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.device-current::before {
+  content: '';
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  background: #71ac27;
+}
+.device-list details p {
+  overflow-wrap: anywhere;
+  color: var(--subtle);
+  font-size: 12px;
+  line-height: 1.6;
+  padding-bottom: 14px;
+}
+.device-list li > button { margin-top: 17px; color: var(--subtle); }
+.device-list li > button:hover,
+.session-signout:hover { color: var(--danger); }
+.session-signout { margin-inline: -8px; align-self: flex-start; }

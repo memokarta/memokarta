@@ -1,22 +1,27 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
+  ChevronDown,
   ChevronRight,
+  Laptop,
   Languages,
   LogOut,
   Settings2,
+  Smartphone,
+  Tablet,
   SunMoon,
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import { useTheme } from '@/app/preferences'
 import { themeOptions } from '@/app/ThemeSwitch'
-import { Avatar, Panel } from '@/components/kit'
+import { Avatar, IconButton, Panel } from '@/components/kit'
 import { QueryPlaceholder } from '@/components/Shimmer'
 import { Button } from '@/components/ui/button'
 import type { User } from '@/gen/mind/v1/workspace_pb'
 import { workspaceApi } from '@/lib/api'
 import { useLocale, useText } from '@/lib/locale'
 import { notify, report } from '@/lib/notice'
+import { deviceInfo } from './device'
 import './account-menu.css'
 
 function Identity({ user }: { user: User }) {
@@ -107,38 +112,75 @@ function Sessions({ user, close }: { user: User; close: () => void }) {
     onError: report,
   })
 
+  const sessions = devices.data?.sessions.toSorted(
+    (a, b) =>
+      Number(b.current) - Number(a.current) || b.createdAt - a.createdAt,
+  )
+
   return (
     <Panel title={t('Your account', 'Ваш аккаунт')} close={close}>
       <Identity user={user} />
       <Preferences />
       <hr className="rule" />
-      <h3>{t('Signed-in devices', 'Активные сеансы')}</h3>
+      <div className="row">
+        <h3>{t('Signed-in devices', 'Активные сеансы')}</h3>
+        {sessions && <span className="session-count">{sessions.length}</span>}
+      </div>
       <QueryPlaceholder query={devices} />
-      {devices.data?.sessions.map((session) => (
-        <div className="stack gap-1" key={session.id}>
-          <div className="between">
-            <strong className="text-sm">
-              {date.format(session.createdAt)}
-            </strong>
-            {session.current ? (
-              <small>{t('This device', 'Этот сеанс')}</small>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={revoke.isPending}
-                aria-busy={revoke.isPending && revoke.variables === session.id}
-                onClick={() => revoke.mutate(session.id)}
-              >
-                {t('End session', 'Завершить')}
-              </Button>
-            )}
-          </div>
-          <small className="break-words">{session.device}</small>
-        </div>
-      ))}
+      {sessions && (
+        <ul className="device-list">
+          {sessions.map((session) => {
+            const device = deviceInfo(session.device)
+            const Icon = device.tablet
+              ? Tablet
+              : device.mobile
+                ? Smartphone
+                : Laptop
+
+            return (
+              <li key={session.id}>
+                <details>
+                  <summary>
+                    <span className="device-symbol">
+                      <Icon size={20} strokeWidth={1.7} />
+                    </span>
+                    <span className="device-info">
+                      <strong>
+                        {device.name || t('Web browser', 'Браузер')}
+                      </strong>
+                      <small>{date.format(session.createdAt)}</small>
+                      {session.current && (
+                        <span className="device-current">
+                          {t('This device', 'Этот сеанс')}
+                        </span>
+                      )}
+                    </span>
+                    <ChevronDown size={15} />
+                  </summary>
+                  <p>
+                    {session.device ||
+                      t('No device information', 'Нет данных об устройстве')}
+                  </p>
+                </details>
+                {!session.current && (
+                  <IconButton
+                    label={t('End session', 'Завершить сеанс')}
+                    disabled={revoke.isPending}
+                    aria-busy={
+                      revoke.isPending && revoke.variables === session.id
+                    }
+                    onClick={() => revoke.mutate(session.id)}
+                  >
+                    <LogOut />
+                  </IconButton>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
       <form method="post" action="/auth/logout">
-        <Button variant="outline" className="w-full">
+        <Button variant="ghost" className="session-signout">
           <LogOut />
           {t('Sign out', 'Выйти')}
         </Button>
