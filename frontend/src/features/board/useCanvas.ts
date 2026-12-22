@@ -36,6 +36,8 @@ export function useCanvas(board: Board, actions: Owner) {
   const [ids, select] = useState<string[]>([])
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
+  const [editing, edit] = useState<string>()
+  const [naming, nameNew] = useState<{ kind: Kind; pos: XYPosition }>()
   const [bookmark, addBookmark] = useState<XYPosition>()
   const selected = board.placements.filter((place) => ids.includes(place.id))
   const items = new Map(board.items.map((item) => [item.id, item]))
@@ -103,13 +105,35 @@ export function useCanvas(board: Board, actions: Owner) {
       return
     }
 
+    if (['board', 'collection', 'column', 'frame'].includes(kind)) {
+      nameNew({ kind, pos })
+      return
+    }
+
     const { card, place } = makeCard(kind, pos)
 
     commit({ create: [card], place: [place] }, () => {
       select([place.id])
       reveal(pos)
 
-      if (!['frame', 'column'].includes(kind)) actions.inspect(card.id)
+      if (['note', 'text', 'checklist'].includes(kind)) edit(place.id)
+      else actions.inspect(card.id)
+    })
+  }
+
+  function createNamed(title: string) {
+    if (!naming || !title.trim()) return
+
+    const { card, place } = makeCard(naming.kind, naming.pos, {
+      title: title.trim(),
+    })
+
+    commit({ create: [card], place: [place] }, () => {
+      nameNew(undefined)
+      select([place.id])
+      reveal(naming.pos)
+
+      if (naming.kind === 'collection') actions.inspect(card.id)
     })
   }
 
@@ -180,7 +204,8 @@ export function useCanvas(board: Board, actions: Owner) {
       },
       () => {
         select([place.id])
-        actions.inspect(card.id)
+        edit(place.id)
+        reveal({ x: place.x + place.width / 2, y: place.y + place.height / 2 })
       },
     )
   }
@@ -406,6 +431,11 @@ export function useCanvas(board: Board, actions: Owner) {
 
   return {
     items,
+    editing,
+    edit,
+    naming,
+    nameNew,
+    createNamed,
     tool,
     setTool,
     history,

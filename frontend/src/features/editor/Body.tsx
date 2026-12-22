@@ -1,117 +1,29 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { EditorContent, useEditor } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import Collaboration from '@tiptap/extension-collaboration'
 import {
-  Bold,
-  Heading2,
-  Italic,
-  List,
-  ListOrdered,
-  Quote,
-  Redo2,
-  Undo2,
-} from 'lucide-react'
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  useSyncExternalStore,
+} from 'react'
 import type * as Y from 'yjs'
+import { useQuery } from '@tanstack/react-query'
 import type { Item } from '@/gen/mind/v1/board_pb'
-import { IconButton } from '@/components/kit'
+import { boardApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { documentFrom, patchText, synchronize, type SyncStatus } from './crdt'
 
-function RichText({ doc, editable }: { doc: Y.Doc; editable: boolean }) {
-  const t = useText()
-  const editor = useEditor(
-    {
-      extensions: [
-        StarterKit.configure({ undoRedo: false, link: { openOnClick: false } }),
-        Collaboration.configure({ document: doc }),
-      ],
-      editorProps: {
-        attributes: {
-          class: 'prose-body',
-          role: 'textbox',
-          'aria-label': t('Document text', 'Текст документа'),
-        },
-      },
-      editable,
-    },
-    [doc, editable],
-  )
-
-  if (!editor) return null
-
-  return (
-    <section className="rich-editor">
-      {editable && (
-        <div
-          className="format-bar"
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          <IconButton
-            label={t('Heading', 'Заголовок')}
-            onClick={() =>
-              editor.chain().focus().toggleHeading({ level: 2 }).run()
-            }
-          >
-            <Heading2 />
-          </IconButton>
-          <IconButton
-            label={t('Bold', 'Жирный')}
-            onClick={() => editor.chain().focus().toggleBold().run()}
-          >
-            <Bold />
-          </IconButton>
-          <IconButton
-            label={t('Italic', 'Курсив')}
-            onClick={() => editor.chain().focus().toggleItalic().run()}
-          >
-            <Italic />
-          </IconButton>
-          <IconButton
-            label={t('Bullets', 'Список')}
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-          >
-            <List />
-          </IconButton>
-          <IconButton
-            label={t('Numbered list', 'Нумерация')}
-            onClick={() => editor.chain().focus().toggleOrderedList().run()}
-          >
-            <ListOrdered />
-          </IconButton>
-          <IconButton
-            label={t('Quote', 'Цитата')}
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-          >
-            <Quote />
-          </IconButton>
-          <IconButton
-            label={t('Undo', 'Отменить')}
-            onClick={() => editor.chain().focus().undo().run()}
-          >
-            <Undo2 />
-          </IconButton>
-          <IconButton
-            label={t('Redo', 'Повторить')}
-            onClick={() => editor.chain().focus().redo().run()}
-          >
-            <Redo2 />
-          </IconButton>
-        </div>
-      )}
-      <EditorContent editor={editor} />
-    </section>
-  )
-}
+const RichText = lazy(() => import('./RichText'))
 
 function PlainText({
   doc,
   editable,
   checklist,
+  finish,
 }: {
   doc: Y.Doc
   editable: boolean
   checklist: boolean
+  finish?: () => void
 }) {
   const t = useText()
   const text = doc.getText('text')
@@ -127,6 +39,22 @@ function PlainText({
   return (
     <textarea
       rows={8}
+      className="nodrag nowheel nopan"
+      autoFocus={!!finish || editable}
+      onBlur={finish}
+      onKeyDown={(event) => {
+        if (!finish || event.nativeEvent.isComposing) return
+
+        event.stopPropagation()
+
+        if (
+          event.key === 'Escape' ||
+          (event.key === 'Enter' && (event.ctrlKey || event.metaKey))
+        ) {
+          event.preventDefault()
+          finish()
+        }
+      }}
       placeholder={
         checklist
           ? t('One task per line', 'Каждая задача с новой строки')
@@ -145,9 +73,10 @@ type Props = {
   state: Uint8Array
   editable: boolean
   reload: () => void
+  finish?: () => void
 }
 
-export function Body({ item, state, editable, reload }: Props) {
+export function Body({ item, state, editable, reload, finish }: Props) {
   const t = useText()
   const [doc] = useState(() => documentFrom(state))
   const [status, setStatus] = useState<SyncStatus>('saved')
@@ -172,22 +101,54 @@ export function Body({ item, state, editable, reload }: Props) {
   return (
     <div className="stack gap-2">
       {item.kind === 'document' ? (
-        <RichText doc={doc} editable={enabled} />
+        <Suspense fallback={<p>…</p>}>
+          <RichText doc={doc} editable={enabled} />
+        </Suspense>
       ) : (
         <PlainText
           doc={doc}
+          finish={finish}
           editable={enabled}
           checklist={item.kind === 'checklist'}
         />
       )}
-      <small className="between">
-        <span>{messages[status]}</span>
-        {!enabled && editable && (
-          <button className="text-primary" onClick={reload}>
-            {t('Reload', 'Обновить')}
-          </button>
-        )}
-      </small>
+      {(!finish || status !== 'saved') && (
+        <small className="between">
+          <span>{messages[status]}</span>
+          {!enabled && editable && (
+            <button className="text-primary" onClick={reload}>
+              {t('Reload', 'Обновить')}
+            </button>
+          )}
+        </small>
+      )}
+    </div>
+  )
+}
+
+export function InlineText({ id, finish }: { id: string; finish: () => void }) {
+  const t = useText()
+  const query = useQuery({
+    queryKey: ['item', id],
+    queryFn: () => boardApi.getItem({ id }),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  })
+
+  if (query.error)
+    return <button onClick={finish}>{t('Close', 'Закрыть')}</button>
+  if (!query.data?.item) return <span>…</span>
+
+  return (
+    <div className="inline-edit">
+      <Body
+        item={query.data.item}
+        state={query.data.state}
+        editable
+        reload={() => void query.refetch()}
+        finish={finish}
+      />
     </div>
   )
 }

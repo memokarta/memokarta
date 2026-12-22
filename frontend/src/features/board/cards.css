@@ -314,3 +314,32 @@
   top: 10px;
   right: 10px;
 }
+.inline-edit,
+.inline-edit > div {
+  height: 100%;
+}
+.inline-edit textarea {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  resize: none;
+}
+.inline-edit small {
+  color: inherit;
+  font-size: 11px;
+  opacity: 0.72;
+}
+.kind-text .inline-edit {
+  padding: 5px;
+  font-size: 23px;
+  color: var(--ink);
+}

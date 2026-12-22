@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card, type CardNode } from './Card'
+import { kindName } from './model'
 import { useCanvas } from './useCanvas'
 import { Toolbar, Zoom } from './Toolbar'
 import { Sketch } from './Sketch'
@@ -87,7 +88,13 @@ function Surface({
           place,
           editable,
           share,
-          inspect: open,
+          inspect: () => {
+            if (editable && ['note', 'text', 'checklist'].includes(item.kind))
+              canvas.edit(place.id)
+            else open(item)
+          },
+          editing: editable && canvas.editing === place.id,
+          finish: () => canvas.edit(undefined),
           resize: canvas.resize,
           branch: canvas.branch,
           toggle: canvas.toggle,
@@ -195,6 +202,7 @@ function Surface({
           }
         }}
         onPaneClick={() => {
+          canvas.edit(undefined)
           canvas.select([])
           canvas.chooseLines([])
         }}
@@ -409,6 +417,28 @@ function Surface({
               {t('Show in backlinks', 'Показывать в обратных ссылках')}
             </label>
             <Button>{t('Save', 'Сохранить')}</Button>
+          </form>
+        </Modal>
+      )}
+      {canvas.naming && (
+        <Modal
+          title={kindName(canvas.naming.kind, t)}
+          close={() => canvas.nameNew(undefined)}
+        >
+          <form
+            className="stack"
+            onSubmit={(event) => {
+              event.preventDefault()
+              canvas.createNamed(
+                String(new FormData(event.currentTarget).get('name')),
+              )
+            }}
+          >
+            <label className="field">
+              {t('Name', 'Название')}
+              <input autoFocus name="name" required maxLength={120} />
+            </label>
+            <Button type="submit">{t('Create', 'Создать')}</Button>
           </form>
         </Modal>
       )}

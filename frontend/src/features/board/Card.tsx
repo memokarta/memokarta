@@ -17,6 +17,7 @@ import {
   Square,
 } from 'lucide-react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
+import { InlineText } from '../editor/Body'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { kinds, type Kind, title } from './model'
@@ -26,6 +27,8 @@ export type CardNode = Node<
     item: Item
     place: Placement
     editable: boolean
+    editing: boolean
+    finish: () => void
     share?: string
     highlight?: string
     inspect: (item: Item) => void
@@ -240,15 +243,21 @@ export const Card = memo(function Card({
       />
       <div
         className={'card-face kind-' + item.kind}
-        data-color={item.content?.color || 'paper'}
+        data-color={item.content?.color || kinds[item.kind as Kind].color}
         style={{ '--peer': data.highlight } as CSSProperties}
         data-peer={Boolean(data.highlight)}
-        onDoubleClick={() => data.inspect(item)}
+        onDoubleClick={() => {
+          if (!data.editing) data.inspect(item)
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') data.inspect(item)
         }}
       >
-        <Face data={data} />
+        {data.editing ? (
+          <InlineText id={item.id} finish={data.finish} />
+        ) : (
+          <Face data={data} />
+        )}
         {item.visibility !== 'workspace' && (
           <LockKeyhole className="card-lock" size={14} />
         )}
