@@ -2,9 +2,10 @@
 
 # MIND
 
-MIND is a visual knowledge base where people and AI agents work on the same
-boards, documents, and collections. Start with a rough idea, ask an agent to
-gather material, then move, connect, and edit what it brings back.
+MIND is a visual knowledge base for personal research and shared projects.
+Arrange cards on a canvas, connect ideas, and write documents that link back
+to their sources. An external AI client can read and edit the same material
+through the Model Context Protocol (MCP).
 
 ## Run locally
 
@@ -26,7 +27,8 @@ startup.
 Your home board starts empty. Double-click to write a note. Select a card
 and click **+** to add a branch. Shift-click several cards, then choose
 **Create collection from selection**. In a document, choose **Link a card**
-to reference the original.
+to reference the original. Open **Backlinks** to see where a document is used.
+
 Press `?` for shortcuts. Use the account menu to switch between English and
 Russian or change the theme.
 
@@ -37,26 +39,30 @@ choose an email and role, create an invitation link, and send it manually.
 The invited person can use the link once within seven days. For visitors,
 use **Share** to create and preview a read-only link.
 
-Open **Agents** and select the **Agents** tab for the MCP address and connection
-controls. An external client connects to `/mcp`, signs in through the browser,
-and requests a workspace and permissions. You can also create a manual token.
-Select cards and choose **Ask about selection** to queue work. The external
-client runs the model and picks up requests. MIND keeps them available while
-the browser is closed.
+## Connect an MCP client
 
-## A board you can hand back to an agent
+**Read access includes private items.** A client can read everything you can
+see in the chosen workspace. Naming a collection tells the client what to
+work on without changing that access.
 
-Imagine researching three approaches to a game mechanic. An agent gathers
-examples, adds screenshots and source links, and groups the findings on a
-board. You move the most promising cards together, sketch a connection, and
-select the group. You leave one instruction.
+1. Open the workspace menu in the top left and choose **MCP connections**.
+   You need an owner, admin, or editor role.
+2. Copy the address ending in `/mcp` into your client's Streamable HTTP
+   settings. In the browser, choose the workspace and review permissions.
+   Enable **Create and edit content** for the example below, then choose
+   **Allow access**. Clients without OAuth can use a
+   [manual token](docs/MCP.md#manual-token).
+3. On a board called *Game design*, select three cards about movement.
+   Choose **Create collection from selection** and name it *Movement ideas*.
+   Try this prompt in your connected client.
 
-> Compare these approaches, find a counterexample for each, and put the
-> tradeoffs in a document next to this group.
+> Read the cards in “Movement ideas”. Create a document on the “Game design”
+> board comparing the options and listing one tradeoff for each. Leave the
+> existing cards in place.
 
-The agent can read the selection, follow its sources, and add the document
-without rearranging the rest of the board. You can inspect and restore its
-changes, then share a read-only link to the result.
+To revoke access, return to **MCP connections** and choose **Disconnect**
+beside the client. See the [MCP guide](docs/MCP.md) for available tools,
+file uploads, and live updates.
 
 ## Product and engineering guides
 
@@ -65,8 +71,8 @@ changes, then share a read-only link to the result.
 | [Product](docs/PRODUCT.md) | Home board, editing, research workflows, and visual direction |
 | [Architecture](ARCHITECTURE.md) | Rust backend, React frontend, repository layout, and deployment |
 | [Access and sharing](docs/ACCESS.md) | Google sign-in, invitations, organizations, private boards, and public links |
-| [Collaboration](docs/COLLABORATION.md) | Content model, live editing, persistence, agent writes, and restoration |
-| [MCP and automation](docs/MCP.md) | Agent authorization, tools, selection context, subscriptions, and delivery |
+| [Collaboration](docs/COLLABORATION.md) | Content model, live editing, persistence, MCP writes, and restoration |
+| [MCP connections](docs/MCP.md) | Authorization, permissions, tools, files, and live resource updates |
 | [Roadmap](docs/ROADMAP.md) | Implementation order and acceptance scenarios |
 
 ## Stack
@@ -76,8 +82,7 @@ changes, then share a read-only link to the result.
 - **API** uses ConnectRPC and Protobuf with generated Rust and TypeScript bindings.
 - **Storage** uses SQLite for local development and PostgreSQL for deployment.
 - **Multiplayer** uses Yjs in the browser and Yrs in Rust over WebSockets.
-- **Agents** connect through the Model Context Protocol (MCP). The user chooses
-  the external agent that performs the work.
+- **MCP** uses Streamable HTTP for tools, resources, and live subscriptions.
 
 ## Deploy with Docker Compose
 

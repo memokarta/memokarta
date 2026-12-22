@@ -1,6 +1,6 @@
 # Accounts, workspaces, and sharing
 
-[Overview](../README.md) · [Architecture](../ARCHITECTURE.md) · [Agent access](MCP.md)
+[Overview](../README.md) · [Architecture](../ARCHITECTURE.md) · [MCP connections](MCP.md)
 
 Production uses Google sign-in and invite-only registration by default.
 Every user has a personal workspace and can join organizations with
@@ -33,9 +33,9 @@ updates the contact address. Matching email alone never joins two accounts.
 ## Workspace boundaries
 
 A user has one personal workspace and can belong to multiple organizations.
-Each organization owns a shared workspace and an infinite home board. Use
-one workspace model for content, assets, search, revisions, connections, and
-automation rules. Membership and ownership determine who can enter it.
+Each organization owns a shared workspace and an infinite home board.
+Content, assets, search, revisions, and MCP connections all belong to a
+workspace. Membership and ownership determine who can enter it.
 
 An organization role sets the maximum permissions for content the member
 can access. The following defaults assume the resource is visible and the
@@ -45,32 +45,46 @@ organization allows the operation.
 |---|:---:|:---:|:---:|:---:|
 | Read visible content | Yes | Yes | Yes | Yes |
 | Edit visible content | Yes | Yes | Yes | No |
-| Connect an agent | Yes | Yes | Yes | No |
+| Authorize an MCP client | Yes | Yes | Yes | No |
 | Create a public link | Yes | Yes | Yes | No |
 | Invite and manage members | Yes | Yes | No | No |
 | Manage organization settings | Yes | Yes | No | No |
 | Transfer ownership or delete the organization | Yes | No | No | No |
 
-## Board visibility
+## MCP access
 
-- **Workspace** makes content available to members under their workspace role.
-- **Restricted** limits access to named members with explicit grants.
-- **Private** limits access to the creator. Organization administration alone
-  does not expose private board contents.
+Open the workspace menu and choose **MCP connections** to manage your own
+connections. An owner, admin, or editor can authorize a client, even if they
+only grant it read access. Viewers cannot issue tokens or authorize a client.
 
-Evaluate the current actor, workspace membership, resource visibility, and
-requested action on every entry point. For delegated work, intersect those
-rights with the agent's grant. A workspace ID or knowledge of an item URL
-does not confer access.
+Each connection can read everything you can see in its workspace, including
+your private documents. Choosing a board or naming a collection in a client
+does not narrow that access. You can grant content editing and file uploads
+separately. See [MCP permissions](MCP.md#permissions-and-disconnection).
 
-Keep permissions separate from visual relationships. A link, backlink,
-embedded preview, or placement on a second board cannot expand access to a
-restricted item. Omit inaccessible titles, thumbnails, snippets, counts, and
-attachments from search, exports, shared views, and agent context.
+Use **Disconnect** under **My connections** to revoke one connection.
+Removing a member or changing their role to viewer revokes all their MCP
+connections in that workspace. Their connections in other workspaces stay
+active.
 
-Recheck access on permission changes. Remove affected users from live rooms,
-invalidate their scoped access, and stop affected subscriptions and queued
-work. Membership removal must leave other workspaces intact.
+## Board and item visibility
+
+The creator can change visibility for an item other than the workspace
+home board.
+
+- Choose **Workspace members** to allow access under each member's role.
+- Choose **Selected members** to share with specific people in the workspace.
+- Choose **Only me** to keep the item private. Organization administration
+  alone does not expose private board contents.
+
+MIND checks workspace membership and access to the item and its parent
+boards. For MCP calls, it also checks the connection's workspace and granted
+scopes. An item URL alone cannot grant access.
+
+A link, backlink, or placement on a second board cannot expand access to a
+restricted item. When visibility changes, browser sessions recheck access.
+MCP subscriptions check visibility before sending updates, so a client
+losing access to one item can still follow other visible items.
 
 ## Public read-only links
 
@@ -83,9 +97,10 @@ Nested boards require explicit inclusion. Private and restricted children
 and references owned by other boards are excluded. Restricting an item
 revokes public links issued for it or its descendants. Ordinary links to
 other items never make them public.
-Check the share grant on each request, including asset downloads. Serve a
-filtered read-only representation without edit history, live room access,
-agent requests, or private metadata.
+
+MIND checks the share grant on each request, including asset downloads.
+Visitors see a filtered read-only view without edit history, live room
+access, or private metadata. A public link cannot authorize an MCP connection.
 
 Revocation prevents future access through that link. It cannot recall copies
 already downloaded by a recipient.
@@ -94,11 +109,11 @@ already downloaded by a recipient.
 
 1. An uninvited Google user cannot register while invitations are required.
    Replaying an accepted invite cannot add another member.
-2. A viewer can open a shared board but cannot edit it through Connect,
-   WebSockets, or an agent.
+2. A viewer can open a shared board but cannot edit it through Connect or
+   WebSockets. The workspace is absent from the MCP authorization choices.
 3. A private document referenced from a shared board stays absent from another
    member's search results, previews, and MCP context.
 4. A public link excludes nested boards unless explicitly included. Revoking
    it also closes access to linked asset bytes through that grant.
 5. Removing an editor from one organization ends their active editing session
-   and agent access there. Their personal workspace remains available.
+   and MCP access there. Their personal workspace remains available.

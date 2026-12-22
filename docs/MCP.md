@@ -1,110 +1,147 @@
-# MCP and automation
+# Connect an MCP client
 
 [Overview](../README.md) · [Access](ACCESS.md) · [Collaboration](COLLABORATION.md)
 
-MIND exposes knowledge and editing operations to external agents through
-the Model Context Protocol (MCP). The user chooses where the model runs.
-MIND stores the work, enforces permissions, and makes requests available to
-authorized clients. The design has no dependency on a specific chat host,
-local CLI, thread ID, or built-in model provider.
+MIND serves tools, resources, and live updates over Streamable HTTP at
+`/mcp`. Give instructions in your external client. You can keep editing in
+MIND while the client reads a board or adds material.
 
-## Connection and authorization
+## Choose a workspace
 
-Serve `/mcp` over [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)
-using the [Rust SDK](https://github.com/modelcontextprotocol/rust-sdk).
-ConnectRPC serves the first-party application API. Both transports invoke the
-same Rust application services and access checks.
+You can connect your personal workspace or an organization where you are
+an owner, admin, or editor. Each connection belongs to your account and
+covers one workspace. **The client can read everything you can see there,
+including private items.** Only connect a client you trust.
 
-1. An agent host connects and discovers the [MCP authorization flow](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
-2. The user signs in to MIND, selects a workspace, reviews the requested
-   permissions, and grants access to that client.
-3. The client receives a revocable grant for MIND. Google sign-in establishes
-   the human identity. Only tokens intended for the MIND resource authorize
-   MCP requests.
-4. MIND applies the intersection of the current user's access, workspace,
-   resource permissions, and granted scopes. Record both the agent connection
-   and the authorizing user on writes.
+Open the workspace menu in the top left and choose **MCP connections**
+(**Подключения MCP** in Russian). Copy the server address into the client.
+With `just local`, the address is `http://127.0.0.1:8080/mcp` for a client
+running on the same machine.
 
-Every connection has `knowledge:read` for everything the user can see in
-one workspace, including private items. Optional scopes are `knowledge:write`,
-`assets:write`, `requests:manage`, and `automations:manage`. File downloads use
-read access. Uploads require the file scope.
+### Browser authorization
 
-OAuth uses authorization codes with S256 PKCE. The resource parameter is the
-absolute MCP URL. Access tokens last one hour and refresh tokens rotate on
-use with a 30-day renewal window. Reusing an old refresh token revokes the
-connection. Clients without OAuth can use a manual 90-day Bearer token from
-the Agents panel. Disconnecting stops the rules, cancels assigned unfinished
-work and preserves completed results.
+1. Start the connection in the client. Sign in to MIND if prompted.
+2. Check the client name and redirect address. Choose the workspace in
+   the consent screen. The server address is the same for all workspaces.
+3. Review the requested permissions and choose **Allow access**. If the
+   client needs a permission it did not request, configure the client to
+   request that scope and authorize it again.
 
-## Tool design
+### Manual token
 
-Start with `get_workspace` and use `search` with `kind: "board"` to find
-boards. `tools/list` reflects the granted scopes. Clients can read item
-resources at `mind://item/<id>` and files at `mind://asset/<id>`.
+In **MCP connections**, open **Create a manual access token**. Enter a
+recognizable connection name, choose permissions, and select **Create token**.
+Copy the token into the client's Bearer token field before choosing **Done**.
+MIND displays the token once. It expires after 90 days.
 
-| Intent | Tools |
-|---|---|
-| Discover and search | `get_workspace`, `search` |
-| Inspect knowledge | `get_item`, `get_board`, `get_collection` |
-| Create and edit | `create_item`, `update_item`, `edit_collection` |
-| Place, move, remove and connect | `apply_changes` |
-| Upload files | `upload_asset` |
-| Inspect and recover revisions | `get_history`, `restore_revision` |
-| Handle requests | `list_requests`, `claim_request`, `resolve_request` |
-| Configure automation | `list_rules`, `create_rule`, `disable_rule` |
+### Permissions and disconnection
 
-Use `create_item` with `kind: "board"` for a nested board. Omit coordinates
-to place an item beside the existing cards. Use `apply_changes` for a single
-transaction containing multiple placements and connections. Reuse an
-`operation_id` UUID when retrying the same creation or batch. Read the
-latest version before `update_item` or `restore_revision`. Replacing a
-document's text also replaces its rich formatting and inline references.
+| Permission | Scope | What it allows |
+|---|---|---|
+| Read accessible boards, files and documents | `knowledge:read` | Required. Read visible content, history, and files, and subscribe to item updates. |
+| Create and edit content | `knowledge:write` | Create and edit items, change layouts and collections, and restore revisions. |
+| Upload files | `assets:write` | Upload file bytes and receive an asset ID. |
 
-## From a selection to a request
+The two optional permissions are independent. To upload an image and place
+it on a board, enable both. Existing tokens retain their supported scopes.
+New authorizations accept only the scopes above.
 
-Suppose a user selects three cards and asks an agent to compare the sources.
-MIND saves the instruction with the board ID, version, selected placement
-IDs, and any selected text. The user can include a screenshot of the visible
-selection.
+To revoke access, open **MCP connections** in that workspace. Under
+**My connections**, choose **Disconnect** beside the client and confirm.
+MIND invalidates its tokens and ends its live subscriptions. Saved content
+and revision history remain available.
 
-Save the request before notifying subscribers. A connected agent can claim
-the request, read current context, add a comparison document beside the
-selection, and resolve the request with a link to the result. Compare the
-captured version to the current board before editing. A request disappears
-from the agent's queue if a selected placement is removed or inaccessible.
+## Work with a collection
 
-## Events and delivery
+A canvas selection is temporary. To give a client a specific set of cards,
+select them in MIND and choose **Create collection from selection**. Name
+the collection *Movement ideas*, then refer to that name in your client.
+A collection helps identify the material within the authorized workspace.
 
-| Mechanism | Role |
-|---|---|
-| Persistent requests and change cursors | Allow a client to resume after a disconnect or pick up work on its next turn |
-| [Core MCP subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions) | Notify a connected client that a subscribed resource changed |
-| [MCP Events extension](https://github.com/modelcontextprotocol/ext-events) | Deliver filtered events to hosts that support the negotiated delivery mode |
-| [ChatGPT MCP Events](https://developers.openai.com/plugins/build/mcp-events) | An example of a host with signed webhook delivery for eligible cloud conversations |
-| [MCP Apps](https://apps.extensions.modelcontextprotocol.io/api/documents/overview.html) | Optional future way to show a board preview inside a compatible host |
+1. Call `get_workspace` with `{}` to confirm the workspace, its home board
+   ID (`workspace.home`), and the granted `scopes`.
+2. Call `search` with `{"kind":"collection","query":"Movement ideas"}`.
+   Use the matching item's ID with `get_collection`. Its `items` include
+   visible tag matches. Its `picked` array contains explicitly chosen IDs.
+3. Call `get_item` for full source text and properties. Find the destination
+   board with `search` and `{"kind":"board"}`, then inspect it with `get_board`.
+4. With write access, call `create_item` to add a comparison document. Omit
+   both coordinates to place it beside the existing cards. Keep the returned
+   `item_id` for future edits and `placement_id` for layout changes.
 
-The Events extension is in beta. Keep host-specific delivery details behind
-an adapter. Verify each target client's capabilities and supported protocol
-revision. A resource notification alone does not guarantee an agent turn.
-When no suitable agent is listening, keep the request pending and show that
-state in the UI.
+Use these example arguments for `create_item`. Replace `board_id` with the
+destination ID and generate a fresh `operation_id` for this write.
 
-MIND supports live resource updates via `subscriptions/listen` and polling
-for `agent.requested` through `events/list` and `events/poll`. Supply
-`board_id` in the event arguments. The first poll returns a cursor. Save
-each new cursor and use `list_requests` to pick up earlier pending work.
-Events carry the board and request IDs. Claim the request before acting.
-Delivery through host-specific webhooks is outside this interface.
+```json
+{
+  "board_id": "5027f661-20cd-4607-984c-890ab8a25ef2",
+  "operation_id": "8b5e91b6-3613-4896-a459-f75725c719f5",
+  "kind": "document",
+  "content": {
+    "title": "Movement tradeoffs",
+    "text": "A dash is fast but hard to stop. A grapple offers reach but needs an anchor. A jump is easy to learn but has a fixed arc."
+  }
+}
+```
 
-## Rules
+## Tool reference
 
-Users can request work manually, subscribe an agent to a board, or configure
-a rule. A rule identifies a trigger, a scope or filter, an instruction, and
-an authorized subscriber. For example, adding a bookmark to the Research
-column can request a summary and a source card.
+`tools/list` returns the [tools](../backend/crates/mcp/src/tools.rs)
+available to the current connection and their input schemas.
 
-For each rule choose **Only mine** or **Everyone on this board**. Rules
-respond to visible human additions and moves into the chosen destination.
-Agent edits never trigger another request. A rule queues work in the same
-transaction as the triggering edit. An external agent executes the instruction.
+| Scope | Tools | Usage |
+|---|---|---|
+| `knowledge:read` | `get_workspace`, `search` | Discover the workspace and find items by text, kind, or tag. |
+| `knowledge:read` | `get_board`, `get_item`, `get_collection` | Pass the item's `id` to read layout, content, or collection membership. |
+| `knowledge:read` | `get_history` | Read up to 100 recent revisions and their authors. |
+| `knowledge:write` | `create_item`, `update_item` | Add an item to a board or replace an existing item's content. |
+| `knowledge:write` | `edit_collection` | Add or remove explicit members by item ID. |
+| `knowledge:write` | `apply_changes` | Create, place, move, remove, or connect cards in one board transaction. |
+| `knowledge:write` | `restore_revision` | Restore a revision as a new version. |
+| `assets:write` | `upload_asset` | Send a file name and base64 data. The decoded file limit is 16 MiB. |
+
+- To create a nested board, call `create_item` with `kind` set to `board`
+  and the parent board's ID as `board_id`.
+- Reuse the same `operation_id` UUID when retrying a `create_item` or
+  `apply_changes` call. Use a new UUID for a different operation.
+- Use placement IDs for the endpoints of a board connection. Removing a
+  placement leaves the underlying item intact.
+- Before `update_item`, fetch the latest `version` and full `content` with
+  `get_item`. Search results truncate text and omit properties. To rename a
+  document, change only `content.title` and send the full object. Replacing
+  document text resets formatting and inline references.
+- For `restore_revision`, pass the item's `id`, its current `version`, and
+  the chosen revision's ID from `get_history` as `revision_id`.
+- To attach an upload, pass its `asset_id` to `create_item` with `kind` set
+  to `image` or `file`. The upload must belong to the authorizing user and
+  the same workspace.
+
+## Resources and live updates
+
+Use `resources/list` to discover items. Use `resources/read` with
+`mind://item/<id>` for JSON or `mind://asset/<id>` for file bytes and the
+media type. Boards use the same item URI scheme as documents and cards.
+
+A client that supports `subscriptions/listen` can include item URIs in
+`notifications.resourceSubscriptions`. Check the accepted URIs in
+`notifications/subscriptions/acknowledged`. When a visible item changes,
+MIND can notify subscribers to that item and to boards containing it.
+On `notifications/resources/updated`, read the URI again for fresh content.
+
+Subscriptions last for the open stream. After a disconnect, subscribe again
+and re-read the current resources to catch up. The
+[client integration tests](../frontend/tests/mcp.e2e.ts) show the HTTP
+headers, subscription messages, and revocation behavior.
+
+## OAuth details for client authors
+
+The protected resource metadata is at
+`/.well-known/oauth-protected-resource/mcp`. The authorization server
+advertises its endpoints and scopes at
+`/.well-known/oauth-authorization-server`.
+
+Use the authorization code flow with S256 PKCE. Send the absolute MCP URL
+as `resource` during authorization, token exchange, and refresh. The default
+scope is `knowledge:read`. Access tokens last one hour. Refreshing rotates
+both tokens and renews the 30-day refresh window. Store the new pair before
+the next refresh. Reusing an old refresh token revokes the connection.

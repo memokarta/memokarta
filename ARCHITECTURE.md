@@ -5,12 +5,13 @@
 MIND is a server-backed web application. A single Rust binary serves the API,
 collaboration sessions, and MCP endpoint. A modular monolith keeps permission
 checks, live edits, and durable writes close together while those behaviors
-are evolving. The browser and external agents use the same application rules.
+are evolving. The browser and external MCP clients use the same application
+services. MCP access also depends on the connection's workspace and scopes.
 
 ## System boundaries
 
 ```text
-React browser                                  External agent host
+React browser                                  External MCP client
   | ConnectRPC        | WebSocket                    | MCP over HTTP
   v                   v                              v
 Connect API      Collaboration sessions          MCP server
@@ -20,7 +21,7 @@ Connect API      Collaboration sessions          MCP server
              Application services
              Identity and access policies
              Knowledge and board operations
-             Requests and automation rules
+             Files, revisions and sharing
                       |
            +----------+----------+
            |                     |
@@ -32,22 +33,30 @@ Connect API      Collaboration sessions          MCP server
 |---|---|
 | Web application to API | ConnectRPC over HTTP with Protobuf service definitions and a typed TypeScript client |
 | Browser to collaboration sessions | WebSocket with Yjs-compatible synchronization and awareness messages |
-| Agent to MIND | MCP tools, resources, and optional events over Streamable HTTP |
+| External client to MIND | MCP tools, resources, and live resource subscriptions over Streamable HTTP at `/mcp` |
 | Modules in the backend | Typed Rust calls with explicit dependencies |
 | Separately deployed internal services, if introduced | ConnectRPC with versioned Protobuf contracts |
 
 No separate collaboration service, message broker, Redis instance, vector
 database, or internal RPC hop is needed for the initial deployment. A future
 service split should solve a measured scaling or isolation problem. For
-example, distributing live sessions would first require a plan for routing
-clients and agent writes to the same authoritative room.
+example, distributing live sessions would require a way to deliver changes
+from both Connect and MCP writes to subscribers on other application instances.
 
 ## ConnectRPC contracts
 
-The `mind.v1` package under [proto/mind/v1](proto/mind/v1) defines
-`WorkspaceService`, `BoardService`, and `AgentService`. Browser requests use
-`/rpc/mind.v1.<Service>/<Method>`. The service contract is independent of
-SQL tables, the canvas renderer, and Yrs internals.
+The browser calls three services at `/rpc/mind.v1.<Service>/<Method>`.
+
+| Service | Responsibility |
+|---|---|
+| [`WorkspaceService`](proto/mind/v1/workspace.proto) | Sessions, organizations, invitations, and membership |
+| [`BoardService`](proto/mind/v1/board.proto) | Boards, items, collections, search, revisions, and sharing |
+| [`McpService`](proto/mind/v1/mcp.proto) | The signed-in user's connections through `ListConnections`, `CreateToken`, and `RevokeConnection` |
+
+External clients use [MCP](docs/MCP.md) at `/mcp` with a Bearer token.
+The browser uses its session to manage those connections. The
+[Rust build](backend/crates/rpc/build.rs) and [TypeScript generator](buf.gen.yaml)
+exclude the deprecated service definition from the generated bindings.
 
 1. Use Buf to lint schemas, check compatibility against the previous contract,
    and drive reproducible code generation. Pin generator versions. Reserve
@@ -83,8 +92,8 @@ backend/
     persistence/              SQLx repositories, migrations, asset adapters
     collaboration/            Yrs state, text extraction and board layouts
     rpc/                      Rust code generation in build.rs and Connect handlers
-    http/                     Axum, browser sessions, files and live rooms
-    mcp/                      Agent authorization, tools, resources, events
+    http/                     Axum, browser sessions, OAuth, files and live rooms
+    mcp/                      Bearer authentication, tools, resources and subscriptions
   migrations/
     common/
     postgres/
@@ -92,7 +101,7 @@ backend/
 frontend/
   src/
     app/                      Routing, providers, workspace shell
-    features/                 Boards, documents, collections, search, sharing
+    features/                 Boards, documents, collections, search, sharing and MCP connections
     components/ui/            Shared accessible UI primitives
     lib/                      API client and browser integrations
     styles/                   Design tokens and themes
@@ -126,9 +135,9 @@ justfile                      Common development commands
 | JSON and input validation | Serde, Garde |
 | Persistence | [SQLx](https://github.com/launchbadge/sqlx) with versioned migrations for each database |
 | Browser identity | Google OpenID Connect and server-side sessions |
-| Authorization | Workspace roles, resource grants, and scoped agent connections |
+| Authorization | Workspace roles, resource grants, and scoped MCP connections |
 | Collaboration | [Yrs](https://github.com/y-crdt/y-crdt) and WebSockets |
-| Agent interface | [Official Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk) (`rmcp`) |
+| MCP server | [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk) (`rmcp`) |
 | Errors and diagnostics | Typed errors with thiserror, anyhow at application boundaries, tracing |
 
 ## Frontend choices
@@ -143,10 +152,11 @@ justfile                      Common development commands
 | State outside live content | TanStack Query for server data, Zustand for local interaction state |
 | Testing | Vitest and Playwright |
 
-Keep the canvas renderer independent of the stored content model. Selection,
-viewport, and open panels are local UI state. Durable board geometry belongs
-to the shared board. Rendering a new view should not create a second editable
-copy of an item.
+Keep the canvas renderer independent of the stored content model. The
+viewport and open panels are local UI state. Browsers can share cursors
+and selections as temporary presence data. MCP clients use persisted items,
+placements, and collections to identify content. Multiple views can point
+to the same item.
 
 ## Storage and deployment
 
@@ -157,9 +167,16 @@ authorized before the server reads the bytes.
 
 SQLx applies shared migrations first and tracks the dialect-specific migrations
 separately. SQLite uses FTS5 and a single connection. PostgreSQL uses a GIN
-index and serializes board writes by locking the workspace row. Agent requests
-and event sequence numbers persist in SQL. Clients keep their own cursors.
-Presence and notifications are local to the application process.
+index and serializes board writes by locking the workspace row. SQL stores
+connection grants, token hashes, and revision attribution. MIND filters
+stored grants to the [supported scopes](backend/crates/domain/src/mcp.rs)
+when reading them.
+
+After an edit commits, the application broadcasts the workspace and item
+IDs in process. WebSocket sessions refresh affected views. MCP subscriptions
+check current visibility before sending updates for matching resource URIs.
+Presence and notifications are transient. Reconnecting clients subscribe
+again and read the latest state from storage.
 
 Production configuration includes the public origin, database connection,
 Google credentials and redirect settings, operator addresses, registration
@@ -175,7 +192,7 @@ backups and restoration for database state and asset bytes together.
   Check Protobuf compatibility and regenerate both bindings in CI.
 - Verify Yjs and Yrs interoperability, concurrent edits, reconnection, and
   restoration before relying on the collaboration layer.
-- Exercise real user and agent flows in integration tests. Include rejected
+- Exercise browser and MCP flows in integration tests. Include rejected
   operations through Connect, HTTP, MCP, WebSockets, and shared links.
 - Validate the [roadmap scenarios](docs/ROADMAP.md) across browser sessions.
   Never depend on example content or mock identities in production paths.

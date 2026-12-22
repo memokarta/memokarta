@@ -33,20 +33,22 @@ manual positioning, initial automatic layout, undo, and redo.
 
 Add multiplayer editing, presence, cursors, and durable recovery. Expose a
 small set of authorized MCP operations for reading and populating a board.
-Support scoped authorization before connecting an agent to real user data.
+Keep each connection within the chosen workspace and its approved scopes.
 
 ### First end-to-end scenario
 
 1. Sign in with an invitation and open the personal home board.
 2. Create an organization, invite an editor, and open a nested board.
-3. Authorize an external MCP client for that organization. Ask it to populate
-   the board with research, images, sources, and connections.
+3. As the invited editor, open **MCP connections** from the workspace menu.
+   Authorize a client for that organization with content editing and file
+   uploads. In the client, add research, images, and source links to the board.
 4. Move cards in one browser while the other editor changes their content.
-   Have the agent add a related group. Check that the manual layout survives.
+   Use the client to add a document. Check that the manual layout survives.
 5. Reload both browsers and restart the backend. Verify content, positions,
    links, and attribution.
-6. Attempt to access the board from an unrelated account. Remove the editor
-   and confirm that their live connection and delegated access stop working.
+6. Attempt to access the board from an unrelated account. As the owner,
+   remove the editor and confirm that their live session and MCP access
+   end in that organization.
 
 ## 3. Knowledge and creative tools
 
@@ -58,15 +60,17 @@ Add tags, backlinks, workspace search, the inspector, and revision restoration.
 Edit it once, see the change in all three views, and restore the previous
 version. Independent placement changes survive the restore.
 
-## 4. Agent workflows
+## 4. MCP connections and live updates
 
-Expand context retrieval, batch editing, scoped layout, selection previews,
-and change history. Add durable requests, subscription management, event
-delivery, configurable rules, and user-facing controls for agent grants.
+Exercise [browser authorization and manual tokens](MCP.md) against the
+same workspace. Verify that clients can discover their available tools,
+read a named collection, and subscribe to changes on a board.
 
-**Acceptance.** Select an area, leave an instruction, and close the browser.
-A subscribed agent can complete the request. A client without event support
-can discover a pending request later. Repeated delivery creates one result.
+**Acceptance.** A read-only connection can follow changes but cannot write.
+A client with upload permission can store and retrieve a file. Placing the
+file on a board also requires content editing. Retrying a creation with the
+same operation ID leaves one card. Disconnecting the client ends its live
+subscription and prevents further access with that token.
 
 ## 5. Sharing and hosted release
 
