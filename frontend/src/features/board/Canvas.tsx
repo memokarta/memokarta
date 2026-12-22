@@ -221,7 +221,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
         <Sketch
           tool={tool}
           places={board.placements}
-          commit={canvas.commit}
+          commit={history.save}
           select={(ids) => {
             canvas.select(ids)
             canvas.setTool('select')

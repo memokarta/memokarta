@@ -1,5 +1,6 @@
-import { useRef, type PointerEvent } from 'react'
-import { useReactFlow, type XYPosition } from '@xyflow/react'
+import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
+import { useInternalNode, useReactFlow, type XYPosition } from '@xyflow/react'
+import { report } from '@/lib/notice'
 import type { Placement } from '@/gen/mind/v1/board_pb'
 import { makeCard, type Tool, type Change } from './model'
 
@@ -24,8 +25,36 @@ function inside(polygon: XYPosition[], x: number, y: number) {
 type Props = {
   tool: Tool
   places: Placement[]
-  commit: (change: Change) => void
+  commit: (change: Change) => Promise<void>
   select: (ids: string[]) => void
+}
+
+type Preview = { id: string; points: string }
+
+function StrokePreview({
+  stroke,
+  remove,
+}: {
+  stroke: Preview
+  remove: (id: string) => void
+}) {
+  const node = useInternalNode(stroke.id)
+
+  // Keep the live line until React Flow has mounted its replacement.
+  useLayoutEffect(() => {
+    if (node) remove(stroke.id)
+  }, [node, stroke.id, remove])
+
+  return (
+    <polyline
+      points={stroke.points}
+      fill="none"
+      stroke="var(--ink)"
+      strokeWidth={3}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  )
 }
 
 export function Sketch({ tool, places, commit, select }: Props) {
@@ -33,6 +62,10 @@ export function Sketch({ tool, places, commit, select }: Props) {
   const line = useRef<SVGPolylineElement>(null)
   const origin = useRef({ x: 0, y: 0 })
   const lasso = tool === 'lasso'
+  const [previews, setPreviews] = useState<Preview[]>([])
+  const remove = useCallback((id: string) => {
+    setPreviews((strokes) => strokes.filter((stroke) => stroke.id !== id))
+  }, [])
 
   function point(event: PointerEvent<SVGSVGElement>) {
     const points = line.current!.points
@@ -67,11 +100,14 @@ export function Sketch({ tool, places, commit, select }: Props) {
       y: (p.y - viewport.y) / viewport.zoom,
     }))
 
-    points.clear()
+    if (coords.length < 2) {
+      points.clear()
 
-    if (coords.length < 2) return
+      return
+    }
 
     if (lasso) {
+      points.clear()
       select(
         places
           .filter((place) =>
@@ -83,6 +119,7 @@ export function Sketch({ tool, places, commit, select }: Props) {
           )
           .map((place) => place.id),
       )
+
       return
     }
 
@@ -101,7 +138,20 @@ export function Sketch({ tool, places, commit, select }: Props) {
       { properties: { path: stroke, box: '0 0 ' + width + ' ' + height } },
     )
 
-    commit({ create: [card], place: [{ ...place, x, y, width, height }] })
+    const preview = {
+      id: place.id,
+      points: line.current!.getAttribute('points')!,
+    }
+
+    setPreviews((strokes) => [...strokes, preview])
+    points.clear()
+    void commit({
+      create: [card],
+      place: [{ ...place, x, y, width, height }],
+    }).catch((error) => {
+      remove(place.id)
+      report(error)
+    })
   }
 
   return (
@@ -123,6 +173,9 @@ export function Sketch({ tool, places, commit, select }: Props) {
       onPointerUp={finish}
       onPointerCancel={() => line.current?.points.clear()}
     >
+      {previews.map((stroke) => (
+        <StrokePreview key={stroke.id} stroke={stroke} remove={remove} />
+      ))}
       <polyline
         ref={line}
         fill={lasso ? '#396cff14' : 'none'}

@@ -76,3 +76,68 @@ test('finishing a stroke does not detach or animate existing cards', async ({
   expect(await observe.evaluate((stop) => stop())).toBe(0)
   await expect(page.locator('.kind-note')).toHaveCount(create.length)
 })
+
+test('every frame shows the stroke through a slow commit', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+  await button(page, 'Zoom out').click()
+  await expect(button(page, 'Reset zoom')).toHaveText('83%')
+  await button(page, 'Draw').click()
+
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+
+  await page.route(
+    '**/mind.v1.BoardService/ApplyChanges',
+    async (route) => {
+      await gate
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await page.mouse.move(330, 210)
+  await page.mouse.down()
+  await page.mouse.move(
+    565,
+    360,
+    { steps: 20 },
+  )
+
+  const frames = await page.evaluateHandle(() => {
+    let empty = 0
+    let frame = 0
+
+    function check() {
+      const lines = document.querySelectorAll<SVGPolylineElement>('.sketch polyline')
+      const preview = Array.from(lines).some((line) => line.points.length > 1)
+      const path = document.querySelector('.kind-drawing path')
+
+      if (!preview && (!path || getComputedStyle(path).visibility !== 'visible')) {
+        empty++
+      }
+
+      frame = requestAnimationFrame(check)
+    }
+
+    check()
+
+    return () => {
+      cancelAnimationFrame(frame)
+
+      return empty
+    }
+  })
+
+  await page.mouse.up()
+  await expect(page.locator('.kind-drawing path')).toBeVisible()
+  await expect(page.locator('.sketch polyline')).toHaveCount(1)
+  await expect(button(page, 'Undo')).toBeDisabled()
+  release()
+  await expect(button(page, 'Undo')).toBeEnabled()
+  expect(await frames.evaluate((stop) => stop())).toBe(0)
+  await button(page, 'Undo').click()
+  await expect(page.locator('.kind-drawing')).toHaveCount(0)
+  await expect(page.locator('.sketch polyline')).toHaveCount(1)
+})
