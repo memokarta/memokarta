@@ -1,0 +1,135 @@
+mod auth;
+mod google;
+
+use axum::{
+    Json, Router,
+    extract::{Request, State},
+    http::{Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use axum_extra::extract::CookieJar;
+use mind_application::App;
+use mind_domain::Error;
+use serde_json::json;
+
+pub use google::Google;
+
+use auth::SESSION;
+
+#[derive(Clone)]
+pub struct Web {
+    pub app: App,
+    pub google: Option<Google>,
+}
+
+pub fn routes(web: Web, rpc: Router) -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route(
+            "/auth/google",
+            get(auth::google),
+        )
+        .route(
+            "/auth/google/callback",
+            get(auth::callback),
+        )
+        .route(
+            "/auth/local",
+            post(auth::local),
+        )
+        .route(
+            "/auth/logout",
+            post(auth::logout),
+        )
+        .with_state(web.clone())
+        .nest("/rpc", rpc)
+        .layer(middleware::from_fn_with_state(web, browser))
+}
+
+struct HttpError(Error);
+
+impl From<Error> for HttpError {
+    fn from(error: Error) -> Self {
+        Self(error)
+    }
+}
+
+impl IntoResponse for HttpError {
+    fn into_response(self) -> Response {
+        let status = match &self.0 {
+            Error::Unauthenticated => StatusCode::UNAUTHORIZED,
+            Error::Forbidden | Error::InvitationRequired => StatusCode::FORBIDDEN,
+            Error::NotFound => StatusCode::NOT_FOUND,
+            Error::Conflict(_) => StatusCode::CONFLICT,
+            Error::Invalid(_) | Error::InvalidInvitation => StatusCode::BAD_REQUEST,
+            Error::Internal(error) => {
+                tracing::error!(?error, "Request failed");
+
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+
+        (
+            status,
+            Json(json!({ "message": self.0.to_string() })),
+        )
+            .into_response()
+    }
+}
+
+async fn health(State(web): State<Web>) -> Result<StatusCode, HttpError> {
+    web.app.health().await?;
+
+    Ok(StatusCode::OK)
+}
+
+async fn browser(
+    State(web): State<Web>,
+    jar: CookieJar,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, HttpError> {
+    let origin = &web.app.settings.origin;
+    let headers = request.headers();
+    let received = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok());
+
+    if received.is_some_and(|value| value != origin)
+        || (request.method() != Method::GET && received.is_none())
+        || (headers.contains_key(header::UPGRADE) && received.is_none())
+    {
+        return Err(Error::Forbidden.into());
+    }
+
+    if web.app.settings.local {
+        let host = headers
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok());
+
+        if host != origin.split_once("://").map(|(_, host)| host) {
+            return Err(Error::Forbidden.into());
+        }
+    }
+
+    if let Some(token) = jar.get(SESSION) {
+        match web.app.session(token.value()).await {
+            Ok(session) => {
+                request.extensions_mut().insert(session);
+            }
+            Err(Error::Unauthenticated) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+
+    let mut response = next.run(request).await;
+
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+
+    Ok(response)
+}

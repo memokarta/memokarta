@@ -1,0 +1,98 @@
+mod config;
+
+use anyhow::Result;
+use axum::{
+    Router,
+    extract::Request,
+    http::{HeaderValue, header},
+    middleware::{self, Next},
+    response::Response,
+};
+use mind_application::App;
+use mind_http::Web;
+use mind_persistence::Database;
+use tokio::net::TcpListener;
+use tower_http::services::{ServeDir, ServeFile};
+use tracing_subscriber::EnvFilter;
+
+use config::Config;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    dotenvy::dotenv().ok();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+
+    let config = Config::from_env()?;
+    let db = Database::connect(&config.database).await?;
+    let app = App::new(db, config.settings);
+    let web = Web {
+        app: app.clone(),
+        google: config.google,
+    };
+    let assets = ServeDir::new(&config.web_root).fallback(ServeFile::new(
+        config.web_root.join("index.html"),
+    ));
+    let routes = Router::new()
+        .merge(mind_http::routes(
+            web,
+            mind_rpc::routes(app.clone()),
+        ))
+        .fallback_service(assets)
+        .layer(middleware::from_fn(
+            security_headers,
+        ));
+    let listener = TcpListener::bind(config.bind).await?;
+
+    tracing::info!(address = %config.bind, origin = %app.settings.origin, "MIND listening");
+
+    axum::serve(listener, routes)
+        .with_graceful_shutdown(shutdown())
+        .await?;
+
+    Ok(())
+}
+
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; \
+             font-src 'self' data:; worker-src 'self' blob:; frame-ancestors 'none'; \
+             base-uri 'none'; object-src 'none'",
+        ),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+
+    response
+}
+
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        let mut term = signal(SignalKind::terminate()).expect("register SIGTERM handler");
+
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    }
+
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
