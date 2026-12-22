@@ -121,12 +121,10 @@ pub(crate) async fn google(
     Query(input): Query<SignIn>,
 ) -> Result<Response, HttpError> {
     let google = web.google.as_ref().ok_or(Error::NotFound)?;
-    let (location, challenge) = google
-        .start(
-            input.invitation_hash(),
-            input.destination(),
-        )
-        .await?;
+    let (location, challenge) = google.start(
+        input.invitation_hash(),
+        input.destination(),
+    );
 
     web.app.save_challenge(&challenge).await?;
 

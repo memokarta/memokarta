@@ -11,7 +11,7 @@ use mind_domain::{
     Authorization, Error, OAuthClient, Result as DomainResult, SCOPES, Session,
     check_scopes, id, label,
 };
-use openidconnect::{PkceCodeChallenge, PkceCodeVerifier};
+use oauth2::{PkceCodeChallenge, PkceCodeVerifier};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use url::{Host, Url};
