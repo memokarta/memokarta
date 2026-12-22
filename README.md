@@ -7,6 +7,8 @@ Arrange cards on a canvas, connect ideas, and write documents that link back
 to their sources. An external AI client can read and edit the same material
 through the Model Context Protocol (MCP).
 
+![MIND board showing a frame of movement cards connected to a collection and a comparison document](assets/preview.png)
+
 ## Run locally
 
 Use Rust 1.99, Node.js 24, pnpm 10.28, and `just`. Have a native C toolchain
@@ -109,3 +111,14 @@ bucket with `MIND_S3_BUCKET` and the AWS settings in the environment.
 - `pnpm --dir frontend exec playwright install --only-shell chromium` installs
   the browser for `just e2e`. Leave `MIND_TEST_POSTGRES` unset for in-memory
   SQLite or set it to run the same scenarios against PostgreSQL.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local workflow, verification checks,
+and pull request guidelines. Report security vulnerabilities privately as
+described in [SECURITY.md](SECURITY.md).
+
+## License
+
+MIND is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(`AGPL-3.0-only`).

@@ -1,6 +1,7 @@
 {
   "name": "mind",
   "private": true,
+  "license": "AGPL-3.0-only",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "generate": "buf generate",
