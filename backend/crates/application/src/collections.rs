@@ -5,7 +5,7 @@ use mind_persistence::Store;
 
 use crate::{App, access::access, boards::advance};
 
-fn picked(item: &Item) -> Result<BTreeSet<String>> {
+pub(crate) fn picked(item: &Item) -> Result<BTreeSet<String>> {
     if item.kind != "collection" {
         return Err(Error::Invalid(
             "Expected a collection",
@@ -34,20 +34,19 @@ pub(crate) async fn update_picks(
 
     let mut selected = picked(item)?;
 
-    for entry in add.iter().chain(remove) {
-        let child = store
-            .visible_item(
-                &item.workspace_id,
-                &actor.user().id,
-                entry,
-            )
-            .await?;
+    let targets = add.iter().chain(remove).cloned().collect();
+    let kinds = store
+        .visible_kinds(
+            &item.workspace_id,
+            &actor.user().id,
+            &targets,
+        )
+        .await?;
 
-        if child.kind == "collection" {
-            return Err(Error::Invalid(
-                "Select a card or document",
-            ));
-        }
+    if kinds.iter().any(|kind| kind == "collection") {
+        return Err(Error::Invalid(
+            "Select a card or document",
+        ));
     }
 
     selected.extend(add.iter().cloned());

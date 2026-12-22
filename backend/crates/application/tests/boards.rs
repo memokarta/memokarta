@@ -221,6 +221,34 @@ async fn contract(url: &str) -> Result<()> {
     let (cards, picked) = app.collection(&other, &collection).await?;
 
     assert!(cards.is_empty() && picked.is_empty());
+
+    let history = app.history(&other, &collection).await?;
+
+    assert!(matches!(
+        app.restore(
+            &other,
+            &collection,
+            &history.last().unwrap().id,
+            history[0].version,
+        )
+        .await,
+        Err(Error::Forbidden)
+    ));
+    assert!(matches!(
+        app.edit_collection(
+            &other,
+            &collection,
+            &[note.clone(), org.home.clone()],
+            &[],
+        )
+        .await,
+        Err(Error::Forbidden)
+    ));
+
+    let (unchanged, picked) = app.collection(&author, &collection).await?;
+
+    assert_eq!(unchanged.len(), 1);
+    assert_eq!(picked, [note]);
     assert!(
         app.search(&other, &org.id, &query)
             .await?

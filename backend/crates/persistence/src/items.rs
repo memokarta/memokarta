@@ -121,6 +121,42 @@ impl Store {
         Ok(())
     }
 
+    pub async fn visible_kinds(
+        &mut self,
+        workspace: &str,
+        user: &str,
+        ids: &BTreeSet<String>,
+    ) -> Result<Vec<String>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let query = if self.sqlite {
+            visible!(
+                "SELECT i.kind FROM items i JOIN visible v ON v.id = i.id
+                 WHERE i.id IN (SELECT value FROM json_each($3))"
+            )
+        } else {
+            visible!(
+                "SELECT i.kind FROM items i JOIN visible v ON v.id = i.id
+                 WHERE i.id IN (SELECT jsonb_array_elements_text($3::jsonb))"
+            )
+        };
+        let kinds = sqlx::query_scalar(query)
+            .bind(workspace)
+            .bind(user)
+            .bind(encode(ids)?)
+            .fetch_all(&mut *self.tx)
+            .await
+            .db()?;
+
+        if kinds.len() != ids.len() {
+            return Err(Error::Forbidden);
+        }
+
+        Ok(kinds)
+    }
+
     pub async fn visible_children(
         &mut self,
         board: &Item,
@@ -176,19 +212,22 @@ impl Store {
                 .into_iter()
                 .collect();
 
-        for id in links.difference(&current) {
+        let added = links.difference(&current).cloned().collect();
+
+        self.visible_kinds(
+            &document.workspace_id,
+            user,
+            &added,
+        )
+        .await?;
+
+        for id in &added {
             if id == &document.id {
                 return Err(Error::Invalid(
                     "A document cannot reference itself",
                 ));
             }
 
-            self.visible_item(
-                &document.workspace_id,
-                user,
-                id,
-            )
-            .await?;
             sqlx::query(
                 "INSERT INTO document_links (document_id, item_id) VALUES ($1, $2)",
             )
@@ -570,16 +609,21 @@ impl Store {
             .await
             .db()?;
 
-        for place in layout.placements.values() {
-            sqlx::query(
-                "INSERT INTO placements (board_id, id, item_id) VALUES ($1, $2, $3)",
-            )
-            .bind(board)
-            .bind(&place.id)
-            .bind(&place.item_id)
-            .execute(&mut *self.tx)
-            .await
-            .db()?;
+        if !layout.placements.is_empty() {
+            let query = if self.sqlite {
+                "INSERT INTO placements (board_id, id, item_id)
+                 SELECT $1, key, value ->> 'item_id' FROM json_each($2)"
+            } else {
+                "INSERT INTO placements (board_id, id, item_id)
+                 SELECT $1, key, value ->> 'item_id' FROM jsonb_each($2::jsonb)"
+            };
+
+            sqlx::query(query)
+                .bind(board)
+                .bind(encode(&layout.placements)?)
+                .execute(&mut *self.tx)
+                .await
+                .db()?;
         }
 
         for edge in layout
@@ -614,7 +658,7 @@ impl Store {
         &mut self,
         collection: &Item,
         user: &str,
-        picked: &std::collections::BTreeSet<String>,
+        picked: &BTreeSet<String>,
     ) -> Result<Vec<Item>> {
         let sql = if self.sqlite {
             visible!(

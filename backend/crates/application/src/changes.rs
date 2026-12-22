@@ -227,6 +227,23 @@ impl App {
             .await?;
         }
 
+        let references = changes
+            .place
+            .iter()
+            .map(|place| &place.item_id)
+            .filter(|id| !allowed.contains(*id))
+            .cloned()
+            .collect();
+
+        store
+            .visible_kinds(
+                &board.workspace_id,
+                user,
+                &references,
+            )
+            .await?;
+        allowed.extend(references);
+
         let mut reindex = !changes.remove.is_empty()
             || !changes.connect.is_empty()
             || !changes.disconnect.is_empty();
@@ -258,17 +275,6 @@ impl App {
                 }
             } else {
                 reindex = true;
-            }
-
-            if !allowed.contains(&place.item_id) {
-                store
-                    .visible_item(
-                        &board.workspace_id,
-                        user,
-                        &place.item_id,
-                    )
-                    .await?;
-                allowed.insert(place.item_id.clone());
             }
 
             next.placements.insert(

@@ -1,7 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use mind_collaboration::{apply_text, document_links, initial_text, layout};
-use mind_domain::{Actor, Board, Content, Error, Item, Result, Revision, Search, now};
+use mind_domain::{
+    Actor, Board, Content, Error, Item, Layout, Result, Revision, Search, now,
+};
 use mind_persistence::Store;
 
 use crate::{
@@ -70,6 +72,29 @@ fn check_version(item: &Item, version: u32) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn collect_targets(item: &Item, ids: &mut BTreeSet<String>) -> Result<Option<Layout>> {
+    if item.is_board() {
+        let board = layout(&item.state)?;
+
+        ids.extend(
+            board
+                .placements
+                .values()
+                .map(|p| p.item_id.clone()),
+        );
+
+        return Ok(Some(board));
+    }
+
+    if item.kind == "collection" {
+        ids.extend(crate::collections::picked(
+            item,
+        )?);
+    }
+
+    Ok(None)
 }
 
 async fn update_links(store: &mut Store, item: &Item, actor: &Actor) -> Result<()> {
@@ -296,42 +321,28 @@ impl App {
 
         check_version(&item, version)?;
 
-        if item.is_board() {
+        // A restore may remove current placements as well as reintroduce old ones.
+        let mut targets = BTreeSet::new();
+
+        if item.is_board() || item.kind == "collection" {
             store.load_state(&mut item).await?;
-
-            let current = layout(&item.state)?;
-            let visible: HashSet<_> = store
-                .visible_children(&item, &actor.user().id)
-                .await?
-                .into_iter()
-                .map(|child| child.id)
-                .collect();
-
-            if current
-                .placements
-                .values()
-                .any(|place| !visible.contains(&place.item_id))
-            {
-                return Err(Error::Forbidden);
-            }
+            collect_targets(&item, &mut targets)?;
         }
 
         store.restore_state(&mut item, revision).await?;
         update_links(&mut store, &item, actor).await?;
 
-        if item.is_board() {
-            let previous = layout(&item.state)?;
+        let restored = collect_targets(&item, &mut targets)?;
 
-            for place in previous.placements.values() {
-                store
-                    .visible_item(
-                        &item.workspace_id,
-                        &actor.user().id,
-                        &place.item_id,
-                    )
-                    .await?;
-            }
+        store
+            .visible_kinds(
+                &item.workspace_id,
+                &actor.user().id,
+                &targets,
+            )
+            .await?;
 
+        if let Some(previous) = restored {
             store.index_layout(id, &previous).await?;
         }
 
