@@ -214,14 +214,16 @@ test('a document links to the live card, respects privacy and restores backlinks
   await page.reload()
   await page.locator('.card-reference').click()
   await expect(note).toHaveValue('Garden sketches')
-  await expect(page.getByRole('dialog').getByText('Document')).toBeVisible()
+  await button(page, 'Backlinks').click()
+  await expect(button(page, 'Document')).toBeVisible()
   await note.fill('Garden layout')
   await expect(editor.locator('.card-reference')).toHaveText('Garden layout')
 
   const id = new URL(page.url()).searchParams.get('item')!
 
   await rpc(page, 'BoardService/SetVisibility', { id, visibility: 'private' })
-  await expect(editor.getByText('Unavailable card')).toBeVisible()
+  await expect(editor.getByRole('img', { name: 'Unavailable card' })).toBeVisible()
+  await expect(editor.getByRole('alert')).toContainText('unavailable')
   await expect(editor.getByText('Garden layout')).toHaveCount(0)
 
   const { revisions } = await rpc(page, 'BoardService/GetHistory', { id: doc })

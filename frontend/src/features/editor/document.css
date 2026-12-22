@@ -1,160 +1,7 @@
-[data-slot='sheet-content'].document-sheet {
-  --page-width: 880px;
-  --gutter: 28px;
-  --chrome: color-mix(in srgb, var(--soft) 32%, var(--surface));
-  width: min(800px, 100vw);
-  max-width: none;
-  height: 100dvh;
-  gap: 0;
-  overflow: hidden;
-  border-color: var(--line);
-}
-
-.document-sheet[data-expanded='true'] {
-  width: 100%;
-  border: 0;
-}
-
-.document-head,
-.document-actions,
-.document-identity,
-.document-state,
-.document-warning,
-.document-tools,
 .format-bar,
 .format-history {
   display: flex;
   align-items: center;
-}
-
-.document-head {
-  min-height: 56px;
-  gap: 14px;
-  padding: calc(10px + env(safe-area-inset-top)) 14px 10px var(--gutter);
-  border-bottom: 1px solid var(--line);
-}
-
-.document-identity {
-  gap: 9px;
-}
-
-.document-identity > svg {
-  color: var(--blue);
-  width: 20px;
-  height: 20px;
-}
-
-.document-identity [data-slot='sheet-title'] {
-  font-size: 14px;
-  letter-spacing: -0.02em;
-}
-
-.document-state {
-  gap: 6px;
-  border-left: 1px solid var(--line-strong);
-  padding-left: 16px;
-  color: var(--subtle);
-  font-size: 12px;
-}
-
-.document-state svg {
-  width: 16px;
-  height: 16px;
-}
-
-.document-actions {
-  gap: 4px;
-  margin-left: auto;
-}
-
-.document-actions [data-slot='button'] {
-  height: 34px;
-  font-size: 13px;
-}
-
-.document-actions .document-share {
-  background: var(--blue);
-  color: var(--on-blue);
-  margin-right: 4px;
-  padding-inline: 12px;
-}
-
-.document-actions .document-share:hover {
-  background: color-mix(in srgb, var(--blue) 88%, var(--ink));
-}
-
-.document-expand {
-  color: var(--subtle);
-}
-
-.document-warning {
-  padding: 10px 24px;
-  font-size: 13px;
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.document-warning > span {
-  margin-right: auto;
-}
-
-.document-sheet > .document-scroll {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scroll-padding: 68px 0 42px;
-}
-
-.document-page {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-  width: min(var(--page-width), 100% - var(--gutter) * 2);
-  margin-inline: auto;
-  padding-top: 24px;
-}
-
-.document-title {
-  display: grid;
-  padding-bottom: 14px;
-  font-size: 34px;
-  font-weight: 690;
-  letter-spacing: -0.045em;
-  line-height: 1.21;
-}
-
-.document-title textarea,
-.document-title::after {
-  grid-area: 1 / 1;
-  background: none;
-  padding: 0;
-  font: inherit;
-  line-height: inherit;
-  letter-spacing: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.document-title::after {
-  content: attr(data-value) ' ';
-  visibility: hidden;
-}
-
-.document-title textarea {
-  resize: none;
-  overflow: hidden;
-  outline: none;
-}
-
-.document-title textarea::placeholder {
-  color: color-mix(in srgb, var(--ink) 57%, var(--surface));
 }
 
 .format-bar {
@@ -239,85 +86,6 @@
   pointer-events: none;
 }
 
-.document-footer {
-  border-top: 1px solid var(--line);
-  padding-bottom: env(safe-area-inset-bottom);
-  background: var(--chrome);
-}
-
-.document-tools {
-  gap: 4px;
-  padding: 8px 18px;
-}
-
-.document-tools [data-slot='button'] {
-  padding-inline: 10px;
-  color: var(--subtle);
-  font-size: 13px;
-  height: 34px;
-  gap: 7px;
-}
-
-.document-tools [aria-expanded='true'] {
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow:
-    var(--field-shadow),
-    inset 0 0 0 1px var(--line);
-}
-
-.document-badge {
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  line-height: 1;
-  min-width: 18px;
-  height: 18px;
-  padding-inline: 4px;
-  font-weight: 600;
-  color: var(--ink);
-  background: var(--line);
-  border-radius: 6px;
-}
-
-.document-count {
-  margin-left: auto;
-  color: var(--subtle);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.document-drawer {
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-  max-height: min(42dvh, 440px);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.document-tools-inner {
-  width: min(var(--page-width), 100% - 2 * var(--gutter));
-  margin-inline: auto;
-  padding: 16px 0 20px;
-}
-
-.document-tools-inner > button.between {
-  padding: 9px 10px;
-  margin: -4px -10px;
-  border-radius: 8px;
-}
-
-.document-tools-inner > button.between:hover {
-  background: var(--soft);
-}
-
-@media (max-width: 800px) {
-  .document-head .document-expand {
-    display: none;
-  }
-}
-
 @media (min-width: 621px) {
   [data-slot].format-compact {
     display: none;
@@ -325,56 +93,8 @@
 }
 
 @media (max-width: 620px) {
-  [data-slot='sheet-content'].document-sheet {
-    --gutter: 16px;
-    border: 0;
-  }
-
-  .document-head {
-    min-height: 56px;
-    padding: calc(9px + env(safe-area-inset-top)) 10px 9px 16px;
-    gap: 8px;
-  }
-
-  .document-identity {
-    gap: 6px;
-  }
-
-  .document-state {
-    border: 0;
-    padding-left: 0;
-    gap: 4px;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .document-actions {
-    gap: 2px;
-  }
-
-  .document-actions [data-slot='button'] {
-    min-width: 36px;
-    height: 36px;
-    padding: 0;
-  }
-
-  .document-actions .document-share {
-    padding-inline: 10px;
-  }
-
-  .format-bar .format-wide,
-  .document-tools .section-close {
+  .format-bar .format-wide {
     display: none;
-  }
-
-  .document-title {
-    padding-bottom: 12px;
-    font-size: 29px;
-    letter-spacing: -0.035em;
-  }
-
-  .document-page {
-    padding-top: 18px;
   }
 
   .format-bar [data-slot='button'] {
@@ -390,36 +110,13 @@
     margin: 0 4px;
   }
 
-  .document-tools {
-    gap: 0;
-    padding: 9px 12px;
-  }
-
-  .document-tools [data-slot='button'] {
-    padding-inline: 8px;
-    font-size: 12px;
-    gap: 5px;
-    height: 38px;
-  }
-
   .prose-body {
     font-size: 16px;
     padding-top: 14px;
   }
 }
 
-@media (max-width: 470px) {
-  .document-tools button > svg {
-    display: none;
-  }
-}
-
 @media (max-width: 389px) {
-  .document-identity [data-slot='sheet-title'],
-  .document-count {
-    display: none;
-  }
-
   .format-bar [data-slot='button'] {
     width: 34px;
   }

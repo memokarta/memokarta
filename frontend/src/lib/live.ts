@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { cache, refreshBoard } from './api'
+import { useText } from './locale'
+import { dismiss, warn } from './notice'
 
 type SyncMessage = {
   type: 'sync'
@@ -76,11 +78,37 @@ export function liveSocket(
   }
 }
 
+export function useOfflineWarning(offline: boolean) {
+  const t = useText()
+
+  useEffect(() => {
+    if (!offline) return
+
+    let id: number | undefined
+    const timer = window.setTimeout(() => {
+      id = warn(
+        t(
+          'Live updates are paused. Keep this tab open to sync changes.',
+          'Обновления приостановлены. Оставьте вкладку открытой для синхронизации.',
+        ),
+      )
+    }, 2500)
+
+    return () => {
+      window.clearTimeout(timer)
+
+      if (id) dismiss(id)
+    }
+  }, [offline, t])
+}
+
 export function usePresence(board: string, enabled: boolean) {
   const connection = useRef<ReturnType<typeof liveSocket> | null>(null)
   const last = useRef(0)
   const [peers, setPeers] = useState<Map<string, Cursor>>(() => new Map())
   const [connected, setConnected] = useState(false)
+
+  useOfflineWarning(enabled && !connected)
 
   useEffect(() => {
     if (!enabled) return

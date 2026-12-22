@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { useMutation } from '@tanstack/react-query'
-import type { GetItemResponse, Item } from '@/gen/mind/v1/board_pb'
-import { boardApi, cache, refreshBoard } from '@/lib/api'
+import type { Item } from '@/gen/mind/v1/board_pb'
+import { boardApi, rememberItem, refreshBoard } from '@/lib/api'
 
 type Draft = { base: string; value: string }
 
 class TitleConflict extends Error {
   constructor(readonly current: Item) {
-    super('Document was renamed')
+    super('Item was renamed')
   }
 }
 
@@ -31,15 +31,7 @@ async function rename(id: string, draft: Draft) {
   return result.item!
 }
 
-function remember(item: Item) {
-  cache.setQueryData<GetItemResponse>(['item', item.id], (previous) =>
-    previous && previous.item!.version <= item.version
-      ? { ...previous, item }
-      : previous,
-  )
-}
-
-export function useDocumentTitle(item: Item, boardId: string) {
+export function useItemTitle(item: Item, boardId: string) {
   const [draft, setDraft] = useState<Draft>()
   const [afterSave, setAfterSave] = useState<() => void>()
   const title = item.content!.title
@@ -52,7 +44,7 @@ export function useDocumentTitle(item: Item, boardId: string) {
       reason.code === Code.Aborted,
     retryDelay: 0,
     onSuccess(saved, next) {
-      remember(saved)
+      rememberItem(saved, boardId)
       void refreshBoard(boardId)
       setDraft((current) =>
         current && current.value !== next.value
@@ -63,7 +55,7 @@ export function useDocumentTitle(item: Item, boardId: string) {
     onError(reason) {
       setAfterSave(undefined)
 
-      if (reason instanceof TitleConflict) remember(reason.current)
+      if (reason instanceof TitleConflict) rememberItem(reason.current, boardId)
     },
   })
   const saving = !!draft || isPending

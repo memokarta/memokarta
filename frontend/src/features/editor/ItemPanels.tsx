@@ -1,13 +1,21 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronRight, Plus, RotateCcw, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import {
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Plus,
+  RotateCcw,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { QueryPlaceholder } from '@/components/Shimmer'
 import { IconButton } from '@/components/kit'
 import type { Item, Content } from '@/gen/mind/v1/board_pb'
-import { boardApi } from '@/lib/api'
-import { describe, notify, report } from '@/lib/notice'
+import { boardApi, rememberItem } from '@/lib/api'
+import { notify, report, warn } from '@/lib/notice'
 import { useText } from '@/lib/locale'
-import { colors, kindName, title } from '../board/model'
+import { colors, kinds, title, type Kind } from '../board/model'
 
 export function RevisionList({
   id,
@@ -22,71 +30,102 @@ export function RevisionList({
 }) {
   const t = useText()
   const revisions = useQuery({
-    queryKey: ['history', id, version],
-    gcTime: 0,
+    queryKey: ['history', id],
     queryFn: () => boardApi.getHistory({ id }),
     staleTime: 0,
   })
 
-  async function restore(revisionId: string) {
-    if (
-      !confirm(
-        t(
-          'Restore this revision for everyone?',
-          'Восстановить эту версию для всех?',
-        ),
-      )
-    )
-      return
+  const current = revisions.data?.revisions[0]?.version
+  const { refetch } = revisions
+  const restore = useMutation({
+    mutationFn: (revisionId: string) =>
+      boardApi.restore({ id, revisionId, version: current }),
+    onSuccess() {
+      refresh()
+      void refetch()
+    },
+    onError: report,
+  })
 
-    await boardApi.restore({
-      id,
-      revisionId,
-      version: revisions.data!.revisions[0].version,
-    })
-    refresh()
-    await revisions.refetch()
-  }
+  useEffect(() => {
+    if (version && current && version > current) void refetch()
+  }, [version, current, refetch])
 
-  if (revisions.error) return <p role="alert">{describe(revisions.error, t)}</p>
-  if (!revisions.data)
-    return <p className="hint">{t('Loading…', 'Загрузка…')}</p>
+  if (!revisions.data) return <QueryPlaceholder query={revisions} />
+
+  const date = new Intl.DateTimeFormat(t('en', 'ru'), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
 
   return (
-    <div className="stack">
+    <ol className="revision-list">
       {revisions.data.revisions.map((revision, index) => (
-        <div key={revision.id} className="between">
+        <li key={revision.id} className="between">
           <div className="min-w-0">
-            <p className="truncate font-medium">
-              {revision.actor} · v{revision.version}
-            </p>
-            <small>{new Date(revision.createdAt).toLocaleString()}</small>
-            <p className="hint line-clamp-2">{revision.preview}</p>
+            <div className="row">
+              <p className="truncate font-medium">
+                {revision.actor} · v{revision.version}
+              </p>
+              {index === 0 && (
+                <small className="revision-current">
+                  {t('Current', 'Текущая')}
+                </small>
+              )}
+            </div>
+            <small>{date.format(revision.createdAt)}</small>
+            {revision.preview && (
+              <p className="hint line-clamp-2">{revision.preview}</p>
+            )}
           </div>
           {editable && index > 0 && (
             <IconButton
               label={t('Restore', 'Восстановить')}
-              onClick={() => void restore(revision.id).catch(report)}
+              disabled={restore.isPending || revisions.isFetching}
+              aria-busy={restore.isPending && restore.variables === revision.id}
+              onClick={() => {
+                if (
+                  confirm(
+                    t(
+                      'Restore this revision for everyone?',
+                      'Восстановить эту версию для всех?',
+                    ),
+                  )
+                ) {
+                  restore.mutate(revision.id)
+                }
+              }}
             >
               <RotateCcw />
             </IconButton>
           )}
-        </div>
+        </li>
       ))}
-    </div>
+    </ol>
   )
 }
 
 export function Details({
   item,
+  boardId,
   refresh,
   editable,
 }: {
   item: Item
+  boardId: string
   refresh: () => void
   editable: boolean
 }) {
   const t = useText()
+  const swatchNames = {
+    paper: t('Paper', 'Бумага'),
+    lemon: t('Lemon', 'Лимонный'),
+    sky: t('Sky', 'Голубой'),
+    lime: t('Lime', 'Салатовый'),
+    coral: t('Coral', 'Коралловый'),
+    rose: t('Rose', 'Розовый'),
+    ink: t('Ink', 'Чернильный'),
+  }
   const [initial] = useState(item.content!)
   const [draft, setDraft] = useState(initial)
   const [tags, setTags] = useState(draft.tags.join(', '))
@@ -111,7 +150,6 @@ export function Details({
       const latest = current.content!
 
       if (
-        (item.kind !== 'document' && initial.title !== latest.title) ||
         initial.color !== latest.color ||
         initial.url !== latest.url ||
         JSON.stringify(initial.tags) !== JSON.stringify(latest.tags) ||
@@ -119,7 +157,7 @@ export function Details({
           JSON.stringify(latest.properties) ||
         (!textLive && initial.text !== latest.text)
       ) {
-        notify(
+        warn(
           t(
             'The details changed. Reopen this card before saving.',
             'Данные изменились. Откройте карточку заново.',
@@ -136,12 +174,12 @@ export function Details({
       if (item.kind === 'shape')
         properties.shape = draft.properties.shape || 'ellipse'
 
-      await boardApi.updateItem({
+      const { item: saved } = await boardApi.updateItem({
         id: item.id,
         version: current.version,
         content: {
           ...draft,
-          title: item.kind === 'document' ? latest.title : draft.title,
+          title: latest.title,
           text: textLive ? latest.text : draft.text,
           properties,
           tags: Array.from(
@@ -154,6 +192,7 @@ export function Details({
           ),
         },
       })
+      rememberItem(saved!, boardId)
       notify(t('Details saved', 'Данные сохранены'))
       refresh()
     } catch (error) {
@@ -165,23 +204,12 @@ export function Details({
 
   return (
     <form
-      className="stack"
+      className="item-fields stack"
       onSubmit={(event) => {
         event.preventDefault()
         void save()
       }}
     >
-      {item.kind !== 'document' && (
-        <label className="field">
-          {t('Title', 'Название')}
-          <input
-            value={draft.title}
-            placeholder={kindName(item.kind, t)}
-            readOnly={!editable}
-            onChange={(event) => set('title', event.target.value)}
-          />
-        </label>
-      )}
       {!textLive && ['bookmark', 'collection'].includes(item.kind) && (
         <label className="field">
           {t('Description', 'Описание')}
@@ -207,50 +235,60 @@ export function Details({
         </select>
       )}
       {editable && !['image', 'text'].includes(item.kind) && (
-        <div className="swatches">
-          {colors.map((color) => (
-            <button
-              key={color}
-              type="button"
-              data-color={color}
-              className="swatch"
-              aria-label={color}
-              aria-pressed={draft.color === color}
-              onClick={() => set('color', color)}
-            />
-          ))}
-        </div>
+        <fieldset className="item-colors">
+          <legend>{t('Card color', 'Цвет карточки')}</legend>
+          <div className="swatches">
+            {colors.map((color) => (
+              <button
+                key={color}
+                type="button"
+                data-color={color}
+                className="swatch"
+                aria-label={swatchNames[color]}
+                aria-pressed={draft.color === color}
+                onClick={() => set('color', color)}
+              >
+                {draft.color === color && <Check size={15} strokeWidth={2.6} />}
+              </button>
+            ))}
+          </div>
+        </fieldset>
       )}
-      <label className="field">
-        {t('Source link', 'Источник')}
-        <input
-          type="url"
-          placeholder="https://"
-          value={draft.url}
-          readOnly={!editable}
-          onChange={(event) => set('url', event.target.value)}
-        />
-      </label>
-      {item.content!.url && (
-        <a
-          className="row text-primary"
-          href={item.content!.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {t('Open source', 'Открыть источник')}
-          <ArrowUpRight size={16} />
-        </a>
-      )}
+      <div className="row items-end">
+        <label className="field flex-1">
+          {t('Source link', 'Источник')}
+          <input
+            type="url"
+            placeholder="https://"
+            value={draft.url}
+            readOnly={!editable}
+            onChange={(event) => set('url', event.target.value)}
+          />
+        </label>
+        {item.content!.url && (
+          <Button size="icon" variant="outline" asChild>
+            <a
+              aria-label={t('Open source', 'Открыть источник')}
+              href={item.content!.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ArrowUpRight />
+            </a>
+          </Button>
+        )}
+      </div>
       <label className="field">
         {item.kind === 'collection'
           ? t(
               'Also include cards tagged with any of these tags',
               'Также показывать карточки с этими тегами',
             )
-          : t('Tags separated by commas', 'Теги через запятую')}
+          : t('Tags', 'Теги')}
         <input
           value={tags}
+          aria-label={t('Tags separated by commas', 'Теги через запятую')}
+          placeholder={t('Separate with commas', 'Через запятую')}
           readOnly={!editable}
           onChange={(event) => setTags(event.target.value)}
         />
@@ -297,22 +335,31 @@ export function Details({
               )}
             </div>
           ))}
-          {editable && (
+        </>
+      )}
+      {editable && (
+        <div className="row flex-wrap">
+          {structured && (
             <Button
               type="button"
-              variant="outline"
+              size="sm"
+              variant="ghost"
               onClick={() => setFields([...fields, ['', '']])}
             >
               <Plus />
               {t('Add property', 'Добавить свойство')}
             </Button>
           )}
-        </>
-      )}
-      {editable && (
-        <Button type="submit" disabled={saving}>
-          {t('Save details', 'Сохранить данные')}
-        </Button>
+          <Button
+            type="submit"
+            size="sm"
+            className="ml-auto"
+            disabled={saving}
+            aria-busy={saving}
+          >
+            {t('Save details', 'Сохранить данные')}
+          </Button>
+        </div>
       )}
     </form>
   )
@@ -327,19 +374,35 @@ export function Backlinks({
 }) {
   const t = useText()
 
+  if (!references.length) {
+    return (
+      <p className="hint">
+        {t('No backlinks yet.', 'Обратных ссылок пока нет.')}
+      </p>
+    )
+  }
+
   return (
-    <>
-      <h3>{t('Referenced by', 'Обратные ссылки')}</h3>
-      {references.map((reference) => (
-        <button
-          key={reference.id}
-          className="between"
-          onClick={() => open(reference)}
-        >
-          <span className="truncate">{title(reference, t)}</span>
-          <ChevronRight size={15} />
-        </button>
-      ))}
-    </>
+    <div className="backlink-list">
+      {references.map((reference) => {
+        const Icon = (kinds[reference.kind as Kind] ?? kinds.record).icon
+
+        return (
+          <button
+            key={reference.id}
+            className="row"
+            onClick={() => open(reference)}
+          >
+            <Icon size={16} />
+            <span className="truncate">
+              {reference.kind === 'note' && !reference.content?.title
+                ? reference.content?.text.split('\n')[0] || title(reference, t)
+                : title(reference, t)}
+            </span>
+            <ChevronRight size={15} className="ml-auto" />
+          </button>
+        )
+      })}
+    </div>
   )
 }

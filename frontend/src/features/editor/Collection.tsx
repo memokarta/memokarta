@@ -1,10 +1,11 @@
 import { useDeferredValue, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { Check, Plus, Tag, X } from 'lucide-react'
+import { QueryPlaceholder } from '@/components/Shimmer'
 import { IconButton } from '@/components/kit'
 import { Button } from '@/components/ui/button'
-import type { Item } from '@/gen/mind/v1/board_pb'
-import { boardApi } from '@/lib/api'
+import type { GetCollectionResponse, Item } from '@/gen/mind/v1/board_pb'
+import { boardApi, cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
 import { kindName, kinds, type Kind } from '../board/model'
@@ -20,11 +21,11 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
   const t = useText()
   const [adding, setAdding] = useState(false)
   const [filter, setFilter] = useState('')
-  const [picked, select] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
+  const [picked, select] = useState<Item[]>([])
   const query = useDeferredValue(filter)
-  const { data, refetch, error } = useQuery({
-    queryKey: ['collection', item.id, item.version],
+  const queryKey = ['collection', item.id]
+  const collection = useQuery({
+    queryKey,
     queryFn: () => boardApi.getCollection({ id: item.id }),
     staleTime: 0,
   })
@@ -33,7 +34,56 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
     queryFn: () => boardApi.search({ workspaceId, query }),
     enabled: adding,
     staleTime: 0,
+    placeholderData: keepPreviousData,
   })
+  const edit = useMutation({
+    mutationFn: ({ add, remove }: { add: Item[]; remove: string[] }) =>
+      boardApi.editCollection({
+        id: item.id,
+        add: add.map((entry) => entry.id),
+        remove,
+      }),
+    async onMutate({ add, remove }) {
+      await cache.cancelQueries({ queryKey })
+
+      const before = cache.getQueryData<GetCollectionResponse>(queryKey)
+
+      cache.setQueryData<GetCollectionResponse>(
+        queryKey,
+        (current) =>
+          current && {
+            ...current,
+            items: [
+              ...current.items.filter((entry) => !remove.includes(entry.id)),
+              ...add.filter(
+                (entry) => !current.items.some((i) => i.id === entry.id),
+              ),
+            ],
+            picked: [
+              ...current.picked.filter((id) => !remove.includes(id)),
+              ...add.map((entry) => entry.id),
+            ],
+          },
+      )
+      setAdding(false)
+
+      return before
+    },
+    onSuccess() {
+      select([])
+      setFilter('')
+    },
+    onError(error, { add }, before) {
+      cache.setQueryData<GetCollectionResponse>(
+        queryKey,
+        (current) => current && before,
+      )
+      setAdding(add.length > 0)
+      report(error)
+    },
+    onSettled: () => cache.invalidateQueries({ queryKey }),
+  })
+  const { data } = collection
   const items = data?.items ?? []
   const candidates =
     results.data?.items.filter(
@@ -51,32 +101,13 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
     ),
   ).slice(0, 8)
 
-  async function edit(add: string[], remove: string[]) {
-    setBusy(true)
-
-    try {
-      await boardApi.editCollection({ id: item.id, add, remove })
-      await refetch()
-      select([])
-      setAdding(false)
-      setFilter('')
-    } catch (error) {
-      report(error)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   function name(entry: Item) {
     return (
       entry.content!.title || entry.content!.text || kindName(entry.kind, t)
     )
   }
 
-  if (error)
-    return (
-      <Button onClick={() => void refetch()}>{t('Retry', 'Повторить')}</Button>
-    )
+  if (!data) return <QueryPlaceholder query={collection} />
 
   if (adding)
     return (
@@ -88,7 +119,8 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
-        <div className="max-h-72 overflow-auto">
+        <div className="max-h-72 overflow-auto" aria-busy={results.isFetching}>
+          <QueryPlaceholder query={results} />
           {candidates.map((entry) => (
             <label
               key={entry.id}
@@ -96,12 +128,12 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
             >
               <input
                 type="checkbox"
-                checked={picked.includes(entry.id)}
+                checked={picked.some((pick) => pick.id === entry.id)}
                 onChange={(event) => {
                   select(
                     event.target.checked
-                      ? [...picked, entry.id]
-                      : picked.filter((id) => id !== entry.id),
+                      ? [...picked, entry]
+                      : picked.filter((pick) => pick.id !== entry.id),
                   )
                 }}
               />
@@ -109,7 +141,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
               <small>{kindName(entry.kind, t)}</small>
             </label>
           ))}
-          {!candidates.length && !results.isPending && (
+          {!candidates.length && results.data && !results.isPlaceholderData && (
             <p className="hint p-4">
               {t('No other cards found.', 'Других карточек нет.')}
             </p>
@@ -127,8 +159,8 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
           </Button>
           <Button
             className="flex-1"
-            disabled={busy || !picked.length}
-            onClick={() => void edit(picked, [])}
+            disabled={edit.isPending || !picked.length}
+            onClick={() => edit.mutate({ add: picked, remove: [] })}
           >
             <Check />
             {t('Add', 'Добавить')} ({picked.length})
@@ -144,7 +176,7 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
           {t('Items', 'Объекты')} · {items.length}
         </small>
         {editable && (
-          <Button onClick={() => setAdding(true)}>
+          <Button disabled={edit.isPending} onClick={() => setAdding(true)}>
             <Plus />
             {t('Add cards', 'Добавить карточки')}
           </Button>
@@ -188,15 +220,17 @@ export function Collection({ item, workspaceId, editable, open }: Props) {
                       <td key={field}>{entry.content!.properties[field]}</td>
                     ))}
                     <td>
-                      {data?.picked.includes(entry.id) ? (
+                      {data.picked.includes(entry.id) ? (
                         editable && (
                           <IconButton
                             label={t(
                               'Remove from collection',
                               'Исключить из коллекции',
                             )}
-                            disabled={busy}
-                            onClick={() => void edit([], [entry.id])}
+                            disabled={edit.isPending}
+                            onClick={() =>
+                              edit.mutate({ add: [], remove: [entry.id] })
+                            }
                           >
                             <X />
                           </IconButton>

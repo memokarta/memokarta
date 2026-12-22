@@ -2,7 +2,12 @@ import { createClient } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { McpService } from '@/gen/mind/v1/mcp_pb'
-import { BoardService } from '@/gen/mind/v1/board_pb'
+import {
+  BoardService,
+  type Board,
+  type GetItemResponse,
+  type Item,
+} from '@/gen/mind/v1/board_pb'
 import {
   WorkspaceService,
   type GetSessionResponse,
@@ -78,6 +83,29 @@ export function useSession() {
 
 export function refreshSession() {
   return cache.invalidateQueries({ queryKey: ['session'] })
+}
+
+export function rememberItem(item: Item, boardId: string) {
+  function replace(current: Item) {
+    return current.id === item.id && current.version <= item.version
+      ? item
+      : current
+  }
+
+  cache.setQueryData<GetItemResponse>(['item', item.id], (previous) =>
+    previous?.item && previous.item.epoch === item.epoch
+      ? { ...previous, item: replace(previous.item) }
+      : previous,
+  )
+  cache.setQueryData<Board>(
+    ['board', boardId],
+    (previous) =>
+      previous && {
+        ...previous,
+        board: replace(previous.board!),
+        items: previous.items.map(replace),
+      },
+  )
 }
 
 export function refreshBoard(id: string) {

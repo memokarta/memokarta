@@ -118,6 +118,7 @@ export function synchronize(
       } else if (event.type === 'unavailable') {
         blocked = true
         setStatus('unavailable')
+        void cache.invalidateQueries({ queryKey: ['item', id] })
       }
     },
     (connected) => {

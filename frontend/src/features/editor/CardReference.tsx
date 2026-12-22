@@ -5,7 +5,9 @@ import {
   type NodeViewProps,
 } from '@tiptap/react'
 import { useQuery } from '@tanstack/react-query'
+import { LockKeyhole } from 'lucide-react'
 import { Link } from 'react-router'
+import { Shimmer } from '@/components/Shimmer'
 import { boardApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { kinds, type Kind, title } from '../board/model'
@@ -13,17 +15,29 @@ import { kinds, type Kind, title } from '../board/model'
 function Reference({ node }: NodeViewProps) {
   const t = useText()
   const id = node.attrs.itemId as string
-  const { data, error, isPending } = useQuery({
+  const { data, isPending } = useQuery({
     queryKey: ['reference', id],
     queryFn: async () => (await boardApi.getItem({ id })).item,
     staleTime: 0,
     gcTime: 0,
   })
 
-  if (!data || error) {
+  if (!data) {
     return (
       <NodeViewWrapper as="span" contentEditable={false}>
-        {isPending ? '…' : t('Unavailable card', 'Карточка недоступна')}
+        {isPending ? (
+          <span className="inline-block w-24" aria-busy="true">
+            <Shimmer className="h-4" />
+          </span>
+        ) : (
+          <span
+            className="card-reference"
+            aria-label={t('Unavailable card', 'Карточка недоступна')}
+            role="img"
+          >
+            <LockKeyhole size={15} />
+          </span>
+        )}
       </NodeViewWrapper>
     )
   }

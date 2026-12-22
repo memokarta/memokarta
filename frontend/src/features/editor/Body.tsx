@@ -1,17 +1,24 @@
-import { useState, useEffect, useSyncExternalStore } from 'react'
+import { useState, useEffect, useSyncExternalStore, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import type * as Y from 'yjs'
 import { useQuery } from '@tanstack/react-query'
 import type { Item } from '@/gen/mind/v1/board_pb'
+import { Button } from '@/components/ui/button'
+import { Shimmer } from '@/components/Shimmer'
 import { boardApi } from '@/lib/api'
+import { ActionSnackbar } from '@/lib/notice'
+import { useOfflineWarning } from '@/lib/live'
 import { useText } from '@/lib/locale'
 import { documentFrom, patchText, synchronize, type SyncStatus } from './crdt'
 
-function PlainText({
+export function PlainText({
+  inputRef,
   doc,
   editable,
   checklist,
   finish,
 }: {
+  inputRef?: Ref<HTMLTextAreaElement>
   doc: Y.Doc
   editable: boolean
   checklist: boolean
@@ -30,6 +37,7 @@ function PlainText({
 
   return (
     <textarea
+      ref={inputRef}
       rows={8}
       className="nodrag nowheel nopan"
       autoFocus={!!finish || editable}
@@ -48,9 +56,11 @@ function PlainText({
         }
       }}
       placeholder={
-        checklist
-          ? t('One task per line', 'Каждая задача с новой строки')
-          : t('Write here…', 'Напишите здесь…')
+        !editable
+          ? t('No text yet.', 'Текста пока нет.')
+          : checklist
+            ? t('One task per line', 'Каждая задача с новой строки')
+            : t('Write here…', 'Напишите здесь…')
       }
       value={value}
       aria-label={t('Card text', 'Текст карточки')}
@@ -65,7 +75,7 @@ type Props = {
   state: Uint8Array
   editable: boolean
   reload: () => void
-  finish?: () => void
+  finish: () => void
 }
 
 export function useLiveText({
@@ -76,6 +86,8 @@ export function useLiveText({
   const t = useText()
   const [doc] = useState(() => documentFrom(state))
   const [status, setStatus] = useState<SyncStatus>('saved')
+
+  useOfflineWarning(status === 'offline')
 
   useEffect(
     () =>
@@ -89,22 +101,20 @@ export function useLiveText({
     [doc, item.id, item.epoch, editable],
   )
 
-  const messages = {
-    saved: t('Saved', 'Сохранено'),
-    saving: t('Saving…', 'Сохранение…'),
-    offline: t('Reconnecting…', 'Восстанавливаем соединение…'),
-    replaced: t(
-      'A newer version replaced this text. Reload to continue.',
-      'Текст заменён. Обновите, чтобы продолжить.',
-    ),
-    unavailable: t('Editing session ended.', 'Сеанс редактирования завершён.'),
-  }
-  const enabled = editable && status !== 'replaced' && status !== 'unavailable'
+  const message =
+    status === 'replaced'
+      ? t(
+          'A newer version replaced this text. Reload to continue.',
+          'Текст заменён. Обновите, чтобы продолжить.',
+        )
+      : status === 'unavailable'
+        ? t('Editing session ended.', 'Сеанс редактирования завершён.')
+        : undefined
 
-  return { doc, status, message: messages[status], enabled }
+  return { doc, status, message, enabled: editable && !message }
 }
 
-export function Body({ item, state, editable, reload, finish }: Props) {
+function InlineBody({ item, state, editable, reload, finish }: Props) {
   const t = useText()
   const { doc, status, message, enabled } = useLiveText({
     item,
@@ -116,20 +126,25 @@ export function Body({ item, state, editable, reload, finish }: Props) {
     <div className="stack gap-2">
       <PlainText
         doc={doc}
-        finish={finish}
+        finish={message ? undefined : finish}
         editable={enabled}
         checklist={item.kind === 'checklist'}
       />
-      {(!finish || status !== 'saved') && (
-        <small className="between">
-          <span>{message}</span>
-          {!enabled && editable && (
-            <button className="text-primary" onClick={reload}>
-              {t('Reload', 'Обновить')}
-            </button>
-          )}
-        </small>
-      )}
+      {status === 'saving' && <Shimmer className="h-1 w-12" />}
+      {message &&
+        createPortal(
+          <div className="snackbars">
+            <ActionSnackbar message={message}>
+              <Button size="sm" variant="ghost" onClick={finish}>
+                {t('Close', 'Закрыть')}
+              </Button>
+              <Button size="sm" onClick={reload}>
+                {t('Reload', 'Обновить')}
+              </Button>
+            </ActionSnackbar>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
@@ -144,13 +159,21 @@ export function InlineText({ id, finish }: { id: string; finish: () => void }) {
     refetchOnWindowFocus: false,
   })
 
-  if (query.error)
-    return <button onClick={finish}>{t('Close', 'Закрыть')}</button>
-  if (!query.data?.item) return <span>…</span>
+  if (!query.data?.item) {
+    return query.isPending ? (
+      <div className="stack gap-3" aria-busy="true">
+        <Shimmer className="h-3 w-2/3" />
+        <Shimmer className="h-3 w-full" />
+      </div>
+    ) : (
+      <button onClick={finish}>{t('Close', 'Закрыть')}</button>
+    )
+  }
 
   return (
     <div className="inline-edit">
-      <Body
+      <InlineBody
+        key={query.data.item.epoch}
         item={query.data.item}
         state={query.data.state}
         editable
