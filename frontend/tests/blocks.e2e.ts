@@ -198,7 +198,7 @@ test('create, edit and reorder list rows and columns without a placement dialog'
     await page.getByRole('menuitem', { name: kind, exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    if (kind !== 'Tabs') {
+    if (kind !== 'Navigation') {
       await page.getByLabel('Name', { exact: true }).press('Escape')
     }
 
@@ -234,7 +234,7 @@ test('create, edit and reorder list rows and columns without a placement dialog'
   await sheet.getByLabel('Row label').last().fill('Release on Friday')
   await save()
   await expect(page.locator('.kind-columns li')).toHaveText(['Design', 'Release on Friday'])
-  await place('Tabs')
+  await place('Navigation')
   await sheet.getByRole('button', { name: 'Add a tab' }).click()
   await page.getByRole('button', { name: 'Home Board' }).click()
   await page.getByLabel('Tab name').fill('Workspace')
@@ -243,4 +243,56 @@ test('create, edit and reorder list rows and columns without a placement dialog'
   await expect(page.locator('.block-tabs [aria-current]')).toHaveText('Workspace')
   await expect(page.locator('.kind-list li')).toHaveCount(2)
   await expect(page.locator('.kind-columns section')).toHaveCount(2)
+})
+
+test('drop a toolbar card into a local tab, rename the tab and drag the card back out', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+  await button(page, 'More tools').click()
+  await page.getByRole('menuitem', { name: 'Tabbed frame' }).click()
+
+  const area = page.getByRole('tabpanel', { name: 'Tab 1' })
+  const rect = (await area.boundingBox())!
+
+  await button(page, 'Note').hover()
+  await page.mouse.down()
+  await page.mouse.move(
+    rect.x + rect.width * 0.4,
+    rect.y + rect.height / 2,
+    { steps: 8 },
+  )
+  await page.mouse.up()
+
+  const body = page.getByLabel('Card text')
+  const note = page.locator('.kind-note')
+  const first = page.getByRole('tab', { name: 'Tab 1' })
+  const second = page.getByRole('tab', { name: 'Tab 2' })
+
+  await body.fill('My first note')
+  await body.blur()
+  await second.click()
+  await expect(note).toHaveCount(0)
+  await first.dblclick()
+  await page.getByLabel('Tab name').fill('Review')
+  await page.getByLabel('Tab name').press('Enter')
+  await expect(note).toHaveText('My first note')
+  await expect(page.getByRole('tabpanel', { name: 'Review' })).toBeVisible()
+  await button(page, 'Tab options').click()
+  await page.getByRole('menuitem', { name: 'Remove tab' }).click()
+  await expect(page.getByRole('alert')).toContainText('Move cards out')
+  await note.hover()
+  await page.mouse.down()
+  await page.mouse.move(
+    158,
+    368,
+    { steps: 9 },
+  )
+  await page.mouse.up()
+  await second.click()
+  await expect(note).toBeVisible()
+  await page.reload()
+  await second.click()
+  await expect(note).toHaveText('My first note')
 })

@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
 import { cardHandles, type CardNode } from './Card'
 import { displayOf, type Port } from './blocks'
+import { selectedTab } from './tabView'
 import { inlineField } from './model'
 import type { useCanvas } from './useCanvas'
 
@@ -15,6 +16,8 @@ type View = {
   selected: boolean
   editing?: CardNode['data']['editing']
   ports?: Port[]
+  currentTab?: string
+  members?: string
   highlight?: string
   share?: string
   delta?: Partial<Placement>
@@ -38,7 +41,9 @@ function nodeFactory(current: () => Actions) {
       prior.share === share &&
       prior.editing === editing &&
       prior.highlight === highlight &&
-      prior.ports === view.ports
+      prior.ports === view.ports &&
+      prior.currentTab === view.currentTab &&
+      prior.members === view.members
     const sameSize = previous?.width === width && previous.height === height
 
     if (
@@ -67,7 +72,7 @@ function nodeFactory(current: () => Actions) {
             height,
             view.ports,
           ),
-      zIndex: place.layer,
+      zIndex: place.tabs.length ? -1 : place.layer,
       ariaLabel: item.content?.title || item.kind,
       selected,
       data: sameData
@@ -80,6 +85,10 @@ function nodeFactory(current: () => Actions) {
             editing,
             highlight,
             ports: view.ports,
+            currentTab: view.currentTab,
+            members: view.members,
+            switchTab: (id) => current().canvas.switchTab(place.id, id),
+            setTabs: (tabs) => current().canvas.commit({ place: [{ ...place, tabs }] }),
             inspect() {
               if (!item.version) return
 
@@ -139,7 +148,7 @@ export function useCardNodes({
 }) {
   const current = useCurrentActions({ canvas, open })
   const node = useMemo(() => nodeFactory(current), [current])
-  const { items, active, moving, editing } = canvas
+  const { items, active, moving, editing, members, tabs } = canvas
 
   return useMemo(() => {
     const nodes: CardNode[] = []
@@ -162,6 +171,8 @@ export function useCardNodes({
               : undefined,
           highlight: highlights.get(place.id),
           ports: ports.get(place.id),
+          currentTab: place.tabs.length ? selectedTab(place, tabs) : undefined,
+          members: members.get(place.id),
           delta: moving[place.id],
         }),
       )
@@ -177,6 +188,8 @@ export function useCardNodes({
     moving,
     highlights,
     ports,
+    members,
+    tabs,
     share,
     node,
   ])

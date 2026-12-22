@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use mind_collaboration::{from_markdown, initial_text, layout, save_layout};
 use mind_domain::{
@@ -161,7 +161,11 @@ async fn create(
     Ok(item)
 }
 
-fn verify_group(layout: &Layout, id: &str, visible: &HashSet<String>) -> Result<()> {
+fn verify_group(
+    layout: &Layout,
+    id: &str,
+    visible: &BTreeMap<String, String>,
+) -> Result<()> {
     let mut group = layout.placements[id].group_id.as_str();
     let mut visited = HashSet::from([id]);
 
@@ -171,7 +175,7 @@ fn verify_group(layout: &Layout, id: &str, visible: &HashSet<String>) -> Result<
             .get(group)
             .ok_or(Error::NotFound)?;
 
-        if !visited.insert(group) || !visible.contains(&parent.item_id) {
+        if !visited.insert(group) || !visible.contains_key(&parent.item_id) {
             return Err(Error::Invalid(
                 "Invalid group hierarchy",
             ));
@@ -187,13 +191,13 @@ fn apply_edges(
     previous: &Layout,
     layout: &mut Layout,
     changes: &Changes,
-    allowed: &HashSet<String>,
+    allowed: &BTreeMap<String, String>,
 ) -> Result<()> {
     let visible = |board: &Layout, id: &str| {
         board
             .placements
             .get(id)
-            .is_some_and(|p| allowed.contains(&p.item_id))
+            .is_some_and(|p| allowed.contains_key(&p.item_id))
     };
 
     for id in changes
@@ -285,11 +289,11 @@ impl App {
 
         let mut next = layout(&board.state)?;
         let previous = next.clone();
-        let mut allowed: HashSet<_> = store
+        let mut allowed: BTreeMap<_, _> = store
             .visible_children(&board, user)
             .await?
             .into_iter()
-            .map(|item| item.id)
+            .map(|item| (item.id, item.kind))
             .collect();
 
         let mut linked = Vec::new();
@@ -305,7 +309,10 @@ impl App {
                 ));
             }
 
-            allowed.insert(item.id.clone());
+            allowed.insert(
+                item.id.clone(),
+                item.kind.clone(),
+            );
             let created = create(
                 &mut store, actor, &board, item,
             )
@@ -325,18 +332,18 @@ impl App {
             .place
             .iter()
             .map(|place| &place.item_id)
-            .filter(|id| !allowed.contains(*id))
+            .filter(|id| !allowed.contains_key(*id))
             .cloned()
             .collect();
 
-        store
+        let additional = store
             .visible_kinds(
                 &board.workspace_id,
                 user,
                 &references,
             )
             .await?;
-        allowed.extend(references);
+        allowed.extend(additional);
 
         let mut reindex = !changes.remove.is_empty()
             || !changes.connect.is_empty()
@@ -344,7 +351,7 @@ impl App {
 
         for id in &changes.remove {
             if let Some(place) = next.placements.get(id)
-                && !allowed.contains(&place.item_id)
+                && !allowed.contains_key(&place.item_id)
             {
                 return Err(Error::NotFound);
             }
@@ -354,6 +361,16 @@ impl App {
 
         for place in &changes.place {
             place.validate()?;
+
+            let panel = allowed
+                .get(&place.item_id)
+                .is_some_and(|kind| kind == "tab_view");
+
+            if panel == place.tabs.is_empty() {
+                return Err(Error::Invalid(
+                    "Only tab views require a tabs array",
+                ));
+            }
 
             if place.item_id == board.id {
                 return Err(Error::Invalid(
@@ -385,6 +402,7 @@ impl App {
             &previous, &mut next, &changes, &allowed,
         )?;
         next.retain(|_| true);
+        next.validate_tabs()?;
 
         board.state = save_layout(&board.state, &next)?;
         advance(&mut board);

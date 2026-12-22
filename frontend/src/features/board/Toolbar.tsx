@@ -215,6 +215,7 @@ export function Toolbar({
               'record',
               'list',
               'columns',
+              'tab_view',
               'tabs',
               'collection',
               'shape',

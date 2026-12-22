@@ -135,7 +135,7 @@ export function projectLayout(
     used.add(place.itemId)
 
     if (place.groupId && !placements.has(place.groupId)) {
-      placements.set(place.id, { ...place, groupId: '' })
+      placements.set(place.id, { ...place, groupId: '', tabId: '' })
     }
   }
 

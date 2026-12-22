@@ -21,6 +21,7 @@ import {
   CopyCheck,
   List,
   PanelsTopLeft,
+  AppWindow,
   Link2,
   Pencil,
   Shapes,
@@ -140,8 +141,15 @@ export const kinds = {
     height: 418,
     color: 'paper',
   },
+  tab_view: {
+    label: ['Tabbed frame', 'Область с вкладками'],
+    icon: AppWindow,
+    width: 640,
+    height: 418,
+    color: 'paper',
+  },
   tabs: {
-    label: ['Tabs', 'Вкладки'],
+    label: ['Navigation', 'Навигация'],
     icon: PanelsTopLeft,
     width: 460,
     height: 48,
@@ -201,6 +209,7 @@ export function inlineField(kind: string) {
       return 'url'
     case 'derivative':
     case 'tabs':
+    case 'tab_view':
     case 'drawing':
     case 'file':
     case 'image':
@@ -279,8 +288,9 @@ export function makeCard(
     y: Math.round(point.y) - height / 2,
     width: Number(width),
     height: Number(height),
-    layer: kind === 'frame' || kind === 'column' ? -1 : 0,
+    layer: ['frame', 'column', 'tab_view'].includes(kind) ? -1 : 0,
     groupId: '',
+    tabId: '',
   }
 
   return { card, place }

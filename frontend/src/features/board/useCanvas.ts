@@ -24,6 +24,14 @@ import {
 } from './model'
 import { displayOf } from './blocks'
 import { arrange } from './layout'
+import {
+  inPanel,
+  initialTabs,
+  panelAt,
+  selectedTab,
+  visibleTabs,
+  type TabSelection,
+} from './tabView'
 import { useUploads } from './useUploads'
 import type { UploadNode } from './UploadTile'
 import { useChanges, useCardEdits } from './useChanges'
@@ -55,10 +63,30 @@ export function useCanvas(board: Board, actions: Owner) {
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
+  const [tabs, setTabs] = useState<TabSelection>({})
+  const view = useMemo(() => visibleTabs(board, tabs), [board, tabs])
+  const panels = useMemo(
+    () => board.placements.filter((place) => place.tabs.length),
+    [board.placements],
+  )
+  const members = useMemo(() => {
+    const groups = new Map<string, string>()
+
+    for (const place of view.placements) {
+      if (!place.tabId) continue
+
+      const current = groups.get(place.groupId)
+      const id = 'panel-card-' + place.id
+
+      groups.set(place.groupId, current ? current + ' ' + id : id)
+    }
+
+    return groups
+  }, [view.placements])
   const active = useMemo(() => new Set(ids), [ids])
   const selected = useMemo(
-    () => board.placements.filter((place) => active.has(place.id)),
-    [active, board.placements],
+    () => view.placements.filter((place) => active.has(place.id)),
+    [active, view.placements],
   )
   const items = useMemo(
     () => new Map(board.items.map((item) => [item.id, item])),
@@ -147,8 +175,32 @@ export function useCanvas(board: Board, actions: Owner) {
     return () => window.removeEventListener('resize', resize)
   }, [flow])
 
-  function groupAt(point: XYPosition) {
-    const group = board.placements.find((placement) => {
+  function switchTab(panel: string, id: string) {
+    setTabs((previous) => ({ ...previous, [panel]: id }))
+    select((current) => current.filter((key) => places.get(key)?.groupId !== panel))
+    chooseLines([])
+    edit(undefined)
+  }
+
+  function moveToTab(parent: Placement, tabId: string) {
+    const place = selected.map((child) => ({ ...child, tabId }))
+
+    commit({ place }, () => switchTab(parent.id, tabId))
+  }
+
+  function groupAt(place: XYPosition & { width: number; height: number }) {
+    const panel = panelAt(panels, place)
+
+    if (panel) {
+      return inPanel(
+        place,
+        panel,
+        selectedTab(panel, tabs),
+      )
+    }
+
+    const point = { x: place.x + place.width / 2, y: place.y + place.height / 2 }
+    const group = view.placements.find((placement) => {
       const kind = items.get(placement.itemId)?.kind
 
       return (
@@ -156,11 +208,12 @@ export function useCanvas(board: Board, actions: Owner) {
       )
     })
 
-    return group?.id ?? ''
+    return { ...place, groupId: group?.id ?? '', tabId: '' }
   }
 
   const uploads = useUploads({
     board,
+    tabs,
     groupAt,
     center,
     reveal,
@@ -182,13 +235,14 @@ export function useCanvas(board: Board, actions: Owner) {
       content,
     )
 
-    if (point && kind !== 'column' && kind !== 'frame') {
-      place.groupId = groupAt(point)
+    if (point && !['column', 'frame', 'tab_view'].includes(kind)) {
+      Object.assign(place, groupAt(place))
     }
 
     const create = [{ ...card, collectionItemIds }]
+    const tabs = kind === 'tab_view' ? initialTabs(t) : []
 
-    commit({ create, place: [place] })
+    commit({ create, place: [{ ...place, tabs }] })
     select([place.id])
     chooseLines([])
     edit(content.url ? undefined : place.id)
@@ -321,7 +375,7 @@ export function useCanvas(board: Board, actions: Owner) {
     commit(
       {
         create: [card],
-        place: [place, ...selected.map((p) => ({ ...p, groupId: place.id }))],
+        place: [place, ...selected.map((p) => ({ ...p, groupId: place.id, tabId: '' }))],
       },
       () => select([place.id]),
     )
@@ -341,11 +395,8 @@ export function useCanvas(board: Board, actions: Owner) {
       const moved = { ...original, x, y }
       const kind = items.get(original.itemId)?.kind
 
-      if (!['frame', 'column'].includes(kind ?? '')) {
-        moved.groupId = groupAt({
-          x: x + original.width / 2,
-          y: y + original.height / 2,
-        })
+      if (!['frame', 'column', 'tab_view'].includes(kind ?? '')) {
+        Object.assign(moved, groupAt(moved))
       }
 
       updates.set(node.id, moved)
@@ -366,6 +417,31 @@ export function useCanvas(board: Board, actions: Owner) {
     }
 
     commit({ place: [...updates.values()] }, () => move({}))
+  }
+
+  function resize(next: Placement) {
+    const panel = places.get(next.groupId)
+    const place = [next]
+
+    if (next.tabs.length) {
+      for (const child of board.placements) {
+        if (child.groupId !== next.id) continue
+
+        place.push(inPanel(
+          child,
+          next,
+          child.tabId,
+        ))
+      }
+    } else if (panel?.tabs.length) {
+      place[0] = inPanel(
+        next,
+        panel,
+        next.tabId,
+      )
+    }
+
+    commit({ place }, () => move({}))
   }
 
   const onNodesChange: OnNodesChange<CanvasNode> = (changes) => {
@@ -405,6 +481,21 @@ export function useCanvas(board: Board, actions: Owner) {
         change.dimensions
       ) {
         patch[change.id] = { ...patch[change.id], ...change.dimensions }
+      }
+    }
+
+    for (const panel of panels) {
+      const delta = patch[panel.id]
+
+      if (delta?.x === undefined || delta.y === undefined || delta.width) continue
+
+      for (const child of view.placements) {
+        if (child.groupId !== panel.id || patch[child.id]) continue
+
+        patch[child.id] = {
+          x: child.x + delta.x - panel.x,
+          y: child.y + delta.y - panel.y,
+        }
       }
     }
 
@@ -455,7 +546,7 @@ export function useCanvas(board: Board, actions: Owner) {
 
       if (modifier && key === 'a') {
         event.preventDefault()
-        select(board.placements.map((place) => place.id))
+        select(view.placements.map((place) => place.id))
         chooseLines([])
         return
       }
@@ -535,6 +626,13 @@ export function useCanvas(board: Board, actions: Owner) {
     canCollect,
     collect,
     update,
+    view,
+    tabs,
+    members,
+    places,
+    groupAt,
+    switchTab,
+    moveToTab,
     tool,
     fit,
     setTool,
@@ -560,7 +658,7 @@ export function useCanvas(board: Board, actions: Owner) {
     link,
     uploads: uploads.nodes,
     upload: uploads.upload,
-    resize: (place: Placement) => commit({ place: [place] }, () => move({})),
+    resize,
     align: () =>
       commit({ place: selected.map((p) => ({ ...p, x: bounds(selected).x })) }),
     layout: () =>

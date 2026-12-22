@@ -17,7 +17,7 @@ import {
   Plus,
   Square,
 } from 'lucide-react'
-import type { Item, Placement } from '@/gen/mind/v1/board_pb'
+import type { Item, PanelTab, Placement } from '@/gen/mind/v1/board_pb'
 import { AssetImage } from '@/components/AssetImage'
 import { Shimmer } from '@/components/Shimmer'
 import { dismiss, warn } from '@/lib/notice'
@@ -26,6 +26,7 @@ import { InlineText } from '../editor/Body'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { Lists, Tabs } from './NavigationBlocks'
+import { TabView } from './TabView'
 import { BlockFace } from './BlockFace'
 import { displayOf, type Port } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
@@ -41,6 +42,10 @@ export type CardNode = Node<
     share?: string
     highlight?: string
     ports?: Port[]
+    currentTab?: string
+    members?: string
+    switchTab: (id: string) => void
+    setTabs: (tabs: PanelTab[]) => void
     inspect: (item: Item) => void
     resize: (place: Placement) => void
     branch: (place: Placement) => void
@@ -185,6 +190,8 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
   }
 
   switch (kind) {
+    case 'tab_view':
+      return <TabView data={data} />
     case 'tabs':
     case 'list':
     case 'columns': {
@@ -456,8 +463,8 @@ export const Card = memo(function Card({
       <NodeResizer
         color="var(--blue)"
         isVisible={showControls}
-        minWidth={62}
-        minHeight={displayOf(item) === 'destination' ? 32 : 42}
+        minWidth={place.tabs.length ? 240 : 62}
+        minHeight={place.tabs.length ? 132 : displayOf(item) === 'destination' ? 32 : 42}
         onResizeEnd={onResizeEnd}
       />
       <Handle
@@ -467,6 +474,7 @@ export const Card = memo(function Card({
         isConnectable={isConnectable}
       />
       <div
+        id={place.tabId ? 'panel-card-' + place.id : undefined}
         className={'card-face kind-' + item.kind}
         data-color={item.content?.color || kinds[item.kind as Kind].color}
         style={{ '--peer': data.highlight } as CSSProperties}

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +21,7 @@ pub const KINDS: &[&str] = &[
     "list",
     "columns",
     "tabs",
+    "tab_view",
     "collection",
     "record",
     "derivative",
@@ -171,6 +172,14 @@ impl Item {
 
 #[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct PanelTab {
+    /// Stable key within this tab view, independent of the displayed label.
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Placement {
     pub id: String,
     pub item_id: String,
@@ -180,6 +189,12 @@ pub struct Placement {
     pub height: f64,
     #[serde(default)]
     pub group_id: String,
+    /// On a tab_view placement, supply 1 to 24 named tabs in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<PanelTab>,
+    /// For a card inside a tab_view, set group_id to the container placement ID and tab_id to a tab key.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tab_id: String,
     #[serde(default)]
     pub layer: i32,
 }
@@ -197,6 +212,26 @@ impl Placement {
             return Err(Error::Invalid(
                 "Invalid placement geometry",
             ));
+        }
+
+        let mut keys = BTreeSet::new();
+
+        if self.tabs.len() > 24
+            || (!self.tabs.is_empty() && (self.width < 240. || self.height < 132.))
+        {
+            return Err(Error::Invalid(
+                "Use up to 24 tabs in an area at least 240 by 132",
+            ));
+        }
+
+        for tab in &self.tabs {
+            if tab.id.trim().is_empty() || tab.id.len() > 80 || !keys.insert(&tab.id) {
+                return Err(Error::Invalid(
+                    "Choose distinct tab keys",
+                ));
+            }
+
+            crate::label(&tab.label)?;
         }
 
         Ok(())
@@ -228,6 +263,48 @@ pub struct Layout {
 }
 
 impl Layout {
+    pub fn validate_tabs(&self) -> Result<()> {
+        for place in self.placements.values() {
+            if place.group_id.is_empty() && place.tab_id.is_empty() {
+                continue;
+            }
+
+            let panel = self
+                .placements
+                .get(&place.group_id)
+                .filter(|p| !p.tabs.is_empty());
+
+            if let Some(panel) = panel {
+                if !place.tabs.is_empty()
+                    || !panel
+                        .tabs
+                        .iter()
+                        .any(|tab| tab.id == place.tab_id)
+                {
+                    return Err(Error::Invalid(
+                        "Choose an existing tab for each card",
+                    ));
+                }
+
+                if place.x < panel.x
+                    || place.y < panel.y + 48.
+                    || place.x + place.width > panel.x + panel.width + 0.001
+                    || place.y + place.height > panel.y + panel.height + 0.001
+                {
+                    return Err(Error::Invalid(
+                        "Keep tab contents inside the area below the 48px header",
+                    ));
+                }
+            } else if !place.tab_id.is_empty() {
+                return Err(Error::Invalid(
+                    "A tab needs a tab view",
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
     pub fn retain(&mut self, visible: impl Fn(&Placement) -> bool) {
         self.placements
             .retain(|_, placement| visible(placement));
@@ -244,6 +321,7 @@ impl Layout {
         for id in orphans {
             if let Some(place) = self.placements.get_mut(&id) {
                 place.group_id.clear();
+                place.tab_id.clear();
             }
         }
 

@@ -33,6 +33,7 @@ import { cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card } from './Card'
+import { MoveToTab } from './TabView'
 import { ViewNavigation } from './NavigationBlocks'
 import { displayOf, connectionPorts } from './blocks'
 import { boardFit, inlineField } from './model'
@@ -129,6 +130,10 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
   const first =
     selected.length === 1 ? items.get(selected[0].itemId) : undefined
 
+  const container = selected[0]?.tabId &&
+    selected.every((place) => place.groupId === selected[0].groupId)
+    ? canvas.places.get(selected[0].groupId)
+    : undefined
   const highlights = useMemo(() => {
     const byPlace = new Map<string, string>()
 
@@ -141,12 +146,13 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
 
     return byPlace
   }, [presence.peers])
-  const ports = useMemo(() => connectionPorts(board, items), [board, items])
+  const { view } = canvas
+  const ports = useMemo(() => connectionPorts(view, items), [view, items])
   const nodes = useCardNodes({
     ports,
     canvas,
     open,
-    placements: board.placements,
+    placements: view.placements,
     highlights,
     editable,
     share,
@@ -155,7 +161,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
   const edges = useMemo(() => {
     const selected = new Set(lines)
 
-    return board.connections.map<Edge>((connection) => {
+    return view.connections.map<Edge>((connection) => {
       const connected =
         active === connection.source || active === connection.target
       const emphasized = connected || selected.has(connection.id)
@@ -200,7 +206,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
         },
       }
     })
-  }, [lines, board.connections, active, ports])
+  }, [lines, view.connections, active, ports])
 
   function mouse(x: number, y: number) {
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false })
@@ -281,6 +287,7 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
             canvas.select([])
             canvas.chooseLines([])
           }}
+          elevateNodesOnSelect={!board.placements.some((place) => place.tabs.length)}
           nodesDraggable={editable && !hand}
           nodesConnectable={editable && !hand}
           connectOnClick={editable}
@@ -325,7 +332,8 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       {(tool === 'draw' || tool === 'lasso') && (
         <Sketch
           tool={tool}
-          places={board.placements}
+          places={view.placements}
+          groupAt={canvas.groupAt}
           commit={history.save}
           select={(ids) => {
             canvas.select(ids)
@@ -407,6 +415,13 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
                 </IconButton>
               )}
             </>
+          )}
+          {editable && container && (
+            <MoveToTab
+              panel={container}
+              current={selected[0].tabId}
+              move={(id) => canvas.moveToTab(container, id)}
+            />
           )}
           {editable && selected.length > 1 && (
             <>

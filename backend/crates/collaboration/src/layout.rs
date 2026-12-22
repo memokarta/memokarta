@@ -93,6 +93,8 @@ mod tests {
             width: 100.0,
             height: 100.0,
             group_id: String::new(),
+            tab_id: String::new(),
+            tabs: vec![],
             layer: 0,
         };
 

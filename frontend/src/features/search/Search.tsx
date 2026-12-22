@@ -7,6 +7,7 @@ import { Modal, IconButton } from '@/components/kit'
 import { boardApi, fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { report } from '@/lib/notice'
+import { initialTabs } from '../board/tabView'
 import { measureImage } from '../board/imageSize'
 import { useApplyChanges } from '../board/useChanges'
 import { kinds, kindName, title, type Kind } from '../board/model'
@@ -64,6 +65,8 @@ export function Search({
         place: [
           {
             itemId: item.id,
+            tabs: item.kind === 'tab_view' ? initialTabs(t) : [],
+            layer: ['tab_view', 'frame', 'column'].includes(item.kind) ? -1 : 0,
             id: crypto.randomUUID(),
             width: size.width,
             height: size.height,

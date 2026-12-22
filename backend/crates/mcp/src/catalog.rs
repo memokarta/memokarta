@@ -45,6 +45,13 @@ pub(crate) fn list(request: Catalog) -> Value {
             ]}
         }),
         json!({
+            "kind":"tab_view",
+            "use":"Bounded area on one canvas. Only its contents switch. Pass tabs on create_item or the placement. Put ordinary cards inside with group_id = tab view placement ID and tab_id = stable key. Use board coordinates within its bounds below the 48px header. Update tab labels and order with apply_changes.place. Move children before removing an occupied tab.",
+            "tabs":[{"id":"before","label":"Before"},{"id":"after","label":"After"}],
+            "content":{"title":"Comparison"},
+            "child_example":{"kind":"note","content":{"text":"First version"},"group_id":"<container placement UUID>","tab_id":"before"}
+        }),
+        json!({
             "kind": "tabs",
             "use": "Switch boards or focus a frame on the current board. Use frame item IDs. Place the same tabs item on each board with apply_changes.place. Up to 24 tabs.",
             "content": {"title": "Views", "rows": [
@@ -162,6 +169,7 @@ pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
         .map(String::as_str);
 
     match (kind, display) {
+        ("tab_view", _) => (640., 418.),
         ("tabs", _) => {
             let width = content
                 .rows

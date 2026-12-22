@@ -88,6 +88,11 @@ message CollectionEntry {
   string color = 4;
 }
 
+message PanelTab {
+  string id = 1;
+  string label = 2;
+}
+
 message Placement {
   string id = 1;
   string item_id = 2;
@@ -97,6 +102,8 @@ message Placement {
   double height = 6;
   string group_id = 7;
   int32 layer = 8;
+  repeated PanelTab tabs = 9;
+  string tab_id = 10;
 }
 
 message Connection {

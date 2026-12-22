@@ -250,6 +250,16 @@ impl From<d::Placement> for Placement {
             width: p.width,
             height: p.height,
             group_id: p.group_id,
+            tabs: p
+                .tabs
+                .into_iter()
+                .map(|tab| PanelTab {
+                    id: tab.id,
+                    label: tab.label,
+                    ..Default::default()
+                })
+                .collect(),
+            tab_id: p.tab_id,
             layer: p.layer,
             ..Default::default()
         }
@@ -266,6 +276,12 @@ impl From<Placement> for d::Placement {
             width: p.width,
             height: p.height,
             group_id: p.group_id,
+            tabs: p
+                .tabs
+                .into_iter()
+                .map(|tab| d::PanelTab { id: tab.id, label: tab.label })
+                .collect(),
+            tab_id: p.tab_id,
             layer: p.layer,
         }
     }

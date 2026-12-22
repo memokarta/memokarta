@@ -34,6 +34,8 @@ async fn post(app: &App, actor: &Actor, board: &str) -> Result<String> {
             height: 240.,
             layer: 0,
             group_id: String::new(),
+            tab_id: String::new(),
+            tabs: vec![],
         }],
         ..Default::default()
     };

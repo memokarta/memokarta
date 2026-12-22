@@ -27,6 +27,8 @@ type Props = {
   places: Placement[]
   commit: (change: Change) => Promise<void>
   select: (ids: string[]) => void
+  groupAt: (rect: XYPosition & { width: number; height: number }) =>
+    XYPosition & { groupId: string; tabId: string }
 }
 
 type Preview = { id: string; points: string }
@@ -57,7 +59,7 @@ function StrokePreview({
   )
 }
 
-export function Sketch({ tool, places, commit, select }: Props) {
+export function Sketch({ tool, places, commit, select, groupAt }: Props) {
   const flow = useReactFlow()
   const line = useRef<SVGPolylineElement>(null)
   const origin = useRef({ x: 0, y: 0 })
@@ -147,7 +149,7 @@ export function Sketch({ tool, places, commit, select }: Props) {
     points.clear()
     void commit({
       create: [card],
-      place: [{ ...place, x, y, width, height }],
+      place: [{ ...place, ...groupAt({ x, y, width, height }) }],
     }).catch((error) => {
       remove(place.id)
       report(error)

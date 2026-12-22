@@ -6,6 +6,7 @@ import { useText } from '@/lib/locale'
 import { report, warn } from '@/lib/notice'
 import { measureImage } from './imageSize'
 import { kinds, makeCard, vacantSpot, type Change } from './model'
+import { selectedTab, type TabSelection } from './tabView'
 import type { UploadNode } from './UploadTile'
 
 type Tile = XYPosition & {
@@ -13,19 +14,24 @@ type Tile = XYPosition & {
   width: number
   height: number
   busy: boolean
+  groupId: string
+  tabId: string
 }
 
 type Options = {
   board: Board
+  tabs: TabSelection
   center: () => XYPosition
   reveal: (point: XYPosition) => void
-  groupAt: (point: XYPosition) => string
+  groupAt: (place: XYPosition & { width: number; height: number }) =>
+    XYPosition & { groupId: string; tabId: string }
   save: (change: Change) => Promise<void>
   select: (ids: string[]) => void
 }
 
 export function useUploads({
   board,
+  tabs,
   center,
   reveal,
   groupAt,
@@ -37,7 +43,12 @@ export function useUploads({
 
   function update(id: string, patch: XYPosition | { busy: boolean }) {
     setTiles((current) =>
-      current.map((tile) => (tile.id === id ? { ...tile, ...patch } : tile)),
+      current.map((tile) => {
+        if (tile.id !== id) return tile
+        if ('busy' in patch) return { ...tile, ...patch }
+
+        return { ...tile, ...groupAt({ ...tile, ...patch }) }
+      }),
     )
   }
 
@@ -55,11 +66,15 @@ export function useUploads({
     )
     const tile = {
       id: crypto.randomUUID(),
-      x: point.x - width / 2,
-      y: point.y - height / 2,
+      busy: false,
       width,
       height,
-      busy: false,
+      ...groupAt({
+        x: point.x - width / 2,
+        y: point.y - height / 2,
+        width,
+        height,
+      }),
     }
 
     setTiles((current) => [...current, tile])
@@ -120,7 +135,7 @@ export function useUploads({
           size,
         )
 
-        entry.place.groupId = groupAt(point)
+        Object.assign(entry.place, groupAt(entry.place))
         cards.push(entry)
       }
 
@@ -136,8 +151,15 @@ export function useUploads({
     }
   }
 
+  const visible = tiles.filter((tile) => {
+    if (!tile.tabId) return true
+
+    const panel = board.placements.find((place) => place.id === tile.groupId)
+
+    return !panel || selectedTab(panel, tabs) === tile.tabId
+  })
   const nodes: UploadNode[] = board.canEdit
-    ? tiles.map((tile) => ({
+    ? visible.map((tile) => ({
         id: tile.id,
         type: 'upload',
         position: { x: tile.x, y: tile.y },

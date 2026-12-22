@@ -1,0 +1,90 @@
+.card-face.kind-tab_view {
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  color: var(--ink);
+  box-shadow: none;
+  border-radius: 16px;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  flex: none;
+  gap: 8px;
+  padding-inline: 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.panel-tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.panel-tabs [role='tab'],
+.panel-tabs input {
+  flex: none;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--subtle);
+}
+
+.panel-tabs [role='tab']:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.panel-tabs [role='tab'][aria-selected='true'] {
+  background: var(--wash);
+  color: var(--blue);
+}
+
+.panel-tabs input {
+  color: var(--ink);
+  width: 140px;
+}
+
+.panel-tabs :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.panel-actions button {
+  width: 30px;
+  height: 30px;
+  color: var(--subtle);
+}
+
+.tab-area {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  color: var(--subtle);
+  font-size: 13px;
+  letter-spacing: 0;
+}

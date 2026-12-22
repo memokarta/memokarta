@@ -44,6 +44,13 @@ struct Create {
     y: Option<f64>,
     width: Option<f64>,
     height: Option<f64>,
+    /// A tab_view's local tabs. Use stable IDs such as "before" and "after".
+    #[serde(default)]
+    tabs: Vec<mind_domain::PanelTab>,
+    /// Parent placement ID, e.g. for a card inside a tab_view.
+    group_id: Option<String>,
+    /// Target tab key. Coordinates are absolute board coordinates.
+    tab_id: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -122,7 +129,7 @@ impl Mind {
         let mut available = vec![
             tool::<crate::catalog::Catalog>(
                 "list_blocks",
-                "Discover native card kinds, layouts, tabs, lists, columns, fields, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
+                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
@@ -396,6 +403,28 @@ impl Mind {
         }
 
         let (width, height) = crate::catalog::dimensions(&item.kind, &item.content);
+        let group = value
+            .group_id
+            .as_ref()
+            .and_then(|id| board.layout.placements.get(id));
+        let tab_id = value.tab_id.unwrap_or_default();
+        let (x, y) = if let Some(panel) = group.filter(|place| !place.tabs.is_empty()) {
+            let below = board
+                .layout
+                .placements
+                .values()
+                .filter(|place| place.group_id == panel.id && place.tab_id == tab_id)
+                .map(|place| place.y + place.height + 16.)
+                .fold(panel.y + 64., f64::max);
+
+            (panel.x + 16., below)
+        } else {
+            (x, y)
+        };
+        let backdrop = matches!(
+            item.kind.as_str(),
+            "tab_view" | "column" | "frame"
+        );
         let place = Placement {
             id: placement_id.clone(),
             item_id: item.id.clone(),
@@ -403,8 +432,10 @@ impl Mind {
             y: value.y.unwrap_or(y),
             width: value.width.unwrap_or(width),
             height: value.height.unwrap_or(height),
-            group_id: String::new(),
-            layer: 0,
+            group_id: value.group_id.unwrap_or_default(),
+            tabs: value.tabs,
+            tab_id,
+            layer: if backdrop { -1 } else { 0 },
         };
         let change = Changes {
             operation_id,

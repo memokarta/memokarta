@@ -771,3 +771,129 @@ test('cited fields stay traceable and snapshot values stay locked across clients
   await page.reload()
   await expect(card.filter({ hasText: 'Alex' })).toHaveCount(1)
 })
+
+test('tabbed frames switch native cards and their edges without changing the rest of the board', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, rejected, boardId } = await connect(page)
+  const panel = await tool('create_item', {
+    board_id: boardId,
+    kind: 'tab_view',
+    content: { title: 'Compare' },
+    x: 16,
+    y: 30,
+    tabs: [
+      { id: 'one', label: 'Before' },
+      { id: 'two', label: 'After' },
+    ],
+  })
+  const input = {
+    board_id: boardId,
+    kind: 'note',
+    group_id: panel.placement_id,
+    tab_id: 'one',
+    content: { text: 'Previous draft' },
+  }
+  const first = await tool('create_item', input)
+  const second = await tool('create_item', {
+    ...input,
+    tab_id: 'two',
+    content: { text: 'Current draft' },
+  })
+  const outside = await tool('create_item', {
+    board_id: boardId,
+    kind: 'record',
+    content: { title: 'Unchanged' },
+    x: 760,
+    y: 130,
+  })
+  const change = {
+    operation_id: randomUUID(),
+    board_id: boardId,
+    connect: [{
+      id: randomUUID(),
+      source: first.placement_id,
+      target: outside.placement_id,
+    }],
+  }
+
+  await tool('apply_changes', change)
+  await rejected('create_item', { ...input, tab_id: 'missing' })
+  await rejected('create_item', { ...input, x: 1000, y: 1000 })
+
+  const get = async () => (await tool('get_board', { id: boardId })).board
+  const prior = await get()
+  const frame = prior.layout.placements[panel.placement_id]
+
+  await rejected('apply_changes', {
+    board_id: boardId,
+    operation_id: randomUUID(),
+    place: [{ ...frame, tabs: frame.tabs.slice(0, 1) }],
+  })
+  await page.reload()
+
+  const viewport = page.locator('.react-flow__viewport')
+  const note = page.locator('.kind-note')
+  const fixed = page.locator('.kind-record')
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true })
+  const edges = page.locator('.react-flow__edge')
+  const area = page.locator('.kind-tab_view')
+
+  await expect(note).toHaveText('Previous draft')
+  await expect(edges).toHaveCount(1)
+  await expect(tab('Before')).toHaveAttribute('aria-selected', 'true')
+  await expect(area).toHaveCSS('opacity', '1')
+
+  const transform = await viewport.getAttribute('style')
+  const url = page.url()
+
+  await tab('After').click()
+  await expect(note).toHaveText('Current draft')
+  await expect(edges).toHaveCount(0)
+  await expect(fixed).toHaveText('Unchanged')
+  expect(await viewport.getAttribute('style')).toBe(transform)
+  expect(page.url()).toBe(url)
+  expect((await get()).board.version).toBe(prior.board.version)
+  await tab('After').press('ArrowLeft')
+  await expect(edges).toHaveCount(1)
+  await expect(note).toHaveText('Previous draft')
+  await button(page, 'New tab').click()
+  await page.getByLabel('Tab name').fill('Review')
+  await page.getByLabel('Tab name').press('Enter')
+  await expect(note).toHaveCount(0)
+  await tab('After').click()
+  await note.click()
+  await button(page, 'Move to tab').click()
+  await page.getByRole('menuitem', { name: 'Review' }).click()
+  await expect(tab('Review')).toHaveAttribute('aria-selected', 'true')
+  await expect(note).toHaveText('Current draft')
+
+  const box = (await area.boundingBox())!
+  const pointer = { x: box.x + box.width - 90, y: box.y + 22 }
+
+  await page.mouse.move(pointer.x, pointer.y)
+  await page.mouse.down()
+  await page.mouse.move(
+    pointer.x + 54,
+    pointer.y + 34,
+    { steps: 6 },
+  )
+  await page.mouse.up()
+
+  const a = first.placement_id
+  const b = second.placement_id
+
+  await expect.poll(async () => (await get()).layout.placements[a].x)
+    .toBeGreaterThan(prior.layout.placements[a].x)
+
+  const next = (await get()).layout.placements
+
+  expect(next[a].x).toEqual(next[b].x)
+  expect(next[b].tab_id).toBe(next[panel.placement_id].tabs[2].id)
+  await page.reload()
+  await tab('Review').click()
+  await expect(note).toHaveText('Current draft')
+})
