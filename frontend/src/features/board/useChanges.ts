@@ -1,9 +1,20 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import type { Board } from '@/gen/mind/v1/board_pb'
-import { boardApi, refreshBoard } from '@/lib/api'
+import { Code, ConnectError } from '@connectrpc/connect'
+import {
+  useIsMutating,
+  useMutation,
+  useMutationState,
+} from '@tanstack/react-query'
+import type { Board, Item } from '@/gen/mind/v1/board_pb'
+import { boardApi, cache, refreshBoard, rememberItem } from '@/lib/api'
 import { report } from '@/lib/notice'
 import { inverse, type Change } from './model'
+import {
+  projectLayout,
+  projectTask,
+  type LayoutEdit,
+  type TaskEdit,
+} from './projection'
 
 type History = {
   past: Change[]
@@ -12,17 +23,111 @@ type History = {
 
 type Operation = 'edit' | 'undo' | 'redo'
 
+export function useProjectedBoard(boardId: string, board?: Board) {
+  const layouts = useMutationState({
+    filters: { mutationKey: ['layout', boardId], status: 'pending' },
+    select: (mutation) => mutation.state.variables as LayoutEdit,
+  })
+  const tasks = useMutationState({
+    filters: { mutationKey: ['tasks', boardId], status: 'pending' },
+    select: (mutation) => mutation.state.variables as TaskEdit,
+  })
+
+  if (!board?.canEdit) return board
+
+  const view = layouts.reduce(
+    (current, edit) => projectLayout(current, edit),
+    board,
+  )
+
+  if (!tasks.length) return view
+
+  return {
+    ...view,
+    items: view.items.map((item) => tasks.reduce(projectTask, item)),
+  }
+}
+
+export function useApplyChanges(boardId: string) {
+  return useMutation({
+    mutationKey: ['layout', boardId],
+    scope: { id: boardId },
+    mutationFn: ({ change }: LayoutEdit) =>
+      boardApi.applyChanges({
+        ...change,
+        operationId: crypto.randomUUID(),
+        boardId,
+      }),
+    onSuccess({ version }, edit) {
+      cache.setQueryData<Board>(['board', boardId], (current) =>
+        current?.canEdit
+          ? projectLayout(
+              current,
+              edit,
+              version,
+            )
+          : current,
+      )
+    },
+    onSettled() {
+      void refreshBoard(boardId)
+    },
+  })
+}
+
+export function useToggleTask(boardId: string) {
+  const { mutate } = useMutation({
+    mutationKey: ['tasks', boardId],
+    scope: { id: boardId },
+    mutationFn(edit: TaskEdit) {
+      const current = cache.getQueryData<Board>(['board', boardId])
+      const item = current?.items.find((entry) => entry.id === edit.id)
+
+      if (!current?.canEdit || !item) {
+        throw new ConnectError('Unavailable', Code.NotFound)
+      }
+
+      const next = projectTask(item, edit)
+
+      if (next === item) throw new ConnectError('Changed', Code.Aborted)
+
+      return boardApi.updateItem({
+        id: item.id,
+        version: item.version,
+        content: next.content,
+      })
+    },
+    onSuccess({ item }) {
+      rememberItem(item!, boardId)
+    },
+    onError: report,
+    onSettled() {
+      void refreshBoard(boardId)
+    },
+  })
+
+  return (item: Item, index: number) => {
+    const before = item.content!.text
+      .split('\n')
+      .filter(Boolean)[index]
+    const after = before.startsWith('[x] ')
+      ? before.slice(4)
+      : '[x] ' + before
+
+    mutate({ id: item.id, index, before, after })
+  }
+}
+
 export function useChanges(board: Board) {
   const [history, setHistory] = useState<History>({ past: [], future: [] })
   const boardId = board.board!.id
-  const mutation = useMutation({
-    scope: { id: boardId },
-    mutationFn: async ({ change, op }: { change: Change; op: Operation }) => {
-      const undo = inverse(board, change)
-      const operationId = crypto.randomUUID()
+  const mutation = useApplyChanges(boardId)
+  const pending = useIsMutating({ mutationKey: ['layout', boardId] }) > 0
 
-      await boardApi.applyChanges({ ...change, operationId, boardId })
+  function run(change: Change, op: Operation) {
+    const undo = inverse(board, change)
 
+    return mutation.mutateAsync({ change }).then(() => {
       setHistory((current) =>
         op === 'undo'
           ? {
@@ -34,22 +139,20 @@ export function useChanges(board: Board) {
               future: op === 'redo' ? current.future.slice(0, -1) : [],
             },
       )
-    },
-    onError: report,
-    onSettled: () => refreshBoard(boardId),
-  })
+    })
+  }
 
   function step(op: 'undo' | 'redo') {
     const change = (op === 'undo' ? history.past : history.future).at(-1)
 
-    if (change && !mutation.isPending) mutation.mutate({ change, op })
+    if (change && !pending) void run(change, op).catch(report)
   }
 
   return {
-    save: (change: Change) => mutation.mutateAsync({ change, op: 'edit' }),
-    pending: mutation.isPending,
-    canUndo: Boolean(history.past.length) && !mutation.isPending,
-    canRedo: Boolean(history.future.length) && !mutation.isPending,
+    save: (change: Change) => run(change, 'edit'),
+    pending,
+    canUndo: Boolean(history.past.length) && !pending,
+    canRedo: Boolean(history.future.length) && !pending,
     undo: () => step('undo'),
     redo: () => step('redo'),
   }

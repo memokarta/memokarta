@@ -9,8 +9,10 @@ const translators: Record<Language, Translate> = {
   ru: (_, russian) => russian,
 }
 
-const saved = localStorage.getItem('language')
-const language = saved || navigator.language
+const language =
+  globalThis.window?.localStorage.getItem('language') ||
+  globalThis.navigator?.language ||
+  'en'
 
 export const useLocale = create<{ language: Language }>(() => ({
   language: language.startsWith('ru') ? 'ru' : 'en',

@@ -181,6 +181,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
                     (done ? 'line-through opacity-60' : '')
                   }
                   disabled={!editable}
+                  aria-pressed={done}
                   onClick={() => data.toggle(item, i)}
                 >
                   {done ? <Check size={16} /> : <Square size={15} />}

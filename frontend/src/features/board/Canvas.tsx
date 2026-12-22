@@ -23,6 +23,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { Board, Connection, Item } from '@/gen/mind/v1/board_pb'
+import { Shimmer } from '@/components/Shimmer'
 import { IconButton, Modal } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { useText } from '@/lib/locale'
@@ -247,13 +248,8 @@ function Surface({ board, share, open, inspect, search, children }: Props) {
       )}
       {children}
       {!share && (
-        <div className="live-status" aria-live="polite">
-          {canvas.uploading ||
-            (!presence.connected
-              ? t('Connecting…', 'Подключение…')
-              : history.pending
-                ? t('Saving…', 'Сохранение…')
-                : '')}
+        <div className="live-status" aria-busy={!!canvas.uploading || history.pending}>
+          {canvas.uploading && <Shimmer className="w-24 h-2" />}
           {presence.peers.map((peer, i) => (
             <span
               key={peer.peer}

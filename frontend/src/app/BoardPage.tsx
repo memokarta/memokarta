@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { boardApi, refreshBoard } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { WorkspaceMenu, AccountMenu } from '@/features/account/WorkspaceMenu'
+import { useProjectedBoard } from '@/features/board/useChanges'
 import { Canvas } from '@/features/board/Canvas'
 import { title } from '@/features/board/model'
 import { Privacy, Sharing } from '@/features/sharing/Sharing'
@@ -37,7 +38,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
     queryFn: async () => (await boardApi.getBoard({ id: boardId })).board!,
     staleTime: 0,
   })
-  const board = query.data
+  const board = useProjectedBoard(boardId, query.data)
 
   function inspect(id: string) {
     show(undefined)

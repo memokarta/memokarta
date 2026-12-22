@@ -4,10 +4,10 @@ import {
   type OnNodesChange,
   type XYPosition,
 } from '@xyflow/react'
-import type { Board, Item, Placement } from '@/gen/mind/v1/board_pb'
-import { boardApi, refreshBoard, uploadFile } from '@/lib/api'
+import type { Board, Placement } from '@/gen/mind/v1/board_pb'
+import { uploadFile } from '@/lib/api'
 import { useText } from '@/lib/locale'
-import { notify, report } from '@/lib/notice'
+import { warn, report } from '@/lib/notice'
 import {
   bounds,
   contains,
@@ -20,7 +20,7 @@ import {
   type Tool,
 } from './model'
 import { arrange } from './layout'
-import { useChanges } from './useChanges'
+import { useChanges, useToggleTask } from './useChanges'
 import type { CardNode } from './Card'
 
 type Owner = {
@@ -38,6 +38,7 @@ export function useCanvas(board: Board, actions: Owner) {
   const flow = useReactFlow<CardNode>()
   const t = useText()
   const history = useChanges(board)
+  const toggle = useToggleTask(board.board!.id)
   const [tool, setTool] = useState<Tool>('select')
   const [snap, setSnap] = useState(true)
   const [shortcutsOpen, showShortcuts] = useState(false)
@@ -46,7 +47,7 @@ export function useCanvas(board: Board, actions: Owner) {
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
   const [draft, setDraft] = useState<CardDraft>()
-  const [uploading, setUploading] = useState('')
+  const [uploading, setUploading] = useState(false)
   const selected = board.placements.filter((place) => ids.includes(place.id))
   const items = new Map(board.items.map((item) => [item.id, item]))
   const places = new Map(board.placements.map((place) => [place.id, place]))
@@ -62,7 +63,10 @@ export function useCanvas(board: Board, actions: Owner) {
     history
       .save(change)
       .then(done)
-      .catch(() => move({}))
+      .catch((error) => {
+        move({})
+        report(error)
+      })
   }
 
   function center() {
@@ -185,7 +189,7 @@ export function useCanvas(board: Board, actions: Owner) {
         { url: parsed.href, title: parsed.hostname },
       )
     } catch {
-      notify(t('Enter a valid web link.', 'Введите корректную ссылку.'))
+      warn(t('Enter a valid web link.', 'Введите корректную ссылку.'))
     }
   }
 
@@ -193,7 +197,7 @@ export function useCanvas(board: Board, actions: Owner) {
     if (!editable || !files.length) return
 
     if (uploading) {
-      notify(
+      warn(
         t(
           'Wait for the current upload to finish.',
           'Дождитесь окончания загрузки.',
@@ -203,7 +207,7 @@ export function useCanvas(board: Board, actions: Owner) {
     }
 
     if (files.some((file) => !file.size || file.size > 16 * 1024 * 1024)) {
-      notify(
+      warn(
         t(
           'Choose non-empty files up to 16 MB each.',
           'Выберите непустые файлы до 16 МБ каждый.',
@@ -215,12 +219,10 @@ export function useCanvas(board: Board, actions: Owner) {
     const origin = drop ?? center()
     const cards: ReturnType<typeof makeCard>[] = []
 
+    setUploading(true)
+
     try {
       for (const [index, file] of files.entries()) {
-        setUploading(
-          t('Uploading', 'Загрузка') + ' ' + (index + 1) + '/' + files.length,
-        )
-
         const asset = await uploadFile(board.workspaceId, file)
         const kind = asset.type.startsWith('image/') ? 'image' : 'file'
         const point =
@@ -261,7 +263,7 @@ export function useCanvas(board: Board, actions: Owner) {
         }
       })
     } finally {
-      setUploading('')
+      setUploading(false)
     }
   }
 
@@ -415,21 +417,6 @@ export function useCanvas(board: Board, actions: Owner) {
       })
 
     if (finished.length) moveFinished(finished)
-  }
-
-  function toggle(item: Item, index: number) {
-    const lines = item.content!.text.split('\n').filter(Boolean)
-    const line = lines[index]
-    lines[index] = line.startsWith('[x] ') ? line.slice(4) : '[x] ' + line
-
-    void boardApi
-      .updateItem({
-        id: item.id,
-        version: item.version,
-        content: { ...item.content!, text: lines.join('\n') },
-      })
-      .then(() => refreshBoard(board.board!.id))
-      .catch(report)
   }
 
   useEffect(() => {
