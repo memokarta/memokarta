@@ -299,3 +299,55 @@
 .board-root .react-flow__edge-path {
   transition: stroke-width .14s, stroke .14s;
 }
+
+.canvas-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    circle,
+    var(--dots) var(--dot-r, 0.5px),
+    transparent calc(var(--dot-r, 0.5px) + 0.35px)
+  );
+  background-repeat: repeat;
+}
+
+/* Simplify expensive blur shadows and hover transitions when zoomed far out
+   so large boards stay smooth even when hundreds of cards are visible at once. */
+.board-root:is([data-zoom='far'], [data-zoom='overview']) .card-face,
+.board-root:is([data-zoom='far'], [data-zoom='overview']) .block-cover,
+.board-root:is([data-zoom='far'], [data-zoom='overview']) .card-face[data-display='cover'] > img,
+.board-root:is([data-zoom='far'], [data-zoom='overview']) .action-badge {
+  box-shadow: none;
+  transition: none;
+}
+
+.board-root:is([data-zoom='far'], [data-zoom='overview']) .react-flow__node-card:hover .card-face {
+  box-shadow: none;
+}
+
+.board-root:is([data-zoom='far'], [data-zoom='overview']) .react-flow__node-card .react-flow__handle {
+  transition: none;
+}
+
+/* Below ~26% zoom, small body text, fields and tags shrink to <3px and are
+   unreadable while dominating paint & raster cost across hundreds of cards.
+   Keep layout geometry intact (visibility: hidden) so auto-height cards never
+   reflow or shift edge anchors when zooming out. */
+.board-root[data-zoom='overview'] .card-face :is(
+  p,
+  .field-values,
+  .block-inline,
+  .block-footer,
+  .tags,
+  .canvas-blocks,
+  .doc-lines,
+  .collection-preview,
+  .check-entry,
+  .block-rows,
+  .master-link
+) {
+  visibility: hidden;
+}

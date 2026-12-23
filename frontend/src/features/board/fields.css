@@ -341,8 +341,12 @@
   height: auto;
   min-height: 48px;
   max-height: 50000px;
-  overflow: auto;
+  overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+.card-face[data-auto-height][data-capped='true'] {
+  overflow: auto;
   scrollbar-width: thin;
 }
 
@@ -389,7 +393,7 @@
   min-height: 28px;
 }
 
-.react-flow__node-card:has([data-auto-height]) .react-flow__resize-control.line {
+.react-flow__node-card.is-auto-height .react-flow__resize-control.line {
   background: color-mix(in srgb, var(--blue) 35%, transparent);
   width: 5px;
   height: min(32px, 42%);

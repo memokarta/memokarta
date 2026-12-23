@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import {
   ViewportPortal,
   useReactFlow,
-  useViewport,
+  useViewportStore,
   type XYPosition,
 } from '@xyflow/react'
 import {
@@ -115,7 +115,7 @@ function ToolPreview({ kind, point }: { kind: Kind; point: XYPosition }) {
   )
 }
 
-export function Toolbar({
+export const Toolbar = memo(function Toolbar({
   tool,
   changeTool,
   add,
@@ -262,9 +262,9 @@ export function Toolbar({
       {shortcutsOpen && <KeyboardHelp close={() => showShortcuts(false)} />}
     </div>
   )
-}
+})
 
-export function Zoom({
+export const Zoom = memo(function Zoom({
   history,
   fit,
 }: {
@@ -273,7 +273,9 @@ export function Zoom({
 }) {
   const t = useText()
   const flow = useReactFlow()
-  const { zoom } = useViewport()
+  const zoomPercent = useViewportStore((state) =>
+    Math.round(state.transform[2] * 100),
+  )
 
   return (
     <div className="zoom float">
@@ -309,7 +311,7 @@ export function Zoom({
         aria-label={t('Reset zoom', 'Сбросить масштаб')}
         onClick={() => void flow.zoomTo(1, { duration: 180 })}
       >
-        {Math.round(zoom * 100)}%
+        {zoomPercent}%
       </button>
       <IconButton
         label={t('Zoom in', 'Приблизить')}
@@ -326,4 +328,4 @@ export function Zoom({
       </IconButton>
     </div>
   )
-}
+})

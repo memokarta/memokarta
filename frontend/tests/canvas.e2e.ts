@@ -302,3 +302,111 @@ test('middle-click dragging over a card link pans without opening a new tab', as
   await expect(tab).toHaveURL(new RegExp('item=' + cardId))
   await tab.close()
 })
+
+test('virtualizes off-screen cards on large boards and keeps fit and edge highlight working', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()!
+  const create: Record<string, unknown>[] = []
+  const place: Record<string, unknown>[] = []
+  const connect: Record<string, unknown>[] = []
+
+  // Create 8 spaced frames (8 x 12 = 96 cards + 8 frames = 104 placements)
+  const frameItems: string[] = []
+  const firstCards: string[] = []
+
+  for (let f = 0; f < 8; f++) {
+    const col = f % 4
+    const row = Math.floor(f / 4)
+    const fx = col * 2400
+    const fy = row * 1600
+    const frameItem = randomUUID()
+    const framePlace = randomUUID()
+
+    frameItems.push(frameItem)
+    create.push({
+      id: frameItem,
+      kind: 'frame',
+      content: { title: `Frame ${f}` },
+    })
+    place.push({
+      id: framePlace,
+      itemId: frameItem,
+      x: fx,
+      y: fy,
+      width: 1500,
+      height: 900,
+      layer: -1,
+    })
+
+    let previousPlace: string | undefined
+
+    for (let c = 0; c < 12; c++) {
+      const cardItem = randomUUID()
+      const cardPlace = randomUUID()
+
+      if (f === 0 && c < 2) firstCards.push(cardPlace)
+      create.push({
+        id: cardItem,
+        kind: 'record',
+        content: {
+          title: `Card ${f}-${c}`,
+          text: 'Summary content for layout and culling test.',
+          properties: { display: 'compact' },
+        },
+      })
+      place.push({
+        id: cardPlace,
+        itemId: cardItem,
+        x: fx + 40 + (c % 4) * 350,
+        y: fy + 80 + Math.floor(c / 4) * 240,
+        width: 300,
+        height: 180,
+        groupId: framePlace,
+        autoHeight: true,
+      })
+
+      if (previousPlace) {
+        connect.push({
+          id: randomUUID(),
+          source: previousPlace,
+          target: cardPlace,
+          semantic: true,
+        })
+      }
+
+      previousPlace = cardPlace
+    }
+  }
+
+  await rpc(page, 'BoardService/ApplyChanges', {
+    boardId,
+    operationId: randomUUID(),
+    create,
+    place,
+    connect,
+  })
+
+  await page.goto(`/b/${boardId}?frame=${frameItems[0]}`)
+  await expect(page.getByText('Card 0-0', { exact: true })).toBeVisible()
+
+  // Far off-screen frames are culled from the DOM while focused on Frame 0.
+  await expect
+    .poll(() => page.locator('.react-flow__node-card').count())
+    .toBeLessThan(60)
+  await expect(page.getByText('Card 7-11', { exact: true })).toHaveCount(0)
+
+  // Hovering a connected card still emphasizes its edges without breaking culling.
+  await page.locator(`[data-id="${firstCards[0]}"]`).hover()
+  await expect(page.locator('.connected-edge')).toHaveCount(1)
+
+  // Fitting the whole board reveals all placements, including far frames.
+  await button(page, 'Fit board').click()
+  await expect
+    .poll(() => page.locator('.react-flow__node-card').count())
+    .toBe(104)
+  await expect(page.getByText('Card 7-11', { exact: true })).toBeVisible()
+})

@@ -1,3 +1,4 @@
+import { createContext, createElement, useCallback, useContext, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 
 // An inspector is a view over the current board. Keep frame, tab and fit
@@ -18,12 +19,31 @@ export function itemParams(
   return next
 }
 
-export function useItemHref() {
-  const [params] = useSearchParams()
+// Share the base query string (without item/notes) once per canvas so opening
+// or closing the inspector never re-renders every card on the board.
+const BaseQueryContext = createContext<string | null>(null)
 
-  return (id: string, notes = false) => '?' + itemParams(
-    params,
-    id,
-    notes,
+export function ItemLocationProvider({ children }: { children: ReactNode }) {
+  const [params] = useSearchParams()
+  const base = itemParams(params).toString()
+
+  return createElement(BaseQueryContext, { value: base }, children)
+}
+
+export function useItemHref() {
+  const provided = useContext(BaseQueryContext)
+
+  return useCallback(
+    (id: string, notes = false) => {
+      if (provided !== null) {
+        const prefix = provided ? `?${provided}&` : '?'
+        const encoded = encodeURIComponent(id)
+
+        return notes ? `${prefix}item=${encoded}&notes=1` : `${prefix}item=${encoded}`
+      }
+
+      return '?' + itemParams(new URLSearchParams(window.location.search), id, notes)
+    },
+    [provided],
   )
 }

@@ -45,6 +45,7 @@ export function boardFit(legend = false) {
   const inset = legend && window.matchMedia('(min-width: 760px)').matches
 
   return {
+    includeHiddenNodes: true,
     padding: {
       top: 82,
       bottom: narrow ? 154 : 100,
