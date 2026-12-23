@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
-use crate::{Content, Error, Result, blocks::validate_link};
+use crate::{Content, Error, Result, blocks::validate_link_at};
 
 const KINDS: &[&str] = &["text", "badge", "code", "status", "link", "solid", "dashed"];
 const TONES: &[&str] = &["neutral", "green", "blue", "red"];
@@ -42,7 +42,7 @@ pub struct CardField {
 }
 
 impl Content {
-    pub(crate) fn validate_fields(&self, kind: &str) -> Result<()> {
+    pub(crate) fn validate_fields_at(&self, kind: &str, prefix: &str) -> Result<()> {
         if self.fields.is_empty() && self.composition.is_empty() {
             return Ok(());
         }
@@ -51,20 +51,21 @@ impl Content {
             kind,
             "note" | "record" | "derivative" | "document" | "image"
         ) {
-            return Err(Error::Invalid(
-                "Use fields on cards, notes, documents or images",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}.fields: fields are only supported on record, note, derivative, document, or image items (got kind {kind:?})"
+            )));
         }
 
         if self.fields.len() > 64 || self.composition.len() > self.fields.len() {
-            return Err(Error::Invalid(
-                "Use up to 64 fields and a valid composition",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}.fields: use up to 64 fields and a valid composition"
+            )));
         }
 
         let mut names = BTreeSet::new();
 
-        for field in &self.fields {
+        for (i, field) in self.fields.iter().enumerate() {
+            let field_path = format!("{prefix}.fields[{i}]");
             if field.name.is_empty()
                 || field.name.trim() != field.name
                 || field.name.len() > 128
@@ -73,43 +74,55 @@ impl Content {
                 || field.short_value.len() > 512
                 || field.source_label.len() > 128
             {
-                return Err(Error::Invalid(
-                    "Use short, distinct field names and values",
-                ));
+                return Err(Error::validation(format!(
+                    "{field_path}: use short, distinct field names and values"
+                )));
             }
 
-            if (!field.kind.is_empty() && !KINDS.contains(&field.kind.as_str()))
-                || (!field.tone.is_empty() && !TONES.contains(&field.tone.as_str()))
-            {
-                return Err(Error::Invalid(
-                    "Unknown field type or tone",
-                ));
+            if !field.kind.is_empty() && !KINDS.contains(&field.kind.as_str()) {
+                return Err(Error::validation(format!(
+                    "{field_path}.kind: unknown field kind {:?}",
+                    field.kind
+                )));
+            }
+
+            if !field.tone.is_empty() && !TONES.contains(&field.tone.as_str()) {
+                return Err(Error::validation(format!(
+                    "{field_path}.tone: unknown field tone {:?}",
+                    field.tone
+                )));
             }
 
             if field.kind == "link" {
                 if field.value.is_empty() {
-                    return Err(Error::Invalid(
-                        "Link fields need a URL",
-                    ));
+                    return Err(Error::validation(format!(
+                        "{field_path}.value: link fields require a URL"
+                    )));
                 }
 
-                validate_link(&field.value)?;
+                validate_link_at(
+                    &format!("{field_path}.value"),
+                    &field.value,
+                )?;
             }
 
             if !field.source_label.is_empty() && field.source_url.is_empty() {
-                return Err(Error::Invalid(
-                    "A citation label needs a source URL",
-                ));
+                return Err(Error::validation(format!(
+                    "{field_path}.source_url: a citation label requires a source_url"
+                )));
             }
 
-            validate_link(&field.source_url)?;
+            validate_link_at(
+                &format!("{field_path}.source_url"),
+                &field.source_url,
+            )?;
         }
 
-        for key in &self.composition {
+        for (i, key) in self.composition.iter().enumerate() {
             if !names.remove(key) {
-                return Err(Error::Invalid(
-                    "Show each existing field at most once",
-                ));
+                return Err(Error::validation(format!(
+                    "{prefix}.composition[{i}]: unknown or duplicate field name {key:?}"
+                )));
             }
         }
 

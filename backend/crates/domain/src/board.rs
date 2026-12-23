@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlockColumn, BlockRow, CardField, CardNote, Error, Result, blocks::validate_link,
-    check_id,
+    BlockColumn, BlockRow, CardField, CardNote, Error, Result, blocks::validate_link_at,
+    check_id_at, format_path,
 };
 
 pub const KINDS: &[&str] = &[
@@ -115,6 +115,10 @@ impl From<Content> for ContentPatch {
 
 impl Content {
     pub fn validate(&self, kind: &str) -> Result<()> {
+        self.validate_at(kind, "content")
+    }
+
+    pub fn validate_at(&self, kind: &str, prefix: &str) -> Result<()> {
         if self.title.len() > 1024
             || self.text.len() > 512_000
             || self.url.len() > 4096
@@ -127,16 +131,19 @@ impl Content {
                 .iter()
                 .any(|(key, value)| key.len() > 128 || value.len() > 128_000)
         {
-            return Err(Error::Invalid(
-                "Card content exceeds the allowed size",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}: card content exceeds the allowed size"
+            )));
         }
 
-        validate_link(&self.url)?;
-        self.validate_fields(kind)?;
-        self.validate_display(kind)?;
+        validate_link_at(
+            &format_path(prefix, "url"),
+            &self.url,
+        )?;
+        self.validate_fields_at(kind, prefix)?;
+        self.validate_display_at(kind, prefix)?;
 
-        self.validate_rows(kind)
+        self.validate_rows_at(kind, prefix)
     }
 }
 
@@ -218,17 +225,28 @@ pub struct Placement {
 
 impl Placement {
     pub fn validate(&self) -> Result<()> {
-        check_id(&self.id)?;
-        check_id(&self.item_id)?;
+        self.validate_at("placement")
+    }
+
+    pub fn validate_at(&self, path: &str) -> Result<()> {
+        check_id_at(
+            &format_path(path, "id"),
+            &self.id,
+        )?;
+        check_id_at(
+            &format_path(path, "item_id"),
+            &self.item_id,
+        )?;
 
         if !(24.0..=50_000.0).contains(&self.width)
             || !(24.0..=50_000.0).contains(&self.height)
             || !(-1e7..=1e7).contains(&self.x)
             || !(-1e7..=1e7).contains(&self.y)
         {
-            return Err(Error::Invalid(
-                "Invalid placement geometry",
-            ));
+            return Err(Error::validation(format!(
+                "{path}: invalid placement geometry (x={}, y={}, width={}, height={}; width/height must be 24..=50000 and x/y in -1e7..=1e7)",
+                self.x, self.y, self.width, self.height
+            )));
         }
 
         let mut keys = BTreeSet::new();
@@ -236,19 +254,25 @@ impl Placement {
         if self.tabs.len() > 24
             || (!self.tabs.is_empty() && (self.width < 240. || self.height < 132.))
         {
-            return Err(Error::Invalid(
-                "Use up to 24 tabs in an area at least 240 by 132",
-            ));
+            return Err(Error::validation(format!(
+                "{path}: use up to 24 tabs in an area at least 240 by 132"
+            )));
         }
 
-        for tab in &self.tabs {
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let tab_path = format!("{path}.tabs[{i}]");
             if tab.id.trim().is_empty() || tab.id.len() > 80 || !keys.insert(&tab.id) {
-                return Err(Error::Invalid(
-                    "Choose distinct tab keys",
-                ));
+                return Err(Error::validation(format!(
+                    "{tab_path}.id: choose distinct non-empty tab keys up to 80 characters (got {:?})",
+                    tab.id
+                )));
             }
 
-            crate::label(&tab.label)?;
+            crate::label(&tab.label).map_err(|_| {
+                Error::validation(format!(
+                    "{tab_path}.label: use a name between 1 and 120 characters"
+                ))
+            })?;
         }
 
         Ok(())
@@ -298,9 +322,10 @@ impl Layout {
                         .iter()
                         .any(|tab| tab.id == place.tab_id)
                 {
-                    return Err(Error::Invalid(
-                        "Choose an existing tab for each card",
-                    ));
+                    return Err(Error::validation(format!(
+                        "placement {}: tab_id {:?} does not match any tab on tab_view {}",
+                        place.id, place.tab_id, panel.id
+                    )));
                 }
 
                 if place.x < panel.x
@@ -308,14 +333,16 @@ impl Layout {
                     || place.x + place.width > panel.x + panel.width + 0.001
                     || place.y + place.height > panel.y + panel.height + 0.001
                 {
-                    return Err(Error::Invalid(
-                        "Keep tab contents inside the area below the 48px header",
-                    ));
+                    return Err(Error::validation(format!(
+                        "placement {}: keep tab contents inside tab_view {} below the 48px header",
+                        place.id, panel.id
+                    )));
                 }
             } else if !place.tab_id.is_empty() {
-                return Err(Error::Invalid(
-                    "A tab needs a tab view",
-                ));
+                return Err(Error::validation(format!(
+                    "placement {}: tab_id {:?} requires group_id pointing to a tab_view placement",
+                    place.id, place.tab_id
+                )));
             }
         }
 

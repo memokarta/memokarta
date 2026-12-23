@@ -104,7 +104,9 @@ impl IntoResponse for HttpError {
             Error::Forbidden | Error::InvitationRequired => StatusCode::FORBIDDEN,
             Error::NotFound => StatusCode::NOT_FOUND,
             Error::Conflict(_) => StatusCode::CONFLICT,
-            Error::Invalid(_) | Error::InvalidInvitation => StatusCode::BAD_REQUEST,
+            Error::Invalid(_) | Error::Validation(_) | Error::InvalidInvitation => {
+                StatusCode::BAD_REQUEST
+            }
             Error::Internal(error) => {
                 tracing::error!(?error, "Request failed");
 

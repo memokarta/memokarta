@@ -1,7 +1,7 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
-use crate::{Content, Error, KINDS, Result, check_id};
+use crate::{Content, Error, KINDS, Result, check_id_at, format_path};
 
 pub fn kind_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": KINDS })
@@ -14,13 +14,13 @@ pub struct BlockRow {
     pub label: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
-    /// Open an item in the current board's inspector.
+    /// Open an item in the current board's inspector. The target item must already exist or be created in the same apply_changes batch.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub item_id: String,
-    /// Switch to a board in this workspace.
+    /// Switch to a board in this workspace. The target board must already exist or be created in the same apply_changes batch.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub board_id: String,
-    /// Focus a frame on this board. Use the frame item ID, not its placement ID.
+    /// Focus a frame on this board. Use the frame item ID (not its placement ID). The target frame must already exist or be created in the same apply_changes batch.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub frame_id: String,
 }
@@ -33,50 +33,77 @@ pub struct BlockColumn {
 }
 
 impl BlockRow {
-    pub fn target(&self) -> Option<&str> {
-        [&self.board_id, &self.frame_id, &self.item_id]
-            .into_iter()
-            .find(|id| !id.is_empty())
-            .map(String::as_str)
+    pub fn target_field(&self) -> Option<(&'static str, &str)> {
+        [
+            (
+                "board_id",
+                self.board_id.as_str(),
+            ),
+            (
+                "frame_id",
+                self.frame_id.as_str(),
+            ),
+            (
+                "item_id",
+                self.item_id.as_str(),
+            ),
+        ]
+        .into_iter()
+        .find(|(_, id)| !id.is_empty())
     }
 
-    fn validate(&self, tabs: bool) -> Result<()> {
+    pub fn target(&self) -> Option<&str> {
+        self.target_field().map(|(_, id)| id)
+    }
+
+    fn validate_at(&self, tabs: bool, path: &str) -> Result<()> {
         let destinations = [&self.url, &self.item_id, &self.board_id, &self.frame_id]
             .into_iter()
             .filter(|value| !value.is_empty())
             .count();
 
         if self.label.trim().is_empty() || self.label.len() > 1024 || destinations > 1 {
-            return Err(Error::Invalid(
-                "Supply a row label and at most one destination",
-            ));
+            return Err(Error::validation(format!(
+                "{path}: supply a non-empty label (<=1024 chars) and at most one destination (url, item_id, board_id, or frame_id)"
+            )));
         }
 
         if tabs && self.board_id.is_empty() && self.frame_id.is_empty() {
-            return Err(Error::Invalid(
-                "A tab needs a board or frame",
-            ));
+            return Err(Error::validation(format!(
+                "{path}: a tab row requires either board_id or frame_id"
+            )));
         }
 
-        if let Some(id) = self.target() {
-            check_id(id)?;
+        if let Some((field, id)) = self.target_field() {
+            check_id_at(&format_path(path, field), id)?;
         }
 
-        validate_link(&self.url)
+        validate_link_at(
+            &format_path(path, "url"),
+            &self.url,
+        )
     }
 }
 
 pub(crate) fn validate_link(value: &str) -> Result<()> {
+    validate_link_at("url", value)
+}
+
+pub(crate) fn validate_link_at(path: &str, value: &str) -> Result<()> {
     if value.is_empty() {
         return Ok(());
     }
 
-    let url = url::Url::parse(value).map_err(|_| Error::Invalid("Invalid link"))?;
+    let url = url::Url::parse(value).map_err(|_| {
+        Error::validation(format!(
+            "{path}: invalid URL {value:?}"
+        ))
+    })?;
 
     if value.len() > 4096 || !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-        return Err(Error::Invalid(
-            "Only web links are supported",
-        ));
+        return Err(Error::validation(format!(
+            "{path}: only HTTP(S) web links up to 4096 characters are supported, got {value:?}"
+        )));
     }
 
     Ok(())
@@ -107,7 +134,7 @@ impl Content {
             .map(String::as_str)
     }
 
-    pub(crate) fn validate_display(&self, kind: &str) -> Result<()> {
+    pub(crate) fn validate_display_at(&self, kind: &str, prefix: &str) -> Result<()> {
         let display = self
             .properties
             .get("display")
@@ -130,18 +157,24 @@ impl Content {
                     | ("bookmark", "destination")
             )
         {
-            return Err(Error::Invalid(
-                "Choose a supported card layout",
-            ));
+            return Err(Error::validation(format!(
+                "{}: unsupported display layout {layout:?} for kind {kind:?}",
+                format_path(prefix, "properties.display")
+            )));
         }
 
         if !matches!(
             value("source_icon"),
             "" | "link" | "file" | "globe" | "code" | "pen" | "none"
         ) {
-            return Err(Error::Invalid(
-                "Choose a supported source icon",
-            ));
+            return Err(Error::validation(format!(
+                "{}: unsupported source_icon {:?}",
+                format_path(
+                    prefix,
+                    "properties.source_icon"
+                ),
+                value("source_icon")
+            )));
         }
 
         if kind == "image"
@@ -158,23 +191,43 @@ impl Content {
                     .and_then(|s| s.parse::<u8>().ok())
                     .is_some_and(|n| n <= 100)
             {
-                return Err(Error::Invalid(
-                    "Use an image position from 0% to 100%",
-                ));
+                return Err(Error::validation(format!(
+                    "{}: use an image_position from 0% to 100%, got {crop:?}",
+                    format_path(
+                        prefix,
+                        "properties.image_position"
+                    )
+                )));
             }
 
-            validate_link(value("link_url"))?;
+            validate_link_at(
+                &format_path(prefix, "properties.link_url"),
+                value("link_url"),
+            )?;
         }
 
         if let Some(target) = self.destination(kind) {
-            check_id(target)?;
+            let field = if self
+                .properties
+                .get("board_id")
+                .is_some_and(|v| !v.is_empty())
+            {
+                "properties.board_id"
+            } else {
+                "properties.item_id"
+            };
+            check_id_at(
+                &format_path(prefix, field),
+                target,
+            )?;
 
             if (!value("item_id").is_empty() && !value("board_id").is_empty())
                 || (kind == "image" && !value("link_url").is_empty())
             {
-                return Err(Error::Invalid(
-                    "Choose one link destination",
-                ));
+                return Err(Error::validation(format!(
+                    "{}: choose only one link destination (item_id, board_id, or link_url)",
+                    format_path(prefix, "properties")
+                )));
             }
         }
 
@@ -189,13 +242,13 @@ impl Content {
         )
     }
 
-    pub(crate) fn validate_rows(&self, kind: &str) -> Result<()> {
+    pub(crate) fn validate_rows_at(&self, kind: &str, prefix: &str) -> Result<()> {
         if (!self.rows.is_empty() && !matches!(kind, "list" | "tabs"))
             || (!self.columns.is_empty() && kind != "columns")
         {
-            return Err(Error::Invalid(
-                "Rows or columns do not match this block",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}: rows or columns do not match kind {kind:?}"
+            )));
         }
 
         if self.columns.len() > 8
@@ -206,13 +259,24 @@ impl Content {
             || self.all_rows().count() > 256
             || (kind == "tabs" && self.rows.len() > 24)
         {
-            return Err(Error::Invalid(
-                "Too many rows, tabs or columns",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}: too many rows, tabs or columns"
+            )));
         }
 
-        for row in self.all_rows() {
-            row.validate(kind == "tabs")?;
+        for (i, row) in self.rows.iter().enumerate() {
+            let row_path = format!("{}.rows[{i}]", prefix);
+            row.validate_at(kind == "tabs", &row_path)?;
+        }
+
+        for (c, column) in self.columns.iter().enumerate() {
+            for (r, row) in column.rows.iter().enumerate() {
+                let row_path = format!(
+                    "{}.columns[{c}].rows[{r}]",
+                    prefix
+                );
+                row.validate_at(kind == "tabs", &row_path)?;
+            }
         }
 
         Ok(())

@@ -178,7 +178,7 @@ impl Store {
         Ok(())
     }
 
-    pub async fn visible_kinds(
+    pub async fn find_visible_kinds(
         &mut self,
         workspace: &str,
         user: &str,
@@ -208,6 +208,19 @@ impl Store {
             .db()?
             .into_iter()
             .collect();
+
+        Ok(kinds)
+    }
+
+    pub async fn visible_kinds(
+        &mut self,
+        workspace: &str,
+        user: &str,
+        ids: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, String>> {
+        let kinds = self
+            .find_visible_kinds(workspace, user, ids)
+            .await?;
 
         if kinds.len() != ids.len() {
             return Err(Error::Forbidden);
@@ -262,6 +275,17 @@ impl Store {
         user: &str,
         links: &BTreeSet<String>,
     ) -> Result<()> {
+        self.index_item_links_at(source, user, links, "")
+            .await
+    }
+
+    pub async fn index_item_links_at(
+        &mut self,
+        source: &Item,
+        user: &str,
+        links: &BTreeSet<String>,
+        prefix: &str,
+    ) -> Result<()> {
         let current: BTreeSet<String> =
             sqlx::query_scalar("SELECT item_id FROM document_links WHERE document_id = $1")
                 .bind(&source.id)
@@ -271,19 +295,30 @@ impl Store {
                 .into_iter()
                 .collect();
 
-        let added = links.difference(&current).cloned().collect();
+        let added: BTreeSet<String> = links.difference(&current).cloned().collect();
+        let required = if source.kind == "document" {
+            &added
+        } else {
+            links
+        };
 
         let kinds = self
-            .visible_kinds(
+            .find_visible_kinds(
                 &source.workspace_id,
                 user,
-                if source.kind == "document" {
-                    &added
-                } else {
-                    links
-                },
+                required,
             )
             .await?;
+
+        if kinds.len() != required.len() {
+            let missing = required
+                .iter()
+                .find(|id| !kinds.contains_key(*id))
+                .expect("missing link id");
+            return Err(Error::validation(
+                describe_missing_link(source, prefix, missing),
+            ));
+        }
 
         if source.is_board() {
             for (key, supported) in [
@@ -304,9 +339,13 @@ impl Store {
                     && let Some(kind) = kinds.get(id)
                     && !supported.contains(&kind.as_str())
                 {
-                    return Err(Error::Invalid(
-                        "Choose the matching block type",
-                    ));
+                    let path = mind_domain::format_path(
+                        prefix,
+                        &format!("content.properties.{key}"),
+                    );
+                    return Err(Error::validation(format!(
+                        "{path}: expected kind in {supported:?}, got {kind:?} for {id:?}"
+                    )));
                 }
             }
         }
@@ -317,34 +356,48 @@ impl Store {
                 .properties
                 .get("board_id")
                 .is_some_and(|id| id == target)
-            && kinds
-                .get(target)
-                .is_some_and(|kind| kind != "board")
+            && let Some(kind) = kinds.get(target)
+            && kind != "board"
         {
-            return Err(Error::Invalid(
-                "Choose a board as the destination",
-            ));
+            let path = mind_domain::format_path(
+                prefix,
+                "content.properties.board_id",
+            );
+            return Err(Error::validation(format!(
+                "{path}: expected a board item, got kind {kind:?} for {target:?}"
+            )));
         }
 
-        for row in source.content.all_rows() {
-            if kinds
-                .get(&row.board_id)
-                .is_some_and(|kind| kind != "board")
-                || kinds
-                    .get(&row.frame_id)
-                    .is_some_and(|kind| kind != "frame")
-            {
-                return Err(Error::Invalid(
-                    "Choose a matching destination",
-                ));
+        for (r, row) in source.content.rows.iter().enumerate() {
+            check_row_target_kind(
+                prefix,
+                &format!("content.rows[{r}]"),
+                row,
+                &kinds,
+            )?;
+        }
+
+        for (c, col) in source.content.columns.iter().enumerate() {
+            for (r, row) in col.rows.iter().enumerate() {
+                check_row_target_kind(
+                    prefix,
+                    &format!("content.columns[{c}].rows[{r}]"),
+                    row,
+                    &kinds,
+                )?;
             }
         }
 
         for id in &added {
             if id == &source.id {
-                return Err(Error::Invalid(
-                    "An item cannot reference itself",
-                ));
+                let where_at = if prefix.is_empty() {
+                    format!("item {id:?}")
+                } else {
+                    format!("{prefix} (item {id:?})")
+                };
+                return Err(Error::validation(format!(
+                    "{where_at}: an item cannot reference itself"
+                )));
             }
 
             sqlx::query(
@@ -1023,6 +1076,134 @@ impl Store {
             .map(summary)
             .collect()
     }
+}
+
+fn check_row_target_kind(
+    prefix: &str,
+    row_path: &str,
+    row: &mind_domain::BlockRow,
+    kinds: &BTreeMap<String, String>,
+) -> Result<()> {
+    if let Some(kind) = kinds.get(&row.board_id)
+        && kind != "board"
+    {
+        let path = mind_domain::format_path(
+            prefix,
+            &format!("{row_path}.board_id"),
+        );
+        return Err(Error::validation(format!(
+            "{path}: expected a board item, got kind {kind:?} for {:?}",
+            row.board_id
+        )));
+    }
+
+    if let Some(kind) = kinds.get(&row.frame_id)
+        && kind != "frame"
+    {
+        let path = mind_domain::format_path(
+            prefix,
+            &format!("{row_path}.frame_id"),
+        );
+        return Err(Error::validation(format!(
+            "{path}: expected a frame item, got kind {kind:?} for {:?}",
+            row.frame_id
+        )));
+    }
+
+    Ok(())
+}
+
+fn describe_missing_link(source: &Item, prefix: &str, missing_id: &str) -> String {
+    let format_err = |field: &str, noun: &str| {
+        let path = mind_domain::format_path(prefix, field);
+        format!(
+            "{path}: referenced {noun} {missing_id:?} was not found or is not accessible in this workspace (create target {noun}s before or in the same batch)"
+        )
+    };
+
+    match source.kind.as_str() {
+        "board" => {
+            for (key, noun) in [
+                ("sections_id", "item"),
+                ("legend_id", "item"),
+                ("start_frame_id", "frame"),
+                ("mobile_focus_id", "item"),
+            ] {
+                if source
+                    .content
+                    .properties
+                    .get(key)
+                    .is_some_and(|id| id == missing_id)
+                {
+                    return format_err(
+                        &format!("content.properties.{key}"),
+                        noun,
+                    );
+                }
+            }
+        }
+        "image" | "bookmark" => {
+            for (key, noun) in [("board_id", "board"), ("item_id", "item")] {
+                if source
+                    .content
+                    .properties
+                    .get(key)
+                    .is_some_and(|id| id == missing_id)
+                {
+                    return format_err(
+                        &format!("content.properties.{key}"),
+                        noun,
+                    );
+                }
+            }
+        }
+        "tabs" | "list" => {
+            for (r, row) in source.content.rows.iter().enumerate() {
+                if let Some((field, id)) = row.target_field()
+                    && id == missing_id
+                {
+                    let noun = match field {
+                        "frame_id" => "frame",
+                        "board_id" => "board",
+                        _ => "item",
+                    };
+                    return format_err(
+                        &format!("content.rows[{r}].{field}"),
+                        noun,
+                    );
+                }
+            }
+        }
+        "columns" => {
+            for (c, col) in source.content.columns.iter().enumerate() {
+                for (r, row) in col.rows.iter().enumerate() {
+                    if let Some((field, id)) = row.target_field()
+                        && id == missing_id
+                    {
+                        let noun = match field {
+                            "frame_id" => "frame",
+                            "board_id" => "board",
+                            _ => "item",
+                        };
+                        return format_err(
+                            &format!("content.columns[{c}].rows[{r}].{field}"),
+                            noun,
+                        );
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+
+    let where_at = if prefix.is_empty() {
+        format!("item {:?}", source.id)
+    } else {
+        prefix.to_owned()
+    };
+    format!(
+        "{where_at}: referenced item {missing_id:?} was not found or is not accessible in this workspace (ensure target items exist or are created in the same batch)"
+    )
 }
 
 #[cfg(test)]

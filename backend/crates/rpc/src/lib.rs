@@ -44,7 +44,7 @@ fn failure(error: Error) -> ConnectError {
         Error::Forbidden | Error::InvitationRequired => {
             ConnectError::permission_denied(message)
         }
-        Error::Invalid(_) | Error::InvalidInvitation => {
+        Error::Invalid(_) | Error::Validation(_) | Error::InvalidInvitation => {
             ConnectError::invalid_argument(message)
         }
         Error::Conflict(_) => ConnectError::aborted(message),

@@ -36,6 +36,26 @@ pub fn check_id(value: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn check_id_at(path: &str, value: &str) -> Result<()> {
+    if Uuid::try_parse(value).is_err() {
+        return Err(Error::validation(format!(
+            "{path}: expected UUID, got {value:?}"
+        )));
+    }
+
+    Ok(())
+}
+
+pub fn format_path(prefix: &str, field: &str) -> String {
+    if prefix.is_empty() {
+        field.to_owned()
+    } else if field.is_empty() {
+        prefix.to_owned()
+    } else {
+        format!("{prefix}.{field}")
+    }
+}
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

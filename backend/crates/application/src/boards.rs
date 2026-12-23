@@ -109,6 +109,15 @@ pub(crate) async fn update_links(
     item: &Item,
     actor: &Actor,
 ) -> Result<()> {
+    update_links_at(store, item, actor, "").await
+}
+
+pub(crate) async fn update_links_at(
+    store: &mut Store,
+    item: &Item,
+    actor: &Actor,
+    prefix: &str,
+) -> Result<()> {
     let links = match item.kind.as_str() {
         "board" => [
             "sections_id",
@@ -137,7 +146,12 @@ pub(crate) async fn update_links(
     };
 
     store
-        .index_item_links(item, &actor.user().id, &links)
+        .index_item_links_at(
+            item,
+            &actor.user().id,
+            &links,
+            prefix,
+        )
         .await?;
 
     if item.kind == "document" {

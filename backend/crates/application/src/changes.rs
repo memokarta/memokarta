@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, HashSet};
 
 use mind_collaboration::{from_markdown, initial_text, layout, save_layout};
 use mind_domain::{
-    Actor, Changes, Error, Item, KINDS, Layout, NewItem, Result, check_id, now,
+    Actor, Changes, Error, Item, KINDS, Layout, NewItem, Result, check_id_at, now,
 };
 use mind_persistence::Store;
 
 use crate::{
     App,
     access::access,
-    boards::{advance, update_links},
+    boards::{advance, update_links_at},
 };
 
 async fn create(
@@ -17,36 +17,56 @@ async fn create(
     actor: &Actor,
     board: &Item,
     mut new: NewItem,
+    index: usize,
 ) -> Result<Item> {
-    check_id(&new.id)?;
+    let prefix = format!("create[{index}]");
+    check_id_at(
+        &format!("{prefix}.id"),
+        &new.id,
+    )?;
 
     if !KINDS.contains(&new.kind.as_str()) {
-        return Err(Error::Invalid(
-            "Unsupported item type",
-        ));
+        return Err(Error::validation(format!(
+            "{prefix}.kind: unsupported item kind {:?}",
+            new.kind
+        )));
     }
 
     let mut parent = board.id.clone();
 
     if new.kind == "derivative" {
-        let master = new.master.as_ref().ok_or(Error::Invalid(
-            "Choose a master card",
-        ))?;
+        let master = new.master.as_ref().ok_or_else(|| {
+            Error::validation(format!(
+                "{prefix}.master: derivative items require a master card"
+            ))
+        })?;
+        check_id_at(
+            &format!("{prefix}.master.id"),
+            &master.id,
+        )?;
         let source = store
             .visible_item(
                 &board.workspace_id,
                 &actor.user().id,
                 &master.id,
             )
-            .await?;
+            .await
+            .map_err(|err| match err {
+                Error::NotFound => Error::validation(format!(
+                    "{prefix}.master.id: master item {:?} was not found or is not accessible in this workspace",
+                    master.id
+                )),
+                other => other,
+            })?;
 
         if !matches!(
             source.kind.as_str(),
             "record" | "note"
         ) {
-            return Err(Error::Invalid(
-                "Choose a card or note as the master",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}.master.id: expected a record or note master, got kind {:?}",
+                source.kind
+            )));
         }
 
         if source.version != master.version {
@@ -60,9 +80,9 @@ async fn create(
         let composition = std::mem::take(&mut new.content.composition);
 
         if new.content != Default::default() {
-            return Err(Error::Invalid(
-                "A snapshot accepts only composition, color and notes",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}.content: a derivative snapshot accepts only composition, color, and notes"
+            )));
         }
 
         // The visibility tree follows the master, even when this copy is
@@ -80,32 +100,45 @@ async fn create(
             new.content.composition = composition;
         }
     } else if new.master.is_some() {
-        return Err(Error::Invalid(
-            "Only a derivative can have a master",
-        ));
+        return Err(Error::validation(format!(
+            "{prefix}.master: only derivative items can specify a master"
+        )));
     }
 
-    new.content.validate(&new.kind)?;
+    let content_prefix = format!("{prefix}.content");
+    new.content
+        .validate_at(&new.kind, &content_prefix)?;
 
     if matches!(
         new.kind.as_str(),
         "image" | "file"
     ) {
-        let asset = store.asset(&new.asset_id).await?;
+        check_id_at(
+            &format!("{prefix}.asset_id"),
+            &new.asset_id,
+        )?;
+        let asset = store.asset(&new.asset_id).await.map_err(|err| match err {
+            Error::NotFound => Error::validation(format!(
+                "{prefix}.asset_id: asset {:?} was not found (upload it first with create_asset_upload or upload_asset)",
+                new.asset_id
+            )),
+            other => other,
+        })?;
 
         if asset.uploader != actor.user().id || asset.workspace_id != board.workspace_id {
             return Err(Error::Forbidden);
         }
 
         if new.kind == "image" && !asset.media_type.starts_with("image/") {
-            return Err(Error::Invalid(
-                "Expected an image",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}.asset_id: expected an image asset, got media type {:?}",
+                asset.media_type
+            )));
         }
     } else if !new.asset_id.is_empty() {
-        return Err(Error::Invalid(
-            "Unexpected file reference",
-        ));
+        return Err(Error::validation(format!(
+            "{prefix}.asset_id: asset_id is only allowed on image and file items"
+        )));
     }
 
     let state = match new.kind.as_str() {
@@ -115,14 +148,15 @@ async fn create(
         {
             let (state, text) = from_markdown(markdown)?;
             new.content.text = text;
-            new.content.validate(&new.kind)?;
+            new.content
+                .validate_at(&new.kind, &content_prefix)?;
 
             state
         }
         _ if new.markdown.is_some() => {
-            return Err(Error::Invalid(
-                "Supply Markdown only for documents and omit text",
-            ));
+            return Err(Error::validation(format!(
+                "{prefix}.markdown: supply markdown only for documents and omit content.text"
+            )));
         }
         "note" | "document" | "text" | "record" | "checklist" => {
             initial_text(&new.kind, &new.content.text)?
@@ -171,21 +205,23 @@ async fn create(
 fn verify_group(
     layout: &Layout,
     id: &str,
+    index: usize,
     visible: &BTreeMap<String, String>,
 ) -> Result<()> {
     let mut group = layout.placements[id].group_id.as_str();
     let mut visited = HashSet::from([id]);
 
     while !group.is_empty() {
-        let parent = layout
-            .placements
-            .get(group)
-            .ok_or(Error::NotFound)?;
+        let parent = layout.placements.get(group).ok_or_else(|| {
+            Error::validation(format!(
+                "place[{index}].group_id: group placement {group:?} was not found on this board (use a placement ID, not an item ID)"
+            ))
+        })?;
 
         if !visited.insert(group) || !visible.contains_key(&parent.item_id) {
-            return Err(Error::Invalid(
-                "Invalid group hierarchy",
-            ));
+            return Err(Error::validation(format!(
+                "place[{index}].group_id: invalid or cyclic group hierarchy involving {group:?}"
+            )));
         }
 
         group = &parent.group_id;
@@ -223,21 +259,53 @@ fn apply_edges(
         layout.connections.remove(id);
     }
 
-    for edge in &changes.connect {
-        check_id(&edge.id)?;
+    for (i, edge) in changes.connect.iter().enumerate() {
+        check_id_at(
+            &format!("connect[{i}].id"),
+            &edge.id,
+        )?;
 
-        if edge.source == edge.target
-            || !visible(layout, &edge.source)
-            || !visible(layout, &edge.target)
-            || edge.label.len() > 512
-            || [edge.source_offset, edge.target_offset]
-                .into_iter()
-                .flatten()
-                .any(|offset| !(0.0..=1.0).contains(&offset))
+        if edge.source == edge.target {
+            return Err(Error::validation(format!(
+                "connect[{i}]: source and target cannot be the same placement {:?}",
+                edge.source
+            )));
+        }
+
+        if !visible(layout, &edge.source) {
+            return Err(Error::validation(format!(
+                "connect[{i}].source: placement {:?} was not found on this board (connect uses placement IDs, not item IDs)",
+                edge.source
+            )));
+        }
+
+        if !visible(layout, &edge.target) {
+            return Err(Error::validation(format!(
+                "connect[{i}].target: placement {:?} was not found on this board (connect uses placement IDs, not item IDs)",
+                edge.target
+            )));
+        }
+
+        if edge.label.len() > 512 {
+            return Err(Error::validation(format!(
+                "connect[{i}].label: label exceeds 512 bytes"
+            )));
+        }
+
+        if let Some(offset) = edge.source_offset
+            && !(0.0..=1.0).contains(&offset)
         {
-            return Err(Error::Invalid(
-                "Invalid connection",
-            ));
+            return Err(Error::validation(format!(
+                "connect[{i}].source_offset: expected a value between 0.0 and 1.0, got {offset}"
+            )));
+        }
+
+        if let Some(offset) = edge.target_offset
+            && !(0.0..=1.0).contains(&offset)
+        {
+            return Err(Error::validation(format!(
+                "connect[{i}].target_offset: expected a value between 0.0 and 1.0, got {offset}"
+            )));
         }
 
         layout
@@ -250,7 +318,11 @@ fn apply_edges(
 
 impl App {
     pub async fn apply(&self, actor: &Actor, mut changes: Changes) -> Result<u32> {
-        check_id(&changes.operation_id)?;
+        check_id_at(
+            "operation_id",
+            &changes.operation_id,
+        )?;
+        check_id_at("board_id", &changes.board_id)?;
 
         let size = changes.create.len()
             + changes.place.len()
@@ -259,9 +331,9 @@ impl App {
             + changes.disconnect.len();
 
         if !(1..=2000).contains(&size) {
-            return Err(Error::Invalid(
-                "Invalid batch size",
-            ));
+            return Err(Error::validation(format!(
+                "Invalid batch size ({size}): supply between 1 and 2000 total operations"
+            )));
         }
 
         let mut store = self.db.begin().await?;
@@ -322,15 +394,16 @@ impl App {
 
         let mut linked = Vec::new();
 
-        for item in changes.create.drain(..) {
+        for (i, item) in changes.create.drain(..).enumerate() {
             if !changes
                 .place
                 .iter()
                 .any(|place| place.item_id == item.id)
             {
-                return Err(Error::Invalid(
-                    "Every new item needs a placement",
-                ));
+                return Err(Error::validation(format!(
+                    "create[{i}]: new item {:?} needs a matching entry in place[]",
+                    item.id
+                )));
             }
 
             allowed.insert(
@@ -338,7 +411,7 @@ impl App {
                 item.kind.clone(),
             );
             let created = create(
-                &mut store, actor, &board, item,
+                &mut store, actor, &board, item, i,
             )
             .await?;
 
@@ -350,13 +423,19 @@ impl App {
                     .is_some()
                 || (created.is_board() && !created.content.properties.is_empty())
             {
-                linked.push(created);
+                linked.push((i, created));
             }
         }
 
         // Resolve links only after every item in the atomic batch exists.
-        for item in linked {
-            update_links(&mut store, &item, actor).await?;
+        for (i, item) in linked {
+            update_links_at(
+                &mut store,
+                &item,
+                actor,
+                &format!("create[{i}]"),
+            )
+            .await?;
         }
 
         let references = changes
@@ -368,7 +447,7 @@ impl App {
             .collect();
 
         let additional = store
-            .visible_kinds(
+            .find_visible_kinds(
                 &board.workspace_id,
                 user,
                 &references,
@@ -390,12 +469,16 @@ impl App {
             next.placements.remove(id);
         }
 
-        for place in &changes.place {
-            place.validate()?;
+        for (i, place) in changes.place.iter().enumerate() {
+            let path = format!("place[{i}]");
+            place.validate_at(&path)?;
 
-            let kind = allowed
-                .get(&place.item_id)
-                .ok_or(Error::NotFound)?;
+            let kind = allowed.get(&place.item_id).ok_or_else(|| {
+                Error::validation(format!(
+                    "{path}.item_id: item {:?} was not found or is not accessible in this workspace",
+                    place.item_id
+                ))
+            })?;
             let panel = kind == "tab_view";
 
             if place.auto_height
@@ -404,21 +487,22 @@ impl App {
                     "record" | "note" | "derivative"
                 )
             {
-                return Err(Error::Invalid(
-                    "Only records, notes and snapshots can fit content",
-                ));
+                return Err(Error::validation(format!(
+                    "{path}.auto_height: auto_height is only supported on record, note, and derivative items (got kind {kind:?})"
+                )));
             }
 
             if panel == place.tabs.is_empty() {
-                return Err(Error::Invalid(
-                    "Only tab views require a tabs array",
-                ));
+                return Err(Error::validation(format!(
+                    "{path}.tabs: only tab_view placements require a non-empty tabs array (got kind {kind:?})"
+                )));
             }
 
             if place.item_id == board.id {
-                return Err(Error::Invalid(
-                    "A board cannot contain itself",
-                ));
+                return Err(Error::validation(format!(
+                    "{path}.item_id: a board cannot contain itself ({:?})",
+                    board.id
+                )));
             }
 
             if let Some(existing) = next.placements.get(&place.id) {
@@ -437,8 +521,8 @@ impl App {
             );
         }
 
-        for place in &changes.place {
-            verify_group(&next, &place.id, &allowed)?;
+        for (i, place) in changes.place.iter().enumerate() {
+            verify_group(&next, &place.id, i, &allowed)?;
         }
 
         apply_edges(
