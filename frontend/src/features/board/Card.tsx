@@ -34,7 +34,7 @@ import { TabView } from './TabView'
 import { useItemHref } from './itemLocation'
 import { BlockFace } from './BlockFace'
 import { CanvasText } from './CanvasText'
-import { displayOf, type coverGeometry, type Port } from './blocks'
+import { displayOf, type AutoPort, type coverGeometry, type Port, type Side } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
 
 export type CardNode = Node<
@@ -48,6 +48,7 @@ export type CardNode = Node<
     share?: string
     highlight?: string
     ports?: Port[]
+    autoPorts?: AutoPort[]
     cover?: ReturnType<typeof coverGeometry>
     maxHeight?: number
     currentTab?: string
@@ -66,11 +67,19 @@ const handleSize = { width: 14, height: 14 }
 // Fixed ports have no drag target. Anchor the line at the visible border.
 const portSize = { width: 2, height: 2 }
 
+const sidePosition: Record<Side, Position> = {
+  left: Position.Left,
+  right: Position.Right,
+  top: Position.Top,
+  bottom: Position.Bottom,
+}
+
 // The card geometry is known before React Flow measures the DOM.
 export function cardHandles(
   width: number,
   height: number,
   ports: Port[] = [],
+  autoPorts: AutoPort[] = [],
 ): CardNode['handles'] {
   const y = (height - handleSize.height) / 2
   const offset = handleSize.width / 2
@@ -90,6 +99,24 @@ export function cardHandles(
       position: type === 'source' ? Position.Right : Position.Left,
       x: (type === 'source' ? width : 0) - portSize.width / 2,
       y: height * fraction - portSize.height / 2,
+      ...portSize,
+    })),
+    ...autoPorts.map(({ id, type, side }) => ({
+      id,
+      type,
+      position: sidePosition[side],
+      x:
+        side === 'left'
+          ? -portSize.width / 2
+          : side === 'right'
+            ? width - portSize.width / 2
+            : (width - portSize.width) / 2,
+      y:
+        side === 'top'
+          ? -portSize.height / 2
+          : side === 'bottom'
+            ? height - portSize.height / 2
+            : (height - portSize.height) / 2,
       ...portSize,
     })),
   ]
@@ -573,6 +600,17 @@ export const Card = memo(function Card({
           className="edge-port"
           position={type === 'source' ? Position.Right : Position.Left}
           style={{ ...portSize, top: offset * 100 + '%' }}
+          isConnectable={false}
+        />
+      ))}
+      {data.autoPorts?.map(({ id, type, side }) => (
+        <Handle
+          key={id}
+          id={id}
+          type={type}
+          className="auto-port"
+          position={sidePosition[side]}
+          style={portSize}
           isConnectable={false}
         />
       ))}

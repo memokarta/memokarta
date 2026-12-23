@@ -17,6 +17,7 @@ mind-collaboration = { path = "crates/collaboration" }
 mind-rpc = { path = "crates/rpc" }
 mind-http = { path = "crates/http" }
 mind-mcp = { path = "crates/mcp" }
+mind-render = { path = "crates/render" }
 
 anyhow = "1"
 axum = { version = "0.8.9", features = ["ws", "multipart"] }

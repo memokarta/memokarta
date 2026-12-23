@@ -238,6 +238,8 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     'get_item',
     'get_workspace',
     'list_blocks',
+    'render_board',
+    'render_item',
     'restore_revision',
     'search',
     'set_note_resolved',
@@ -594,8 +596,8 @@ test('discover lists and columns, protect linked items and switch between board 
     expect.objectContaining({ kind: 'columns' }),
   )
 
-  const add = (kind: string, content: object, x = 0, y = 0) =>
-    tool('create_item', { kind, board_id: boardId, content, x, y })
+  const add = (kind: string, content: object, x = 0, y = 0, extra = {}) =>
+    tool('create_item', { kind, board_id: boardId, content, x, y, ...extra })
   const other = await add(
     'board',
     { title: 'Reports' },
@@ -607,6 +609,7 @@ test('discover lists and columns, protect linked items and switch between board 
     { title: 'Choices' },
     1900,
     380,
+    { width: 252, height: 196 },
   )
   const tabs = await add('tabs', {
     title: 'Sections',

@@ -71,6 +71,124 @@ export function primarySource(content: Content) {
 }
 
 export type Port = { id: string; type: 'source' | 'target'; offset: number }
+export type Side = 'left' | 'right' | 'top' | 'bottom'
+export type AutoPort = { id: string; type: 'source' | 'target'; side: Side }
+export type EdgeSideRoute = { sourceHandle?: string; targetHandle?: string }
+
+type Box = { x: number; y: number; width: number; height: number }
+
+export function autoPortId(type: 'source' | 'target', side: Side) {
+  return `auto:${type}:${side}`
+}
+
+// Route standard connections cleanly between facing edges so right-to-left and
+// vertical connections never loop behind cards. Covers and explicit offsets
+// keep fixed Right (source) and Left (target) ports.
+export function edgeSides(
+  source: Box,
+  target: Box,
+  options: { fixedSource?: boolean; fixedTarget?: boolean } = {},
+): [Side, Side] {
+  const sRight = source.x + source.width
+  const tRight = target.x + target.width
+  const sBottom = source.y + source.height
+  const tBottom = target.y + target.height
+
+  let autoSource: Side
+  let autoTarget: Side
+
+  if (target.x >= sRight - 8) {
+    autoSource = 'right'
+    autoTarget = 'left'
+  } else if (source.x >= tRight - 8) {
+    autoSource = 'left'
+    autoTarget = 'right'
+  } else if (target.y >= sBottom - 8) {
+    autoSource = 'bottom'
+    autoTarget = 'top'
+  } else if (source.y >= tBottom - 8) {
+    autoSource = 'top'
+    autoTarget = 'bottom'
+  } else {
+    const dx = target.x + target.width / 2 - (source.x + source.width / 2)
+    const dy = target.y + target.height / 2 - (source.y + source.height / 2)
+
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      autoSource = dx >= 0 ? 'right' : 'left'
+      autoTarget = dx >= 0 ? 'left' : 'right'
+    } else {
+      autoSource = dy >= 0 ? 'bottom' : 'top'
+      autoTarget = dy >= 0 ? 'top' : 'bottom'
+    }
+  }
+
+  return [
+    options.fixedSource ? 'right' : autoSource,
+    options.fixedTarget ? 'left' : autoTarget,
+  ]
+}
+
+export function connectionAutoPorts(board: Board, items: Map<string, Item>) {
+  const places = new Map(board.placements.map((place) => [place.id, place]))
+  const handles = new Map<string, AutoPort[]>()
+  const seen = new Map<string, Set<string>>()
+  const routes = new Map<string, EdgeSideRoute>()
+
+  function addPort(placeId: string, type: 'source' | 'target', side: Side) {
+    const id = autoPortId(type, side)
+    let known = seen.get(placeId)
+
+    if (!known) {
+      known = new Set()
+      seen.set(placeId, known)
+    }
+
+    if (known.has(id)) return id
+
+    known.add(id)
+    const list = handles.get(placeId) ?? []
+
+    list.push({ id, type, side })
+    handles.set(placeId, list)
+
+    return id
+  }
+
+  for (const edge of board.connections) {
+    const src = places.get(edge.source)
+    const tgt = places.get(edge.target)
+
+    if (!src || !tgt) continue
+
+    const srcItem = items.get(src.itemId)
+    const tgtItem = items.get(tgt.itemId)
+    const fixedSource =
+      edge.sourceOffset !== undefined ||
+      (srcItem !== undefined && displayOf(srcItem) === 'cover')
+    const fixedTarget =
+      edge.targetOffset !== undefined ||
+      (tgtItem !== undefined && displayOf(tgtItem) === 'cover')
+    const [sourceSide, targetSide] = edgeSides(src, tgt, {
+      fixedSource,
+      fixedTarget,
+    })
+
+    const sourceHandle =
+      !fixedSource && sourceSide !== 'right'
+        ? addPort(src.id, 'source', sourceSide)
+        : undefined
+    const targetHandle =
+      !fixedTarget && targetSide !== 'left'
+        ? addPort(tgt.id, 'target', targetSide)
+        : undefined
+
+    if (sourceHandle || targetHandle) {
+      routes.set(edge.id, { sourceHandle, targetHandle })
+    }
+  }
+
+  return { handles, routes }
+}
 
 // Render connectors on the straight image edge. Keep saved offsets in card
 // coordinates so changing the layout or resizing never rewrites an edge.

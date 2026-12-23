@@ -9,7 +9,19 @@ use rmcp::{
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::Mind;
+use crate::{
+    Mind,
+    render::{RenderBoard, RenderItem},
+};
+use mind_render::{
+    RenderOutput, analyze_board, default_width, effective_rect, estimate_height,
+    estimated_item_height,
+};
+
+pub(crate) enum ToolOutput {
+    Json(Value),
+    Rendered(RenderOutput),
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -157,7 +169,7 @@ impl Mind {
         let mut available = vec![
             tool::<crate::catalog::Catalog>(
                 "list_blocks",
-                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, comparisons, line notes, actions, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
+                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, comparisons, line notes, actions, sources, connector/sizing guidelines and examples for create_item and apply_changes. Optionally filter by keyword.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
@@ -174,8 +186,18 @@ impl Mind {
             ),
             tool::<Target>(
                 "get_board",
-                "Read a board by ID, including its cards, placement geometry, links and ancestors.",
+                "Read a board by ID, including its cards, placement geometry, links, ancestors, estimated auto_height sizes, and any layout_warnings.",
             ),
+            tool::<RenderBoard>(
+                "render_board",
+                "Render a visible board or a specific frame to a clean PNG preview image (suitable for showing to users or visual inspection). Leave show_diagnostics false (default) for a clean image, or set show_diagnostics true to draw visual overlap/overflow/clipping overlays. Set include_warnings false to omit diagnostic metadata.",
+            )
+            .with_annotations(ToolAnnotations::new().read_only(true)),
+            tool::<RenderItem>(
+                "render_item",
+                "Render a single accessible card or item to a clean PNG preview image (standalone or at its board placement dimensions) for previewing to users or inspecting readability, wrapping, clipping, and styling.",
+            )
+            .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
                 "get_item",
                 "Read one item with its source, properties, current version, backlinks and notes.",
@@ -199,11 +221,11 @@ impl Mind {
                 ),
                 tool::<Create>(
                     "create_item",
-                    "Place a new item. See list_blocks for examples including compact cards, image previews, tabs, lists and columns. Omit coordinates to place beside existing items.",
+                    "Place a new item. See list_blocks for layouts, sizing, and connector rules. Omit coordinates to place beside existing items (or inside group_id). Omit height for a content-aware estimate. Returns placement geometry and any layout_warnings.",
                 ),
                 tool::<Changes>(
                     "apply_changes",
-                    "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs. Removing placements keeps items.",
+                    "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs (left-to-right by default; cover/offset ports stay Right->Left). Removing placements keeps items. Returns version and any layout_warnings.",
                 ),
                 tool::<Update>(
                     "update_item",
@@ -236,14 +258,22 @@ impl Mind {
         available
     }
 
-    pub(crate) async fn run(&self, name: &str, input: Value) -> Result<Value> {
+    pub(crate) async fn run(&self, name: &str, input: Value) -> Result<ToolOutput> {
         let actor = self.actor();
         let workspace = &self.connection.workspace_id;
 
         match name {
-            "list_blocks" => Ok(crate::catalog::list(args(
-                input,
-            )?)),
+            "list_blocks" => Ok(ToolOutput::Json(
+                crate::catalog::list(args(input)?),
+            )),
+            "render_board" => self
+                .render_board(args(input)?)
+                .await
+                .map(ToolOutput::Rendered),
+            "render_item" => self
+                .render_item(args(input)?)
+                .await
+                .map(ToolOutput::Rendered),
             "delete_unused_item" => {
                 let deletion: DeleteUnused = args(input)?;
 
@@ -263,13 +293,17 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"deleted":deletion.id, "blob":blob}))
+                Ok(ToolOutput::Json(
+                    json!({"deleted":deletion.id, "blob":blob}),
+                ))
             }
             "get_collection" => {
                 let Target { id } = args(input)?;
                 let (items, picked) = self.app.collection(&actor, &id).await?;
 
-                Ok(json!({"items":items, "picked":picked}))
+                Ok(ToolOutput::Json(
+                    json!({"items":items, "picked":picked}),
+                ))
             }
             "edit_collection" => {
                 let change: CollectionChange = args(input)?;
@@ -283,7 +317,9 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"updated":change.id}))
+                Ok(ToolOutput::Json(
+                    json!({"updated":change.id}),
+                ))
             }
             "get_workspace" => {
                 let _: Empty = args(input)?;
@@ -295,11 +331,11 @@ impl Mind {
                     .find(|space| &space.id == workspace)
                     .ok_or(Error::NotFound)?;
 
-                Ok(json!({
+                Ok(ToolOutput::Json(json!({
                     "workspace":space,
                     "scopes":self.connection.scopes,
                     "home_url":format!("{}/b/{}", self.app.settings.origin,space.home),
-                }))
+                })))
             }
             "search" => {
                 let search = args(input)?;
@@ -315,33 +351,61 @@ impl Mind {
                     item.content.properties.clear();
                 }
 
-                Ok(json!({"items":items, "more":more}))
+                Ok(ToolOutput::Json(
+                    json!({"items":items, "more":more}),
+                ))
             }
             "get_board" => {
                 let Target { id } = args(input)?;
                 let board = self.app.get_board(&actor, &id).await?;
+                let diagnostics = analyze_board(&board);
+                let mut response = json!({
+                    "board": board,
+                    "url": format!("{}/b/{id}", self.app.settings.origin),
+                });
 
-                Ok(
-                    json!({"board":board, "url":format!("{}/b/{id}", self.app.settings.origin)}),
-                )
+                if !diagnostics.estimated_heights.is_empty() {
+                    response["estimated_heights"] = json!(diagnostics.estimated_heights);
+                }
+                if !diagnostics.warnings.is_empty() {
+                    response["layout_warnings"] = json!(diagnostics.warnings);
+                }
+
+                Ok(ToolOutput::Json(response))
             }
             "get_item" => {
                 let Target { id } = args(input)?;
                 let (item, backlinks) = self.app.inspect(&actor, &id).await?;
 
-                item_result(item, backlinks)
+                item_result(item, backlinks).map(ToolOutput::Json)
             }
             "get_history" => {
                 let Target { id } = args(input)?;
 
-                Ok(json!({"revisions":self.app.history(&actor, &id).await?}))
+                Ok(ToolOutput::Json(
+                    json!({"revisions":self.app.history(&actor, &id).await?}),
+                ))
             }
-            "create_item" => self.create(args(input)?).await,
+            "create_item" => self
+                .create(args(input)?)
+                .await
+                .map(ToolOutput::Json),
             "apply_changes" => {
                 let changes: Changes = args(input)?;
+                let board_id = changes.board_id.clone();
                 let version = self.app.apply(&actor, changes).await?;
+                let board = self.app.get_board(&actor, &board_id).await?;
+                let diagnostics = analyze_board(&board);
+                let mut response = json!({"version": version});
 
-                Ok(json!({"version":version}))
+                if !diagnostics.estimated_heights.is_empty() {
+                    response["estimated_heights"] = json!(diagnostics.estimated_heights);
+                }
+                if !diagnostics.warnings.is_empty() {
+                    response["layout_warnings"] = json!(diagnostics.warnings);
+                }
+
+                Ok(ToolOutput::Json(response))
             }
             "update_item" => {
                 let update: Update = args(input)?;
@@ -356,7 +420,9 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"item":item}))
+                Ok(ToolOutput::Json(
+                    json!({"item":item}),
+                ))
             }
             "set_note_resolved" => {
                 let edit: ResolveNote = args(input)?;
@@ -385,13 +451,13 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({
+                Ok(ToolOutput::Json(json!({
                     "id": saved.id,
                     "version": saved.version,
                     "note_id": edit.note_id,
                     "resolved": edit.resolved,
                     "open_actions": saved.open_actions,
-                }))
+                })))
             }
             "restore_revision" => {
                 let restore: Restore = args(input)?;
@@ -405,7 +471,9 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"restored":restore.id}))
+                Ok(ToolOutput::Json(
+                    json!({"restored":restore.id}),
+                ))
             }
             "create_asset_upload" => {
                 let request: CreateUpload = args(input)?;
@@ -419,7 +487,7 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({
+                Ok(ToolOutput::Json(json!({
                     "asset_id": upload.asset_id,
                     "upload_url": format!("{}/mcp/uploads/{}", self.app.settings.origin, upload.token),
                     "method": "PUT",
@@ -427,7 +495,7 @@ impl Mind {
                     "max_bytes": mind_application::MAX_UPLOAD,
                     "expires_at": upload.expires_at,
                     "uri": format!("mind://asset/{}", upload.asset_id),
-                }))
+                })))
             }
             "upload_asset" => {
                 let upload: Upload = args(input)?;
@@ -458,9 +526,9 @@ impl Mind {
                     .upload(&actor, workspace, &name, data)
                     .await?;
 
-                Ok(
+                Ok(ToolOutput::Json(
                     json!({"asset_id":asset.id, "media_type":asset.media_type, "uri":format!("mind://asset/{}",asset.id)}),
-                )
+                ))
             }
             _ => Err(Error::Forbidden),
         }
@@ -511,11 +579,29 @@ impl Mind {
             ));
         }
 
-        let (width, height) = crate::catalog::dimensions(&item.kind, &item.content);
+        let width = value
+            .width
+            .unwrap_or_else(|| default_width(&item.kind, &item.content));
+        let height = value.height.unwrap_or_else(|| {
+            estimate_height(
+                &item.kind,
+                &item.content,
+                item.master.is_some(),
+                width,
+                value.auto_height,
+            )
+            .ceil()
+        });
         let group = value
             .group_id
             .as_ref()
             .and_then(|id| board.layout.placements.get(id));
+        let group_item = group.and_then(|place| {
+            board
+                .items
+                .iter()
+                .find(|entry| entry.id == place.item_id)
+        });
         let tab_id = value.tab_id.unwrap_or_default();
         let (x, y) = if let Some(panel) = group.filter(|place| !place.tabs.is_empty()) {
             let below = board
@@ -523,10 +609,43 @@ impl Mind {
                 .placements
                 .values()
                 .filter(|place| place.group_id == panel.id && place.tab_id == tab_id)
-                .map(|place| place.y + place.height + 16.)
+                .map(|place| {
+                    let h = board
+                        .items
+                        .iter()
+                        .find(|entry| entry.id == place.item_id)
+                        .map(|entry| effective_rect(place, entry).height)
+                        .unwrap_or(place.height);
+                    place.y + h + 16.
+                })
                 .fold(panel.y + 64., f64::max);
 
             (panel.x + 16., below)
+        } else if let Some(frame) = group.filter(|_| {
+            group_item.is_some_and(|entry| {
+                matches!(
+                    entry.kind.as_str(),
+                    "frame" | "column"
+                )
+            })
+        }) {
+            let below = board
+                .layout
+                .placements
+                .values()
+                .filter(|place| place.group_id == frame.id)
+                .map(|place| {
+                    let h = board
+                        .items
+                        .iter()
+                        .find(|entry| entry.id == place.item_id)
+                        .map(|entry| effective_rect(place, entry).height)
+                        .unwrap_or(place.height);
+                    place.y + h + 16.
+                })
+                .fold(frame.y + 56., f64::max);
+
+            (frame.x + 20., below)
         } else {
             (x, y)
         };
@@ -539,14 +658,15 @@ impl Mind {
             item_id: item.id.clone(),
             x: value.x.unwrap_or(x),
             y: value.y.unwrap_or(y),
-            width: value.width.unwrap_or(width),
-            height: value.height.unwrap_or(height),
+            width,
+            height,
             auto_height: value.auto_height,
             group_id: value.group_id.unwrap_or_default(),
             tabs: value.tabs,
             tab_id,
             layer: if backdrop { -1 } else { 0 },
         };
+        let board_id = value.board_id.clone();
         let change = Changes {
             operation_id,
             board_id: value.board_id,
@@ -555,7 +675,47 @@ impl Mind {
             ..Default::default()
         };
         let version = self.app.apply(&self.actor(), change).await?;
+        let updated = self
+            .app
+            .get_board(&self.actor(), &board_id)
+            .await?;
+        let diagnostics = analyze_board(&updated);
 
-        Ok(json!({"item_id":item_id, "placement_id":placement_id, "version":version}))
+        let mut response = json!({
+            "item_id": item_id,
+            "placement_id": placement_id,
+            "version": version,
+        });
+
+        if let Some(saved_place) = updated.layout.placements.get(&placement_id)
+            && let Some(saved_item) = updated
+                .items
+                .iter()
+                .find(|entry| entry.id == saved_place.item_id)
+        {
+            response["placement"] = json!({
+                "x": saved_place.x,
+                "y": saved_place.y,
+                "width": saved_place.width,
+                "height": saved_place.height,
+                "estimated_height": estimated_item_height(saved_place, saved_item),
+            });
+        }
+
+        let warnings: Vec<_> = diagnostics
+            .warnings
+            .into_iter()
+            .filter(|warning| {
+                warning
+                    .placements
+                    .iter()
+                    .any(|id| id == &placement_id)
+            })
+            .collect();
+        if !warnings.is_empty() {
+            response["layout_warnings"] = json!(warnings);
+        }
+
+        Ok(response)
     }
 }

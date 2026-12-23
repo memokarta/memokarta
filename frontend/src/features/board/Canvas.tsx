@@ -37,7 +37,7 @@ import { Card } from './Card'
 import { frameFit } from './BoardLegend'
 import { MoveToTab } from './TabView'
 import { ViewNavigation } from './NavigationBlocks'
-import { displayOf, connectionPorts } from './blocks'
+import { displayOf, connectionAutoPorts, connectionPorts } from './blocks'
 import { boardFit, defaultLayer, inlineField } from './model'
 import { useCardNodes } from './useCardNodes'
 import { useCanvas, type CanvasNode } from './useCanvas'
@@ -158,8 +158,10 @@ function Surface({
   }, [presence.peers])
   const { view } = canvas
   const ports = useMemo(() => connectionPorts(view, items), [view, items])
+  const autoRoutes = useMemo(() => connectionAutoPorts(view, items), [view, items])
   const nodes = useCardNodes({
     ports,
+    autoPorts: autoRoutes.handles,
     canvas,
     open,
     placements: view.placements,
@@ -187,12 +189,16 @@ function Surface({
         zIndex: emphasized ? 1 : 0,
         source: connection.source,
         target: connection.target,
-        sourceHandle: ports
-          .get(connection.source)
-          ?.find((port) => port.id === connection.id)?.id,
-        targetHandle: ports
-          .get(connection.target)
-          ?.find((port) => port.id === connection.id)?.id,
+        sourceHandle:
+          ports
+            .get(connection.source)
+            ?.find((port) => port.id === connection.id)?.id ??
+          autoRoutes.routes.get(connection.id)?.sourceHandle,
+        targetHandle:
+          ports
+            .get(connection.target)
+            ?.find((port) => port.id === connection.id)?.id ??
+          autoRoutes.routes.get(connection.id)?.targetHandle,
         type: 'default',
         label: connection.label,
         selected: selected.has(connection.id),
@@ -216,7 +222,7 @@ function Surface({
         },
       }
     })
-  }, [lines, view.connections, active, ports])
+  }, [lines, view.connections, active, ports, autoRoutes])
 
   function mouse(x: number, y: number) {
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false })

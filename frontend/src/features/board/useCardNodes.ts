@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
 import { cardHandles, type CardNode } from './Card'
-import { coverGeometry, displayOf, type Port } from './blocks'
+import { coverGeometry, displayOf, type AutoPort, type Port } from './blocks'
 import { selectedTab } from './tabView'
 import { defaultLayer, inlineField } from './model'
 import type { useCanvas } from './useCanvas'
@@ -16,6 +16,7 @@ type View = {
   selected: boolean
   editing?: CardNode['data']['editing']
   ports?: Port[]
+  autoPorts?: AutoPort[]
   measured?: boolean
   maxHeight?: number
   currentTab?: string
@@ -44,6 +45,7 @@ function nodeFactory(current: () => Actions) {
       prior.editing === editing &&
       prior.highlight === highlight &&
       prior.ports === view.ports &&
+      prior.autoPorts === view.autoPorts &&
       prior.maxHeight === view.maxHeight &&
       prior.currentTab === view.currentTab &&
       prior.members === view.members
@@ -62,7 +64,11 @@ function nodeFactory(current: () => Actions) {
       return previous
     }
 
-    const reuseHandles = sameSize && prior?.item === item && prior.ports === view.ports
+    const reuseHandles =
+      sameSize &&
+      prior?.item === item &&
+      prior.ports === view.ports &&
+      prior.autoPorts === view.autoPorts
     const cover = reuseHandles
       ? prior.cover
       : displayOf(item) === 'cover'
@@ -87,6 +93,7 @@ function nodeFactory(current: () => Actions) {
             width,
             height,
             cover?.ports ?? view.ports,
+            view.autoPorts,
           ),
       // Imported placements can omit their layer. A frame should never win
       // hit testing over its contents just because its UUID sorts last.
@@ -103,6 +110,7 @@ function nodeFactory(current: () => Actions) {
             editing,
             highlight,
             ports: view.ports,
+            autoPorts: view.autoPorts,
             cover,
             maxHeight: view.maxHeight,
             currentTab: view.currentTab,
@@ -157,12 +165,14 @@ export function useCardNodes({
   placements,
   highlights,
   ports,
+  autoPorts,
   editable,
   share,
 }: Actions & {
   placements: Placement[]
   highlights: Map<string, string>
   ports: Map<string, Port[]>
+  autoPorts: Map<string, AutoPort[]>
   editable: boolean
   share?: string
 }) {
@@ -193,6 +203,7 @@ export function useCardNodes({
               : undefined,
           highlight: highlights.get(place.id),
           ports: ports.get(place.id),
+          autoPorts: autoPorts.get(place.id),
           currentTab: place.tabs.length ? selectedTab(place, tabs) : undefined,
           members: members.get(place.id),
           measured: heights?.has(place.id),
@@ -214,6 +225,7 @@ export function useCardNodes({
     moving,
     highlights,
     ports,
+    autoPorts,
     members,
     tabs,
     heights,

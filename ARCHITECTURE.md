@@ -94,6 +94,7 @@ backend/
     rpc/                      Rust code generation in build.rs and Connect handlers
     http/                     Axum, browser sessions, OAuth, files and live rooms
     mcp/                      Bearer authentication, tools, resources and subscriptions
+    render/                   Spatial layout estimation, diagnostics, and SVG-to-PNG rendering
   migrations/
     common/
     postgres/

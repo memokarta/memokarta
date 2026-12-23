@@ -178,72 +178,17 @@ pub(crate) fn list(request: Catalog) -> Value {
 
     json!({
         "kinds": KINDS,
-        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit properties.display for the standard layout. Set content.url with properties.source_label and properties.source_icon (link, globe, file, code, pen or none). For more named web sources add fields with kind link. A link omitted from composition stays accessible in the inspector. Use auto_height on a note, record or derivative placement to wrap with a fixed width. Height is the layout fallback. For batches, apply_changes accepts the same content and requires explicit placement dimensions.",
+        "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Omit properties.display for the standard layout. Set content.url with properties.source_label and properties.source_icon (link, globe, file, code, pen or none). For more named web sources add fields with kind link. A link omitted from composition stays accessible in the inspector. Use auto_height on a note, record or derivative placement to wrap with a fixed width; omitting height in create_item computes a content-aware height estimate. For batches, apply_changes accepts the same content and requires explicit placement dimensions. Check layout_warnings returned by create_item, apply_changes, and get_board, and call render_board or render_item to inspect layouts visually.",
+        "layout_guide": {
+            "connectors": "Default flow is left-to-right (source exits Right, target enters Left). Standard cards without explicit source_offset/target_offset also auto-route Right-to-Left (Left -> Right) and vertically (Bottom -> Top or Top -> Bottom) when aligned. Cover images and edges with explicit source_offset or target_offset always anchor source on Right and target on Left, so place source left of target for those. Leave at least 80px between connected cards, or 120px when edges have labels.",
+            "sizing": "Set auto_height: true on note, record, or derivative placements with multi-line text so they wrap without clipping; use the returned estimated_height when sizing surrounding frames or spacing cards below them. Keep summary and compact cards near their default heights (118-156px) to avoid excess vertical space.",
+            "frames": "Frames and columns render at layer -1 with a ~44px top title bar. Place children at y >= frame.y + 56 with at least 24px side and bottom margin, and set group_id to the frame placement ID so children stay grouped.",
+            "inspection": "Call render_board (default show_diagnostics: false produces a clean user-facing preview; set include_warnings: false to omit diagnostic metadata, or show_diagnostics: true to draw visual overlap/overflow overlays) or render_item to preview cards."
+        },
         "blocks": examples,
     })
 }
 
 pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
-    let display = content
-        .properties
-        .get("display")
-        .map(String::as_str);
-
-    match (kind, display) {
-        ("tab_view", _) => (640., 418.),
-        ("tabs", _) => {
-            let width = content
-                .rows
-                .iter()
-                .map(|row| row.label.chars().count() * 9 + 38)
-                .sum::<usize>();
-
-            (
-                width.clamp(320, 1600) as f64,
-                48.,
-            )
-        }
-        ("list", _) => (
-            340.,
-            list_height(content.rows.len()),
-        ),
-        ("columns", _) => {
-            let rows = content
-                .columns
-                .iter()
-                .map(|column| column.rows.len())
-                .max()
-                .unwrap_or(0);
-            let heading = if content.title.is_empty() { 0. } else { 40. };
-
-            (
-                340. * content.columns.len().max(2) as f64,
-                list_height(rows) + heading,
-            )
-        }
-        ("record" | "note", Some("compact")) => (320., 132.),
-        ("record" | "note", _) if !content.fields.is_empty() => {
-            let count = if content.composition.is_empty() {
-                content.fields.len()
-            } else {
-                content.composition.len()
-            };
-            let body = if content.text.is_empty() { 0. } else { 58. };
-
-            (
-                320.,
-                78. + body + (count as f64 * 32.),
-            )
-        }
-        ("derivative", _) => (320., 196.),
-        ("document", Some("summary")) => (480., 144.),
-        ("bookmark", Some("destination")) => (160., 40.),
-        ("image", Some("cover")) => (260., 420.),
-        ("image", Some("preview")) => (320., 192.),
-        _ => (252., 196.),
-    }
-}
-
-fn list_height(rows: usize) -> f64 {
-    (64. + rows as f64 * 40.).max(156.)
+    mind_render::dimensions(kind, content)
 }

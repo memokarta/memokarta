@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import {
   useReactFlow,
@@ -547,111 +547,122 @@ export function useCanvas(source: Board, actions: Owner) {
     if (finished.length) moveFinished(finished)
   }
 
-  useEffect(() => {
+  const handlers = useRef<{
+    keydown: (event: KeyboardEvent) => void
+    paste: (event: ClipboardEvent) => void
+  } | null>(null)
+
+  useLayoutEffect(() => {
     function blocked() {
       return document.querySelector(
         '[role=dialog], [role=menu], input:focus, textarea:focus, [contenteditable=true]:focus',
       )
     }
 
-    function keydown(event: KeyboardEvent) {
-      if (blocked() || event.isComposing || event.defaultPrevented) return
+    handlers.current = {
+      keydown(event: KeyboardEvent) {
+        if (blocked() || event.isComposing || event.defaultPrevented) return
 
-      const key = /^Key[A-Z]$/.test(event.code)
-        ? event.code.slice(3).toLowerCase()
-        : event.key.toLowerCase()
-      const modifier = event.metaKey || event.ctrlKey
+        const key = /^Key[A-Z]$/.test(event.code)
+          ? event.code.slice(3).toLowerCase()
+          : event.key.toLowerCase()
+        const modifier = event.metaKey || event.ctrlKey
 
-      if (modifier && key === 'k') {
-        event.preventDefault()
-        actions.search()
-        return
-      }
+        if (modifier && key === 'k') {
+          event.preventDefault()
+          actions.search()
+          return
+        }
 
-      if (!editable) return
+        if (!editable) return
 
-      if (modifier && (key === 'z' || key === 'y')) {
-        event.preventDefault()
-
-        if (event.shiftKey || key === 'y') history.redo()
-        else history.undo()
-
-        return
-      }
-
-      if (modifier && key === 'a') {
-        event.preventDefault()
-        select(view.placements.map((place) => place.id))
-        chooseLines([])
-        return
-      }
-
-      if (modifier || event.altKey || event.repeat) return
-
-      if (key === 'escape') {
-        setTool('select')
-        select([])
-        chooseLines([])
-      }
-
-      if (key === 'delete' || key === 'backspace') remove()
-
-      if (key === 'f2' && selected.length === 1) {
-        const item = items.get(selected[0].itemId)
-
-        if (item && (displayOf(item) || inlineField(item.kind))) {
+        if (modifier && (key === 'z' || key === 'y')) {
           event.preventDefault()
 
-          if (displayOf(item)) actions.inspect(item.id)
-          else edit(selected[0].id)
+          if (event.shiftKey || key === 'y') history.redo()
+          else history.undo()
+
+          return
         }
-      }
 
-      if (
-        key === 'enter' &&
-        selected.length === 1 &&
-        !document.querySelector('button:focus')
-      )
-        actions.inspect(selected[0].itemId)
-      if (key === '?') showShortcuts(true)
-      if (key === 'h') setTool('hand')
-      if (key === 'v') setTool('select')
-      if (key === 'p') setTool('draw')
-      if (key === '1') fit()
+        if (modifier && key === 'a') {
+          event.preventDefault()
+          select(view.placements.map((place) => place.id))
+          chooseLines([])
+          return
+        }
 
-      const kind = shortcutKind(key)
+        if (modifier || event.altKey || event.repeat) return
 
-      if (kind) add(kind)
-    }
+        if (key === 'escape') {
+          setTool('select')
+          select([])
+          chooseLines([])
+        }
 
-    function paste(event: ClipboardEvent) {
-      if (blocked() || !editable || !event.clipboardData) return
+        if (key === 'delete' || key === 'backspace') remove()
 
-      const files = Array.from(event.clipboardData.files)
-      const text = event.clipboardData.getData('text/plain')
+        if (key === 'f2' && selected.length === 1) {
+          const item = items.get(selected[0].itemId)
 
-      if (files.length) {
-        uploads.upload(files)
-      } else if (/^https?:\/\/\S+$/.test(text)) {
-        link(text)
-      } else if (text.trim()) {
-        const { card, place } = makeCard(
-          'note',
-          vacantSpot(board, center(), 'note'),
-          { text },
+          if (item && (displayOf(item) || inlineField(item.kind))) {
+            event.preventDefault()
+
+            if (displayOf(item)) actions.inspect(item.id)
+            else edit(selected[0].id)
+          }
+        }
+
+        if (
+          key === 'enter' &&
+          selected.length === 1 &&
+          !document.querySelector('button:focus')
         )
-        commit({ create: [card], place: [place] })
-      }
-    }
+          actions.inspect(selected[0].itemId)
+        if (key === '?') showShortcuts(true)
+        if (key === 'h') setTool('hand')
+        if (key === 'v') setTool('select')
+        if (key === 'p') setTool('draw')
+        if (key === '1') fit()
 
-    window.addEventListener('keydown', keydown)
-    window.addEventListener('paste', paste)
+        const kind = shortcutKind(key)
 
-    return () => {
-      window.removeEventListener('keydown', keydown)
-      window.removeEventListener('paste', paste)
+        if (kind) add(kind)
+      },
+      paste(event: ClipboardEvent) {
+        if (blocked() || !editable || !event.clipboardData) return
+
+        const files = Array.from(event.clipboardData.files)
+        const text = event.clipboardData.getData('text/plain')
+
+        if (files.length) {
+          uploads.upload(files)
+        } else if (/^https?:\/\/\S+$/.test(text)) {
+          link(text)
+        } else if (text.trim()) {
+          const { card, place } = makeCard(
+            'note',
+            vacantSpot(board, center(), 'note'),
+            { text },
+          )
+          commit({ create: [card], place: [place] })
+        }
+      },
     }
   })
+
+  useLayoutEffect(() => {
+    const onKeydown = (event: KeyboardEvent) => handlers.current?.keydown(event)
+    const onPaste = (event: ClipboardEvent) => handlers.current?.paste(event)
+
+    window.addEventListener('keydown', onKeydown)
+    window.addEventListener('paste', onPaste)
+
+    return () => {
+      window.removeEventListener('keydown', onKeydown)
+      window.removeEventListener('paste', onPaste)
+    }
+  }, [])
 
   return {
     items,
