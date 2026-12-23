@@ -112,3 +112,143 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+async fn direct_upload_tickets_are_single_use_and_respect_revocation_and_limits()
+-> Result<()> {
+    let (app, owner) = setup("sqlite::memory:").await?;
+    let space = app
+        .create_organization(&owner, "Studio")
+        .await?;
+    let writer_token = app
+        .create_token(
+            &owner,
+            &space.id,
+            "Uploader",
+            vec!["knowledge:read".into(), "assets:write".into()],
+        )
+        .await?;
+    let reader_token = app
+        .create_token(
+            &owner,
+            &space.id,
+            "Reader",
+            vec!["knowledge:read".into()],
+        )
+        .await?;
+    let writer = app.authenticate(&writer_token).await?;
+    let reader = app.authenticate(&reader_token).await?;
+    let human = Actor::Human(owner.clone());
+
+    // Only MCP connections with assets:write can create upload tickets.
+    assert!(
+        app.create_asset_upload(
+            &human, &space.id, "shot.png", None
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        app.create_asset_upload(
+            &reader, &space.id, "shot.png", None
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        app.create_asset_upload(
+            &writer,
+            &space.id,
+            "shot.png",
+            Some(0)
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        app.create_asset_upload(
+            &writer,
+            &space.id,
+            "shot.png",
+            Some((mind_application::MAX_UPLOAD + 1) as u64),
+        )
+        .await
+        .is_err()
+    );
+
+    let png = bytes::Bytes::from_static(b"\x89PNG\r\n\x1a\nfake-png-bytes");
+    let ticket = app
+        .create_asset_upload(
+            &writer,
+            &space.id,
+            "shot.png",
+            Some(png.len() as u64),
+        )
+        .await?;
+
+    // Asset does not exist until bytes are uploaded.
+    assert!(
+        app.download(&writer, &ticket.asset_id)
+            .await
+            .is_err()
+    );
+
+    // Empty body is rejected without consuming the ticket.
+    assert!(
+        app.complete_asset_upload(
+            &ticket.token,
+            bytes::Bytes::new()
+        )
+        .await
+        .is_err()
+    );
+
+    let uploaded = app
+        .complete_asset_upload(&ticket.token, png.clone())
+        .await?;
+
+    assert_eq!(uploaded.id, ticket.asset_id);
+    assert_eq!(
+        uploaded.media_type,
+        "image/png"
+    );
+    assert_eq!(uploaded.name, "shot.png");
+    assert_eq!(
+        uploaded.size,
+        png.len() as i64
+    );
+
+    let (_, stored) = app.download(&writer, &uploaded.id).await?;
+    assert_eq!(stored, png);
+
+    // Tickets are single-use.
+    assert!(
+        app.complete_asset_upload(&ticket.token, png.clone())
+            .await
+            .is_err()
+    );
+
+    // Revoking the MCP connection invalidates pending tickets.
+    let pending = app
+        .create_asset_upload(
+            &writer,
+            &space.id,
+            "later.png",
+            None,
+        )
+        .await?;
+
+    app.revoke_connection(
+        &owner,
+        writer.connection_id().unwrap(),
+    )
+    .await?;
+
+    assert!(
+        app.complete_asset_upload(&pending.token, png)
+            .await
+            .is_err()
+    );
+
+    Ok(())
+}

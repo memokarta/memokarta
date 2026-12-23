@@ -309,6 +309,7 @@ test('manual MCP tokens grant file access separately and stop live updates on re
   const list = await call('tools/list')
   const tools = list.tools.map((entry: { name: string }) => entry.name)
 
+  expect(tools).toContain('create_asset_upload')
   expect(tools).toContain('upload_asset')
   expect(tools).not.toContain('create_item')
   expect(tools).not.toContain('set_note_resolved')
@@ -1413,4 +1414,102 @@ test('button targets are checked, indexed and removed from public links', async 
   expect(shortcut.content.properties.item_id).toBeUndefined()
   expect(entry.openActions).toBeFalsy()
   expect(entry.content.notes).toBeUndefined()
+})
+
+test('direct upload URLs avoid base64 in MCP calls and enforce single-use, revocation, and SSRF checks', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { call, tool, rejected, boardId } = await connect(page)
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0sQAAAAASUVORK5CYII=',
+    'base64',
+  )
+
+  await rejected('create_asset_upload', { name: 'empty.png', size_bytes: 0 })
+  await rejected('create_asset_upload', {
+    name: 'huge.png',
+    size_bytes: 16 * 1024 * 1024 + 1,
+  })
+  await rejected('upload_asset', { name: 'missing.png' })
+  await rejected('upload_asset', {
+    name: 'both.png',
+    url: 'https://example.com/a.png',
+    base64: png.toString('base64'),
+  })
+
+  for (const unsafeUrl of [
+    'http://127.0.0.1/a.png',
+    'https://127.0.0.1/a.png',
+    'https://169.254.169.254/latest/meta-data/',
+    'file:///etc/passwd',
+  ]) {
+    await rejected('upload_asset', { name: 'unsafe.png', url: unsafeUrl })
+  }
+
+  const ticket = await tool('create_asset_upload', {
+    name: 'pixel.png',
+    size_bytes: png.length,
+  })
+
+  expect(ticket.method).toBe('PUT')
+  expect(ticket.max_bytes).toBe(16 * 1024 * 1024)
+  expect(ticket.upload_url).toContain('/mcp/uploads/')
+  expect(ticket.uri).toBe('mind://asset/' + ticket.asset_id)
+
+  // Empty body fails without consuming the ticket.
+  const emptyPut = await fetch(ticket.upload_url, {
+    method: 'PUT',
+    body: Buffer.alloc(0),
+  })
+  expect(emptyPut.status).toBe(400)
+  expect(emptyPut.headers.get('cache-control')).toBe('no-store')
+
+  // Cross-origin PUT is blocked.
+  const crossOrigin = await fetch(ticket.upload_url, {
+    method: 'PUT',
+    headers: { origin: 'https://evil.example' },
+    body: png,
+  })
+  expect(crossOrigin.status).toBe(403)
+
+  // Upload raw PNG bytes directly to the single-use URL.
+  const uploaded = await fetch(ticket.upload_url, {
+    method: 'PUT',
+    headers: { 'content-type': 'image/png' },
+    body: png,
+  })
+  expect(uploaded.status).toBe(200)
+  expect(uploaded.headers.get('cache-control')).toBe('no-store')
+  expect(await uploaded.json()).toEqual({
+    asset_id: ticket.asset_id,
+    media_type: 'image/png',
+    name: 'pixel.png',
+    size: png.length,
+    uri: ticket.uri,
+  })
+
+  // Replaying the same upload URL fails.
+  const replay = await fetch(ticket.upload_url, {
+    method: 'PUT',
+    body: png,
+  })
+  expect(replay.status).toBe(401)
+
+  const read = await call('resources/read', { uri: ticket.uri })
+  expect(read.contents[0].mimeType).toBe('image/png')
+  expect(read.contents[0].blob).toBe(png.toString('base64'))
+
+  const created = await tool('create_item', {
+    board_id: boardId,
+    kind: 'image',
+    asset_id: ticket.asset_id,
+    content: { title: 'Direct pixel' },
+  })
+  expect(created.item_id).toBeTruthy()
+
+  await page.reload()
+  await expect(page.locator('.kind-image img')).toHaveCount(1)
 })

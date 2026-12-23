@@ -98,7 +98,8 @@ available to the current connection and their input schemas.
 | `knowledge:write` | `edit_collection` | Add or remove explicit members by item ID. |
 | `knowledge:write` | `apply_changes` | Create, place, move, remove, or connect cards in one board transaction. |
 | `knowledge:write` | `restore_revision` | Restore a revision as a new version. |
-| `assets:write` | `upload_asset` | Send a file name and base64 data. The decoded file limit is 16 MiB. |
+| `assets:write` | `create_asset_upload` | Create a short-lived, single-use HTTP `PUT` upload URL for local files up to 16 MiB so file bytes do not pass through the model. |
+| `assets:write` | `upload_asset` | Upload a file up to 16 MiB from a public HTTPS `url`, or fallback inline `base64` for small payloads. |
 
 - To create a nested board, call `create_item` with `kind` set to `board`
   and the parent board's ID as `board_id`.
@@ -112,9 +113,13 @@ available to the current connection and their input schemas.
   document text resets formatting and inline references.
 - For `restore_revision`, pass the item's `id`, its current `version`, and
   the chosen revision's ID from `get_history` as `revision_id`.
-- To attach an upload, pass its `asset_id` to `create_item` with `kind` set
-  to `image` or `file`. The upload must belong to the authorizing user and
-  the same workspace.
+- To upload a local file without passing binary data through the model, call
+  `create_asset_upload` with the file `name` (and optional `size_bytes`), `PUT`
+  the raw file bytes to the returned `upload_url`, and pass `asset_id` to
+  `create_item` with `kind` set to `image` or `file`. For remote public HTTPS
+  files, call `upload_asset` with `name` and `url`. Keep `base64` on
+  `upload_asset` only as a fallback for small payloads. The upload must belong
+  to the authorizing user and the same workspace.
 
 ## Resources and live updates
 

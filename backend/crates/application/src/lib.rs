@@ -9,7 +9,7 @@ mod connections;
 mod organizations;
 mod sharing;
 
-pub use assets::{BlobCleanup, MAX_UPLOAD, MAX_WORKSPACE_STORAGE};
+pub use assets::{BlobCleanup, MAX_UPLOAD, MAX_WORKSPACE_STORAGE, UPLOAD_TICKET_MS};
 pub use connections::{ACCESS_SECONDS, TokenPair};
 pub use sharing::PublicView;
 

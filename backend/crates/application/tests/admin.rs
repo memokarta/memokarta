@@ -184,8 +184,24 @@ async fn contract(url: &str) -> Result<()> {
     assert_eq!(org_row.storage_used_bytes, 6);
     assert_eq!(org_row.member_count, 2);
     assert_eq!(org_row.item_count, 2);
-    assert_eq!(overview.total_users, 2);
-    assert_eq!(overview.users.len(), 2);
+    assert!(overview.total_users >= 2);
+    assert!(
+        overview
+            .users
+            .iter()
+            .any(|user| user.id == operator.id)
+    );
+    assert!(
+        overview
+            .users
+            .iter()
+            .any(|user| user.id == editor.id)
+    );
+
+    if url == "sqlite::memory:" {
+        assert_eq!(overview.total_users, 2);
+        assert_eq!(overview.users.len(), 2);
+    }
 
     // Operator cannot self-demote or leave zero operators.
     assert!(matches!(

@@ -1,4 +1,7 @@
-use mind_domain::{Actor, Asset, Error, Result};
+use mind_domain::{
+    Actor, Asset, AssetUpload, Error, PendingAssetUpload, Result, id, label, now, secret,
+};
+use mind_persistence::Store;
 
 use crate::{
     App,
@@ -112,20 +115,12 @@ impl App {
             return Err(Error::Forbidden);
         }
 
-        let limit = store
-            .workspace_quotas(&asset.workspace_id)
-            .await?
-            .storage_bytes
-            .unwrap_or(MAX_WORKSPACE_STORAGE);
-        let used = store
-            .workspace_storage_bytes(&asset.workspace_id)
-            .await?;
-
-        if used.saturating_add(asset.size) > limit {
-            return Err(Error::Invalid(
-                "Workspace storage limit reached",
-            ));
-        }
+        check_storage_quota(
+            &mut store,
+            &asset.workspace_id,
+            asset.size,
+        )
+        .await?;
 
         store.save_asset(asset).await?;
 
@@ -187,6 +182,28 @@ impl App {
 
 pub const MAX_UPLOAD: usize = 16 * 1024 * 1024;
 pub const MAX_WORKSPACE_STORAGE: i64 = 1024 * 1024 * 1024;
+pub const UPLOAD_TICKET_MS: i64 = 10 * 60 * 1000;
+
+async fn check_storage_quota(
+    store: &mut Store,
+    workspace: &str,
+    adding: i64,
+) -> Result<()> {
+    let limit = store
+        .workspace_quotas(workspace)
+        .await?
+        .storage_bytes
+        .unwrap_or(MAX_WORKSPACE_STORAGE);
+    let used = store.workspace_storage_bytes(workspace).await?;
+
+    if used.saturating_add(adding) > limit {
+        return Err(Error::Invalid(
+            "Workspace storage limit reached",
+        ));
+    }
+
+    Ok(())
+}
 
 fn media_type(data: &[u8]) -> &'static str {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -203,6 +220,145 @@ fn media_type(data: &[u8]) -> &'static str {
 }
 
 impl App {
+    pub async fn authorize_upload(&self, actor: &Actor, workspace: &str) -> Result<()> {
+        let mut store = self.db.begin().await?;
+
+        authorize(
+            &mut store,
+            actor,
+            workspace,
+            "assets:write",
+        )
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn create_asset_upload(
+        &self,
+        actor: &Actor,
+        workspace: &str,
+        name: &str,
+        size_bytes: Option<u64>,
+    ) -> Result<AssetUpload> {
+        let Actor::Mcp(connection) = actor else {
+            return Err(Error::Forbidden);
+        };
+        let name = label(name)?;
+
+        if let Some(size) = size_bytes
+            && (size == 0 || size > MAX_UPLOAD as u64)
+        {
+            return Err(Error::Invalid(
+                "Choose a file up to 16 MB",
+            ));
+        }
+
+        let asset_id = id();
+        let token = secret();
+        let expires_at = now() + UPLOAD_TICKET_MS;
+        let pending = PendingAssetUpload {
+            asset_id: asset_id.clone(),
+            workspace_id: workspace.into(),
+            user_id: connection.user.id.clone(),
+            name: name.clone(),
+        };
+        let mut store = self.db.begin().await?;
+
+        authorize(
+            &mut store,
+            actor,
+            workspace,
+            "assets:write",
+        )
+        .await?;
+        check_storage_quota(
+            &mut store,
+            workspace,
+            size_bytes.unwrap_or(1) as i64,
+        )
+        .await?;
+        store
+            .save_asset_upload(
+                &pending,
+                &connection.id,
+                &token,
+                expires_at,
+            )
+            .await?;
+        store.commit().await?;
+
+        Ok(AssetUpload {
+            asset_id,
+            token,
+            name,
+            expires_at,
+        })
+    }
+
+    pub async fn complete_asset_upload(
+        &self,
+        token: &str,
+        data: bytes::Bytes,
+    ) -> Result<Asset> {
+        if data.is_empty() || data.len() > MAX_UPLOAD {
+            return Err(Error::Invalid(
+                "Choose a file up to 16 MB",
+            ));
+        }
+
+        let (pending, actor) = {
+            let mut store = self.db.begin().await?;
+            let (pending, connection) = store.consume_asset_upload(token).await?;
+
+            if connection.workspace_id != pending.workspace_id
+                || connection.user.id != pending.user_id
+            {
+                return Err(Error::Forbidden);
+            }
+
+            let actor = Actor::Mcp(connection);
+
+            authorize(
+                &mut store,
+                &actor,
+                &pending.workspace_id,
+                "assets:write",
+            )
+            .await?;
+            check_storage_quota(
+                &mut store,
+                &pending.workspace_id,
+                data.len() as i64,
+            )
+            .await?;
+            store.commit().await?;
+
+            (pending, actor)
+        };
+
+        let asset = Asset {
+            id: pending.asset_id,
+            workspace_id: pending.workspace_id,
+            uploader: pending.user_id,
+            name: pending.name,
+            media_type: media_type(&data).into(),
+            size: data.len() as i64,
+        };
+
+        self.blobs.put(&asset.id, data).await?;
+
+        if let Err(error) = self.save_asset(&actor, &asset).await {
+            if let Err(cleanup) = self.blobs.remove(&asset.id).await {
+                tracing::error!(?cleanup, asset = %asset.id, "Failed to clean up upload");
+            }
+
+            return Err(error);
+        }
+
+        Ok(asset)
+    }
+
     pub async fn upload(
         &self,
         actor: &Actor,
@@ -217,10 +373,10 @@ impl App {
         }
 
         let asset = Asset {
-            id: mind_domain::id(),
+            id: id(),
             workspace_id: workspace.into(),
             uploader: actor.user().id.clone(),
-            name: mind_domain::label(name)?,
+            name: label(name)?,
             media_type: media_type(&data).into(),
             size: data.len() as i64,
         };
@@ -235,19 +391,10 @@ impl App {
                 "assets:write",
             )
             .await?;
-
-            let limit = store
-                .workspace_quotas(workspace)
-                .await?
-                .storage_bytes
-                .unwrap_or(MAX_WORKSPACE_STORAGE);
-            let used = store.workspace_storage_bytes(workspace).await?;
-
-            if used.saturating_add(asset.size) > limit {
-                return Err(Error::Invalid(
-                    "Workspace storage limit reached",
-                ));
-            }
+            check_storage_quota(
+                &mut store, workspace, asset.size,
+            )
+            .await?;
         }
 
         self.blobs.put(&asset.id, data).await?;
