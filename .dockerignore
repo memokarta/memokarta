@@ -1,8 +1,7 @@
 **
 !backend/Cargo.toml
 !backend/Cargo.lock
-!backend/crates/**/*.toml
-!backend/crates/**/*.rs
+!backend/crates/**
 !backend/migrations/**/*.sql
 !assets/icon.svg
 !proto/**/*.proto
@@ -16,9 +15,7 @@
 !frontend/index.html
 !frontend/vite.config.ts
 !frontend/dev/**/*.ts
-!frontend/src/**/*.ts
-!frontend/src/**/*.tsx
-!frontend/src/**/*.css
+!frontend/src/**
 frontend/src/gen/
 **/node_modules/
 **/target/

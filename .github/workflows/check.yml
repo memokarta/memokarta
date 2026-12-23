@@ -244,3 +244,24 @@ jobs:
           fi
       - name: Test full application with PostgreSQL
         run: pnpm --dir frontend exec playwright test --shard=${{ matrix.shard }}/3
+
+  docker-server:
+    if: github.event_name != 'workflow_call'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build server image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          target: server
+          load: true
+          tags: memokarta-server:${{ github.sha }}
+          cache-from: type=gha,scope=server
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=server' || '' }}
+      - name: Check production startup with isolated PostgreSQL
+        run: deploy/vps/smoke
