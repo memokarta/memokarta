@@ -84,7 +84,6 @@ async fn provision(
         .await?;
 
     let board = Item {
-        has_diff: false,
         note_count: 0,
         open_actions: 0,
         master: None,

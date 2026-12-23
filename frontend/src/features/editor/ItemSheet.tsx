@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import {
   ArrowDownLeft,
@@ -29,15 +29,15 @@ import { kindName, kinds, title as itemTitle, type Kind } from '../board/model'
 import { BlockSummary } from '../board/BlockFace'
 import { Privacy, Sharing } from '../sharing/Sharing'
 import type { useLiveText } from './Body'
+import { CardText } from './CardText'
 import { Collection } from './Collection'
 import { NotesPopover } from './CardNotes'
+import { hasFencedBlocks } from './fences'
 import { LineNotes, NotedText } from './LineNotes'
 import { useCardNotes } from './useCardNotes'
 import type { InspectorProps, SheetControls } from './Inspector'
 import { Backlinks, Details, RevisionList } from './ItemPanels'
 import './item-sheet.css'
-
-const TextComparison = lazy(() => import('./TextComparison'))
 
 export type EditorProps = InspectorProps & {
   item: Item
@@ -268,15 +268,13 @@ export function ItemSheet({
                 }}
               />
             </div>
-            {item.master && latest.content!.text && (
-              <NotedText value={latest.content!.text} />
-            )}
+            {item.master && latest.content!.text &&
+              (hasFencedBlocks(latest.content!.text) ? (
+                <CardText value={latest.content!.text} />
+              ) : (
+                <NotedText value={latest.content!.text} />
+              ))}
             <BlockSummary item={latest} />
-            {item.content?.diff && (
-              <Suspense fallback={<Shimmer className="mb-4 h-52 w-full" />}>
-                <TextComparison value={item.content.diff} />
-              </Suspense>
-            )}
             {children}
             {collection && (
               <Collection

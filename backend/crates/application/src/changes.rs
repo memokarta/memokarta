@@ -135,7 +135,6 @@ async fn create(
     let mut item = Item {
         note_count: new.content.notes.len() as u32,
         open_actions: new.content.open_actions(),
-        has_diff: new.content.diff.is_some(),
         id: new.id,
         kind: new.kind,
         parent,

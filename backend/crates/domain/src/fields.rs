@@ -41,56 +41,6 @@ pub struct CardField {
     pub source_label: String,
 }
 
-#[derive(JsonSchema, Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct TextDiff {
-    pub title: String,
-    /// Syntax language ID or alias. Unknown languages display as plain text.
-    pub language: String,
-    /// Baseline, up to 128 KiB. Empty for a new file.
-    pub before: String,
-    /// Second version, up to 128 KiB. Empty for a deletion.
-    pub after: String,
-    pub before_label: String,
-    pub after_label: String,
-    /// Optional short label displayed next to the comparison title.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub badge: String,
-}
-
-impl TextDiff {
-    pub(crate) fn validate(&self, kind: &str) -> Result<()> {
-        if !matches!(kind, "record" | "derivative") {
-            return Err(Error::Invalid(
-                "Text comparisons belong on records",
-            ));
-        }
-
-        if self.before.len().max(self.after.len()) > 128 * 1024
-            || self.title.len() > 512
-            || self.badge.chars().count() > 128
-            || self
-                .before_label
-                .len()
-                .max(self.after_label.len())
-                > 256
-            || self.language.len() > 32
-        {
-            return Err(Error::Invalid(
-                "Use up to 128 KiB per side and short labels",
-            ));
-        }
-
-        if self.before.is_empty() && self.after.is_empty() {
-            return Err(Error::Invalid(
-                "Supply text on at least one side",
-            ));
-        }
-
-        Ok(())
-    }
-}
-
 impl Content {
     pub(crate) fn validate_fields(&self, kind: &str) -> Result<()> {
         if self.fields.is_empty() && self.composition.is_empty() {

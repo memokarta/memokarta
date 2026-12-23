@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    BlockColumn, BlockRow, CardField, CardNote, Error, Result, TextDiff,
-    blocks::validate_link, check_id,
+    BlockColumn, BlockRow, CardField, CardNote, Error, Result, blocks::validate_link,
+    check_id,
 };
 
 pub const KINDS: &[&str] = &[
@@ -56,9 +56,6 @@ pub struct Content {
     /// Notes shown in the inspector. Only unresolved actions contribute to the badge.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<CardNote>,
-    /// Optional inspector-only comparison. Read the full text with get_item.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub diff: Option<TextDiff>,
 }
 
 #[derive(schemars::JsonSchema, Default, PartialEq, Deserialize)]
@@ -76,8 +73,6 @@ pub struct ContentPatch {
     pub composition: Option<Vec<String>>,
     /// Replace notes with this complete list. Keep existing IDs and anchors. Use [] to clear.
     pub notes: Option<Vec<CardNote>>,
-    /// Replace the comparison. Omit to keep it or supply {} to clear it.
-    pub diff: Option<TextDiff>,
 }
 
 impl ContentPatch {
@@ -94,11 +89,6 @@ impl ContentPatch {
             fields: self.fields.unwrap_or(previous.fields),
             composition: self.composition.unwrap_or(previous.composition),
             notes: self.notes.unwrap_or(previous.notes),
-            diff: match self.diff {
-                None => previous.diff,
-                Some(value) if value == TextDiff::default() => None,
-                Some(value) => Some(value),
-            },
         }
     }
 }
@@ -119,7 +109,6 @@ impl From<Content> for ContentPatch {
             // Card edits can originate from a board summary with no notes.
             // Note mutations use an explicit patch.
             notes: None,
-            diff: content.diff,
         }
     }
 }
@@ -143,10 +132,6 @@ impl Content {
             ));
         }
 
-        if let Some(diff) = &self.diff {
-            diff.validate(kind)?;
-        }
-
         validate_link(&self.url)?;
         self.validate_fields(kind)?;
         self.validate_display(kind)?;
@@ -165,8 +150,6 @@ pub struct CardMaster {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub has_diff: bool,
     pub note_count: u32,
     pub open_actions: u32,
     #[serde(skip_serializing_if = "Option::is_none")]

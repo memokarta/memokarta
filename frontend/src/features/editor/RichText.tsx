@@ -1,9 +1,11 @@
 import { Fragment, useState } from 'react'
 import {
   EditorContent,
+  ReactNodeViewRenderer,
   useEditor,
   useEditorState,
   type Editor,
+  type Node,
 } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -12,6 +14,7 @@ import {
   Check,
   ChevronDown,
   CodeXml,
+  FileDiff,
   Heading1,
   Heading2,
   Heading3,
@@ -38,9 +41,23 @@ import {
 import { useText } from '@/lib/locale'
 import { Search } from '../search/Search'
 import { CardReference } from './CardReference'
+import { DocumentCodeBlock } from './DocumentCodeBlock'
 import { DocumentMarkers } from './DocumentMarkers'
 import { CodeBlocks } from './codeBlocks'
+import { parseDiffLanguage } from './fences'
 import { SyntaxInput } from './SyntaxInput'
+
+const DocumentStarterKit = StarterKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map((extension) =>
+      extension.name === 'codeBlock'
+        ? (extension as Node).extend({
+            addNodeView: () => ReactNodeViewRenderer(DocumentCodeBlock),
+          })
+        : extension,
+    )
+  },
+})
 
 export function useRichEditor(doc: Y.Doc, editable: boolean) {
   const t = useText()
@@ -48,7 +65,7 @@ export function useRichEditor(doc: Y.Doc, editable: boolean) {
   return useEditor(
     {
       extensions: [
-        StarterKit.configure({
+        DocumentStarterKit.configure({
           undoRedo: false,
           trailingNode: false,
           link: { openOnClick: false },
@@ -109,6 +126,7 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
       redo: editor.can().redo(),
     }),
   })
+  const isDiff = active.code && parseDiffLanguage(active.language ?? '').isDiff
   const styles = [
     {
       label: t('Text', 'Текст'),
@@ -125,8 +143,17 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
     {
       label: t('Code block', 'Блок кода'),
       icon: CodeXml,
-      active: active.code,
+      active: active.code && !isDiff,
       run: () => editor.chain().focus().toggleCodeBlock().run(),
+    },
+    {
+      label: t('Diff', 'Сравнение'),
+      icon: FileDiff,
+      active: isDiff,
+      run: () =>
+        isDiff
+          ? editor.chain().focus().setParagraph().run()
+          : editor.chain().focus().setCodeBlock({ language: 'diff' }).run(),
     },
   ]
   const current = styles.find((style) => style.active) ?? styles[0]

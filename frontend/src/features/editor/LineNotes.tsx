@@ -24,16 +24,8 @@ export function lineKey(anchor: Pick<NoteAnchor, 'target' | 'line'>) {
 export function useLineLabel() {
   const t = useText()
 
-  return (anchor: Pick<NoteAnchor, 'target' | 'line'>) => {
-    const prefix =
-      anchor.target === 'before'
-        ? t('Before', 'Было')
-        : anchor.target === 'after'
-          ? t('After', 'Стало')
-          : t('Text', 'Текст')
-
-    return prefix + ' · ' + t('Line ', 'Строка ') + anchor.line
-  }
+  return (anchor: Pick<NoteAnchor, 'target' | 'line'>) =>
+    t('Text', 'Текст') + ' · ' + t('Line ', 'Строка ') + anchor.line
 }
 
 export function LineButton({

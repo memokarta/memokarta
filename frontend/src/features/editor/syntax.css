@@ -1,4 +1,4 @@
-.comparison, .prose-body pre {
+.comparison, .code-block, .prose-body pre {
   --shiki-foreground: var(--ink);
   --shiki-token-comment: var(--subtle);
   --shiki-token-keyword: #235bc4;
@@ -11,7 +11,7 @@
   --shiki-token-punctuation: var(--subtle);
 }
 
-.dark :is(.comparison, .prose-body pre) {
+.dark :is(.comparison, .code-block, .prose-body pre) {
   --shiki-token-keyword: #96baff;
   --shiki-token-function: #ffa5b4;
   --shiki-token-string: #a7e7af;

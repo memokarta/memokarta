@@ -178,7 +178,7 @@ impl Mind {
             ),
             tool::<Target>(
                 "get_item",
-                "Read one item with its source, properties, current version, backlinks, notes and full text comparison when has_diff is true.",
+                "Read one item with its source, properties, current version, backlinks and notes.",
             ),
             tool::<Target>(
                 "get_history",
@@ -207,7 +207,7 @@ impl Mind {
                 ),
                 tool::<Update>(
                     "update_item",
-                    "Patch item content at its current version. Omitted fields and rich formatting are preserved. Set content.diff for a text comparison. Set markdown to replace a document, or text for plain text.",
+                    "Patch item content at its current version. Omitted fields and rich formatting are preserved. Use fenced code (```lang) and unified diff (```diff or ```diff lang) blocks inline in content.text on cards or in markdown on documents.",
                 ),
                 tool::<ResolveNote>(
                     "set_note_resolved",

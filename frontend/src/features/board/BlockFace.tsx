@@ -8,6 +8,7 @@ import { displayOf, primarySource, sourceUrl, visibleFields } from './blocks'
 import { useItemHref } from './itemLocation'
 import { title } from './model'
 import { Source, SourceLinks } from './Sources'
+import { CanvasText } from './CanvasText'
 import { FieldValue, FieldValues } from './FieldValues'
 
 function InlineFields({ fields }: { fields: CardField[] }) {
@@ -150,7 +151,9 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
               )}
             </h3>
           )}
-          {content.text && <p className="line-clamp-3">{content.text}</p>}
+          {content.text && (
+            <CanvasText text={content.text} className="line-clamp-3" />
+          )}
           <FieldValues content={content} />
           {!share && <MasterLink item={item} />}
           {source && <Source {...source} />}
@@ -206,11 +209,15 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
             )}
           </h3>
           {(layout === 'summary' || !details.length) &&
-            (fields.summary || content.text) && (
-              <p className="block-summary line-clamp-2">
-                {fields.summary || content.text}
-              </p>
-            )}
+            (fields.summary || content.text) &&
+            (fields.summary ? (
+              <p className="block-summary line-clamp-2">{fields.summary}</p>
+            ) : (
+              <CanvasText
+                text={content.text}
+                className="block-summary line-clamp-2"
+              />
+            ))}
           <InlineFields fields={details} />
           {(status.length > 0 || source) && (
             <div className="block-footer">

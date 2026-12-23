@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mind_domain::{
     Actor, CardMaster, CollectionEntry, CollectionPreview, Content, Error, Item, Layout,
-    Result, Revision, id,
+    Result, Revision, decode_content_migrating_diff, id,
 };
 use sqlx::{Row, any::AnyRow};
 
-use crate::{DbResult, Store, decode, encode};
+use crate::{DbResult, Store, encode};
 
 // The parent chain owns access. Additional canvas placements are references
 // and never introduce another path around a restricted ancestor.
@@ -30,8 +30,8 @@ macro_rules! visible {
     };
 }
 
-fn stored_content(row: &AnyRow) -> Result<Content> {
-    decode(row.try_get("content").db()?)
+fn stored_content(row: &AnyRow) -> Result<(Content, bool)> {
+    decode_content_migrating_diff(row.try_get("content").db()?)
 }
 
 fn item(row: &AnyRow) -> Result<Item> {
@@ -43,12 +43,11 @@ fn item(row: &AnyRow) -> Result<Item> {
         .try_get::<Option<i64>, _>("master_version")
         .db()?;
 
-    let content = stored_content(row)?;
+    let (content, _) = stored_content(row)?;
 
     Ok(Item {
         note_count: content.notes.len() as u32,
         open_actions: content.open_actions(),
-        has_diff: content.diff.is_some(),
         content,
         master: version.map(|value| CardMaster {
             id: parent.clone(),
@@ -73,10 +72,9 @@ fn item(row: &AnyRow) -> Result<Item> {
     })
 }
 
-// Keep large comparisons off board, search, collection and backlink payloads.
+// Keep notes off board, search, collection and backlink summaries.
 fn summary(row: &AnyRow) -> Result<Item> {
     let mut entry = item(row)?;
-    entry.content.diff = None;
     entry.content.notes.clear();
 
     Ok(entry)
@@ -658,7 +656,7 @@ impl Store {
         .db()?
         .iter()
         .map(|row| {
-            let content = stored_content(row)?;
+            let (content, _) = stored_content(row)?;
 
             Ok(Revision {
                 id: row.try_get("id").db()?,
@@ -683,7 +681,7 @@ impl Store {
         &mut self,
         item: &mut Item,
         revision_id: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let row = sqlx::query(
             "SELECT r.content, s.state FROM revisions r JOIN revision_state s
              ON s.revision_id = r.id WHERE r.item_id = $1 AND r.id = $2",
@@ -694,8 +692,72 @@ impl Store {
         .await
         .db()?;
 
-        item.content = stored_content(&row)?;
+        let (content, migrated) = stored_content(&row)?;
+        item.content = content;
         item.state = row.try_get("state").db()?;
+
+        Ok(migrated)
+    }
+
+    pub async fn legacy_diff_items(&mut self) -> Result<Vec<Item>> {
+        let rows = sqlx::query("SELECT * FROM items WHERE content LIKE $1")
+            .bind("%\"diff\"%")
+            .fetch_all(&mut *self.tx)
+            .await
+            .db()?;
+        let mut migrated = Vec::new();
+
+        for row in &rows {
+            let (_, changed) = stored_content(row)?;
+
+            if changed {
+                migrated.push(item(row)?);
+            }
+        }
+
+        Ok(migrated)
+    }
+
+    pub async fn persist_migrated_diff(&mut self, item: &Item) -> Result<()> {
+        let encoded = encode(&item.content)?;
+
+        sqlx::query(
+            "UPDATE items SET content = $1, searchable = $2, epoch = $3 WHERE id = $4",
+        )
+        .bind(&encoded)
+        .bind(searchable(&item.content))
+        .bind(i64::from(item.epoch))
+        .bind(&item.id)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        let revision_id: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM revisions WHERE item_id = $1 AND version = $2",
+        )
+        .bind(&item.id)
+        .bind(i64::from(item.version))
+        .fetch_optional(&mut *self.tx)
+        .await
+        .db()?;
+
+        if let Some(revision_id) = revision_id {
+            sqlx::query("UPDATE revisions SET content = $1 WHERE id = $2")
+                .bind(&encoded)
+                .bind(&revision_id)
+                .execute(&mut *self.tx)
+                .await
+                .db()?;
+
+            if !item.state.is_empty() {
+                sqlx::query("UPDATE revision_state SET state = $1 WHERE revision_id = $2")
+                    .bind(&item.state)
+                    .bind(&revision_id)
+                    .execute(&mut *self.tx)
+                    .await
+                    .db()?;
+            }
+        }
 
         Ok(())
     }
@@ -900,7 +962,7 @@ impl Store {
         for row in rows {
             let id: String = row.try_get("collection_id").db()?;
             let preview = previews.entry(id).or_default();
-            let content = stored_content(&row)?;
+            let (content, _) = stored_content(&row)?;
             let label = [&content.title, &content.text, &content.url]
                 .into_iter()
                 .map(|part| part.trim())
@@ -960,5 +1022,167 @@ impl Store {
             .iter()
             .map(summary)
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mind_domain::{Actor, Content, Item, Role, User, Workspace, id, now};
+    use sqlx::Row;
+
+    use crate::Database;
+
+    #[tokio::test]
+    async fn migrates_legacy_diff_rows_and_restores_legacy_revisions()
+    -> mind_domain::Result<()> {
+        let db = Database::connect("sqlite::memory:").await?;
+        let user = User {
+            id: id(),
+            email: "mig@example.org".into(),
+            name: "Migrator".into(),
+            operator: false,
+        };
+        let workspace = Workspace {
+            id: id(),
+            home: id(),
+            role: Role::Owner,
+            name: "Space".into(),
+            personal: true,
+        };
+        let actor = Actor::Human(user.clone());
+
+        let mut store = db.begin().await?;
+        store.create_user(&user).await?;
+        store
+            .create_workspace(&workspace, &user.id)
+            .await?;
+
+        let board = Item {
+            note_count: 0,
+            open_actions: 0,
+            master: None,
+            id: workspace.home.clone(),
+            workspace_id: workspace.id.clone(),
+            parent: String::new(),
+            kind: "board".into(),
+            content: Content {
+                title: "Home".into(),
+                ..Default::default()
+            },
+            author: user.id.clone(),
+            asset_id: String::new(),
+            visibility: "workspace".into(),
+            readers: Vec::new(),
+            version: 1,
+            epoch: 1,
+            updated_at: now(),
+            references: Vec::new(),
+            state: Vec::new(),
+        };
+        store.insert_item(&board, &actor).await?;
+
+        let card_id = id();
+        let card = Item {
+            id: card_id.clone(),
+            parent: board.id.clone(),
+            kind: "record".into(),
+            content: Content {
+                title: "Card".into(),
+                text: "Intro".into(),
+                ..Default::default()
+            },
+            ..board.clone()
+        };
+        store.insert_item(&card, &actor).await?;
+
+        let note_id = id();
+        let legacy_json = serde_json::json!({
+            "title": "Card",
+            "text": "Intro",
+            "url": "",
+            "color": "",
+            "tags": [],
+            "properties": {},
+            "diff": {
+                "title": "Config",
+                "language": "yaml",
+                "before": "port: 3000",
+                "after": "port: 8080",
+                "before_label": "v1",
+                "after_label": "v2",
+                "badge": ""
+            },
+            "notes": [
+                {
+                    "id": note_id,
+                    "kind": "action",
+                    "text": "Verify port",
+                    "anchor": { "target": "after", "line": 1, "quote": "port: 8080" }
+                }
+            ]
+        })
+        .to_string();
+
+        sqlx::query("UPDATE items SET content = $1 WHERE id = $2")
+            .bind(&legacy_json)
+            .bind(&card_id)
+            .execute(&mut *store.tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE revisions SET content = $1 WHERE item_id = $2")
+            .bind(&legacy_json)
+            .bind(&card_id)
+            .execute(&mut *store.tx)
+            .await
+            .unwrap();
+
+        let rev_id: String =
+            sqlx::query_scalar("SELECT id FROM revisions WHERE item_id = $1")
+                .bind(&card_id)
+                .fetch_one(&mut *store.tx)
+                .await
+                .unwrap();
+
+        let mut restored = card.clone();
+        assert!(
+            store
+                .restore_state(&mut restored, &rev_id)
+                .await?
+        );
+        assert!(
+            restored
+                .content
+                .text
+                .contains("```diff yaml\n-port: 3000\n+port: 8080\n```")
+        );
+        assert_eq!(
+            restored.content.notes[0]
+                .anchor
+                .as_ref()
+                .unwrap()
+                .target,
+            "text"
+        );
+
+        let mut legacy = store.legacy_diff_items().await?;
+        assert_eq!(legacy.len(), 1);
+        legacy[0].epoch += 1;
+        store.persist_migrated_diff(&legacy[0]).await?;
+
+        // Idempotent after persistence.
+        assert!(store.legacy_diff_items().await?.is_empty());
+
+        let stored_row = sqlx::query("SELECT content, epoch FROM items WHERE id = $1")
+            .bind(&card_id)
+            .fetch_one(&mut *store.tx)
+            .await
+            .unwrap();
+        let stored_text: String = stored_row.try_get("content").unwrap();
+        let stored_epoch: i64 = stored_row.try_get("epoch").unwrap();
+        assert!(!stored_text.contains("\"diff\""));
+        assert_eq!(stored_epoch, 2);
+
+        store.commit().await?;
+        Ok(())
     }
 }

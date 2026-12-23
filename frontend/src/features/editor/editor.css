@@ -242,36 +242,50 @@
   max-width: 55%;
 }
 
-.comparison-editor {
-  display: grid;
-  gap: 8px;
+.card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
   min-width: 0;
-  font-size: 13px;
 }
 
-.comparison-editor > button {
-  justify-self: start;
+.card-text-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 10px -8px;
 }
 
-.comparison-editor .syntax-input {
-  max-width: 40%;
+.card-text-bar [data-slot='button'] {
+  height: 30px;
+  padding-inline: 8px;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--subtle);
 }
 
-.comparison-editor textarea {
-  resize: vertical;
-  min-height: 100px;
-  white-space: pre;
-  font: 12px/1.5 ui-monospace, monospace;
+.card-text-bar [data-slot='button']:hover {
+  color: var(--ink);
+  background: var(--soft);
 }
 
-.comparison-inputs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
-  gap: 8px;
-}
-
-.comparison-inputs > div {
+.card-rich-text {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  padding-bottom: 24px;
+}
+
+.card-prose {
+  margin-right: 28px;
+  font-size: 16px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.card-prose[data-editable='true'] {
+  cursor: text;
 }
 
 .card-layout {

@@ -63,7 +63,6 @@ pub(crate) async fn project(
 }
 
 pub(crate) fn advance(item: &mut Item) {
-    item.has_diff = item.content.diff.is_some();
     item.note_count = item.content.notes.len() as u32;
     item.open_actions = item.content.open_actions();
     item.version += 1;
@@ -470,7 +469,17 @@ impl App {
             collect_targets(&item, &mut targets)?;
         }
 
-        store.restore_state(&mut item, revision).await?;
+        let migrated = store.restore_state(&mut item, revision).await?;
+
+        if migrated
+            && matches!(
+                item.kind.as_str(),
+                "note" | "document" | "text" | "record" | "checklist"
+            )
+        {
+            item.state = initial_text(&item.kind, &item.content.text)?;
+        }
+
         update_links(&mut store, &item, actor).await?;
 
         let restored = collect_targets(&item, &mut targets)?;
@@ -495,5 +504,31 @@ impl App {
             .await?;
 
         self.finish(store, &item).await
+    }
+
+    pub async fn migrate_diffs(&self) -> Result<usize> {
+        let mut store = self.db.begin().await?;
+        let mut items = store.legacy_diff_items().await?;
+
+        if items.is_empty() {
+            return Ok(0);
+        }
+
+        for item in &mut items {
+            if matches!(
+                item.kind.as_str(),
+                "note" | "document" | "text" | "record" | "checklist"
+            ) {
+                item.state = initial_text(&item.kind, &item.content.text)?;
+                item.epoch += 1;
+            }
+
+            store.persist_migrated_diff(item).await?;
+        }
+
+        let count = items.len();
+        store.commit().await?;
+
+        Ok(count)
     }
 }

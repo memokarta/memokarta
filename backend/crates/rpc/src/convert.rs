@@ -155,35 +155,6 @@ impl From<CardNote> for d::CardNote {
     }
 }
 
-impl From<d::TextDiff> for TextDiff {
-    fn from(diff: d::TextDiff) -> Self {
-        Self {
-            title: diff.title,
-            language: diff.language,
-            before: diff.before,
-            after: diff.after,
-            before_label: diff.before_label,
-            after_label: diff.after_label,
-            badge: diff.badge,
-            ..Default::default()
-        }
-    }
-}
-
-impl From<TextDiff> for d::TextDiff {
-    fn from(diff: TextDiff) -> Self {
-        Self {
-            title: diff.title,
-            language: diff.language,
-            before: diff.before,
-            after: diff.after,
-            before_label: diff.before_label,
-            after_label: diff.after_label,
-            badge: diff.badge,
-        }
-    }
-}
-
 impl From<d::Content> for Content {
     fn from(content: d::Content) -> Self {
         Self {
@@ -203,7 +174,6 @@ impl From<d::Content> for Content {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
-            diff: content.diff.map(TextDiff::from).into(),
             rows: content
                 .rows
                 .into_iter()
@@ -239,7 +209,6 @@ impl From<Content> for d::Content {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
-            diff: content.diff.into_option().map(Into::into),
             rows: content
                 .rows
                 .into_iter()
@@ -279,7 +248,6 @@ pub(crate) fn item(value: d::Item, user: &str) -> Item {
     Item {
         note_count: value.note_count,
         open_actions: value.open_actions,
-        has_diff: value.has_diff,
         master: value
             .master
             .map(|origin| CardMaster {

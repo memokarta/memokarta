@@ -1,13 +1,28 @@
-.comparison {
+.comparison,
+.code-block {
   --added: #186c38;
   --removed: #ae3445;
-  margin-bottom: 20px;
+  margin-block: 12px;
   min-width: 0;
   font-size: 13px;
 }
-.dark .comparison {
+.comparison:first-child,
+.code-block:first-child {
+  margin-top: 0;
+}
+.dark .comparison,
+.dark .code-block {
   --added: #95dfa8;
   --removed: #ffa2ad;
+}
+.code-block-lang {
+  margin-right: auto;
+  padding-left: 4px;
+  font-size: 11px;
+  font-weight: 560;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--subtle);
 }
 .comparison-title,
 .comparison-baseline,
@@ -39,10 +54,14 @@
   color: var(--subtle);
 }
 .comparison-baseline {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   color: var(--subtle);
   overflow-wrap: anywhere;
   font-size: 12px;
+}
+.comparison-baseline small {
+  margin-left: auto;
+  color: var(--subtle);
 }
 .comparison-baseline svg {
   flex-shrink: 0;

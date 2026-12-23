@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Tabs } from 'radix-ui'
-import { ArrowRight, Copy } from 'lucide-react'
-import type { NoteAnchor, TextDiff } from '@/gen/mind/v1/board_pb'
+import { ArrowRight, Copy, Pencil } from 'lucide-react'
+import type { NoteAnchor } from '@/gen/mind/v1/board_pb'
 import { IconButton } from '@/components/kit'
 import { useText } from '@/lib/locale'
 import { notify, warn } from '@/lib/notice'
-import { compare, copyChanges, type CodeRow } from './comparison'
+import { copyChanges, parseUnifiedDiff, type CodeRow } from './comparison'
 import { LineButton, useLineNotes } from './LineNotes'
 import { loadSyntax, type Highlight } from './syntax'
 import './comparison.css'
@@ -38,11 +38,10 @@ function CodeLines({
   const visible = windowed ? rows.slice(start, start + 80) : rows
 
   useEffect(() => {
-    if (!target || target.target === 'text' || !windowed || !scrollbox.current)
+    if (!target || target.target !== 'text' || !windowed || !scrollbox.current)
       return
 
-    const side = target.target === 'before' ? 'before' : 'after'
-    const index = rows.findIndex((row) => row[side] === target.line)
+    const index = rows.findIndex((row) => row.sourceLine === target.line)
 
     if (index >= 0)
       scrollbox.current.scrollTop = Math.max(0, index - 4) * lineHeight
@@ -50,9 +49,11 @@ function CodeLines({
 
   function render(row: CodeRow) {
     const tokens =
-      mode === 'before' || !row.after
-        ? before?.[row.before! - 1]
-        : after?.[row.after - 1]
+      mode === 'before' || row.afterIndex === undefined
+        ? row.beforeIndex !== undefined
+          ? before?.[row.beforeIndex]
+          : undefined
+        : after?.[row.afterIndex]
 
     return (
       tokens?.map(({ content, color }, index) => (
@@ -99,22 +100,15 @@ function CodeLines({
               {mode === 'diff' && <b>{row.sign}</b>}
             </span>
             <code>{render(row)}</code>
-            <span className="comparison-markers">
-              {mode !== 'after' &&
-                row.before &&
-                (!row.after ||
-                  mode === 'before' ||
-                  discussion?.markers.has('before/' + row.before)) && (
-                  <LineButton
-                    target="before"
-                    line={row.before}
-                    quote={row.text}
-                  />
-                )}
-              {mode !== 'before' && row.after && (
-                <LineButton target="after" line={row.after} quote={row.text} />
-              )}
-            </span>
+            {row.sourceLine !== undefined && (
+              <span className="comparison-markers">
+                <LineButton
+                  target="text"
+                  line={row.sourceLine}
+                  quote={row.rawLine ?? row.text}
+                />
+              </span>
+            )}
           </span>
         ))}
       </pre>
@@ -122,27 +116,45 @@ function CodeLines({
   )
 }
 
-export default function TextComparison({ value }: { value: TextDiff }) {
+export type TextComparisonProps = {
+  raw: string
+  language?: string
+  startLine?: number
+  onEdit?: () => void
+}
+
+export default function TextComparison({
+  raw,
+  language = '',
+  startLine,
+  onEdit,
+}: TextComparisonProps) {
   const t = useText()
   const anchor = useLineNotes()?.selected
   const [tab, show] = useState<{ mode: Mode; anchor?: NoteAnchor }>({
     mode: 'diff',
   })
-  const follow = anchor && anchor !== tab.anchor && anchor.target !== 'text'
+  const { rows, before, after, added, removed, beforeLabel, afterLabel } =
+    useMemo(() => parseUnifiedDiff(raw, startLine), [raw, startLine])
+  const anchoredRow = useMemo(
+    () =>
+      anchor?.target === 'text'
+        ? rows.find((row) => row.sourceLine === anchor.line)
+        : undefined,
+    [anchor, rows],
+  )
+  const follow = anchor && anchor !== tab.anchor && !!anchoredRow
   const mode =
-    follow && tab.mode !== 'diff' && anchor.target !== tab.mode
+    follow &&
+    ((tab.mode === 'before' && anchoredRow.before === undefined) ||
+      (tab.mode === 'after' && anchoredRow.after === undefined))
       ? 'diff'
       : tab.mode
-  const { before, after, language } = value
   const { data: highlight } = useQuery({
     queryKey: ['syntax', 'language', language],
     queryFn: () => loadSyntax(language),
     staleTime: Infinity,
   })
-  const { rows, added, removed, replaced } = useMemo(
-    () => compare(before, after),
-    [before, after],
-  )
   // Highlight each complete version so unchanged lines retain their own context.
   const left = useMemo(() => highlight?.(before), [highlight, before])
   const right = useMemo(
@@ -159,21 +171,27 @@ export default function TextComparison({ value }: { value: TextDiff }) {
     before: t('Before', 'Было'),
     after: t('After', 'Стало'),
   }
-  const state = !before
-    ? t('New', 'Новое')
-    : !after
-      ? t('Removed', 'Удалено')
-      : !added && !removed
-        ? t('Unchanged', 'Без изменений')
-        : replaced
-          ? t('Full replacement', 'Полная замена')
-          : ''
+  const state =
+    !rows.length
+      ? ''
+      : !before
+        ? t('New', 'Новое')
+        : !after
+          ? t('Removed', 'Удалено')
+          : !added && !removed
+            ? t('Unchanged', 'Без изменений')
+            : ''
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(
-        mode === 'diff' ? copyChanges(rows) : value[mode],
-      )
+      const value =
+        mode === 'diff'
+          ? copyChanges(rows)
+          : mode === 'before'
+            ? before
+            : after
+
+      await navigator.clipboard.writeText(value)
       notify(t('Copied', 'Скопировано'))
     } catch {
       warn(t('Could not copy the text.', 'Не удалось скопировать текст.'))
@@ -182,16 +200,16 @@ export default function TextComparison({ value }: { value: TextDiff }) {
 
   return (
     <section className="comparison">
-      <div className="comparison-title">
-        <h3>{value.title || t('Text comparison', 'Сравнение текста')}</h3>
-        {value.badge && <span>{value.badge}</span>}
-        {state && <small>{state}</small>}
-      </div>
-      {(value.beforeLabel || value.afterLabel) && (
+      {(beforeLabel || afterLabel || state) && (
         <div className="comparison-baseline">
-          <span>{value.beforeLabel || labels.before}</span>
-          <ArrowRight size={13} />
-          <span>{value.afterLabel || labels.after}</span>
+          {(beforeLabel || afterLabel) && (
+            <>
+              <span>{beforeLabel || labels.before}</span>
+              <ArrowRight size={13} />
+              <span>{afterLabel || labels.after}</span>
+            </>
+          )}
+          {state && <small>{state}</small>}
         </div>
       )}
       <Tabs.Root
@@ -201,17 +219,25 @@ export default function TextComparison({ value }: { value: TextDiff }) {
       >
         <div className="comparison-tools">
           <Tabs.List aria-label={t('Versions', 'Версии')}>
-            {(['diff', 'before', 'after'] as const).map((tab) => (
-              <Tabs.Trigger key={tab} value={tab}>
-                {labels[tab]}
+            {(['diff', 'before', 'after'] as const).map((item) => (
+              <Tabs.Trigger key={item} value={item}>
+                {labels[item]}
               </Tabs.Trigger>
             ))}
           </Tabs.List>
           <div className="comparison-stats">
-            <span>{language}</span>
+            <span>{language || 'diff'}</span>
             {added > 0 && <b data-change="+">+{added}</b>}
             {removed > 0 && <b data-change="-">−{removed}</b>}
           </div>
+          {onEdit && (
+            <IconButton
+              label={t('Edit diff', 'Изменить сравнение')}
+              onClick={onEdit}
+            >
+              <Pencil />
+            </IconButton>
+          )}
           <IconButton
             label={t('Copy text', 'Скопировать текст')}
             onClick={() => void copy()}

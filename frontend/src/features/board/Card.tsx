@@ -33,6 +33,7 @@ import { Lists, Tabs } from './NavigationBlocks'
 import { TabView } from './TabView'
 import { useItemHref } from './itemLocation'
 import { BlockFace } from './BlockFace'
+import { CanvasText } from './CanvasText'
 import { displayOf, type coverGeometry, type Port } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
 
@@ -433,7 +434,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
               <span className="truncate">{heading}</span>
             </h3>
           )}
-          {content.text && <p>{content.text}</p>}
+          {content.text && <CanvasText text={content.text} />}
           {Object.entries(content.properties)
             .slice(0, 3)
             .map(([field, value]) => (

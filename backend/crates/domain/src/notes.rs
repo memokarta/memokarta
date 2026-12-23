@@ -10,13 +10,13 @@ fn kind_schema(_: &mut SchemaGenerator) -> Schema {
 }
 
 fn target_schema(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type":"string", "enum":["text", "before", "after"] })
+    json_schema!({ "type":"string", "enum":["text"] })
 }
 
 #[derive(JsonSchema, Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NoteAnchor {
-    /// Card text or one side of the comparison. Omit the anchor for a whole-card note.
+    /// Card text. Omit the anchor for a whole-card note.
     #[schemars(schema_with = "target_schema")]
     pub target: String,
     /// One-based line number within the chosen text, independent of wrapping.
@@ -215,12 +215,10 @@ impl Content {
                 || note.attribution.len() > 256
                 || note.source_label.len() > 128
                 || (note.source_url.is_empty() && !note.source_label.is_empty())
-                || note.anchor.as_ref().is_some_and(|anchor| {
-                    !matches!(
-                        anchor.target.as_str(),
-                        "text" | "before" | "after"
-                    )
-                })
+                || note
+                    .anchor
+                    .as_ref()
+                    .is_some_and(|anchor| anchor.target != "text")
             {
                 return Err(Error::Invalid(
                     "Invalid note, citation or line target",
@@ -230,43 +228,22 @@ impl Content {
             bytes += note.text.len() + note.source_url.len();
         }
 
-        let diff = self.diff.as_ref();
-        let old_diff = previous.and_then(|content| content.diff.as_ref());
-
-        for (target, before, after) in [
-            (
-                "text",
-                previous.map(|value| &value.text),
-                Some(&self.text),
-            ),
-            (
-                "before",
-                old_diff.map(|value| &value.before),
-                diff.map(|value| &value.before),
-            ),
-            (
-                "after",
-                old_diff.map(|value| &value.after),
-                diff.map(|value| &value.after),
-            ),
-        ] {
-            if !self.notes.iter().any(|note| {
-                note.anchor
-                    .as_ref()
-                    .is_some_and(|a| a.target == target)
-            }) {
-                continue;
-            }
-
-            let before = before.map(String::as_str).unwrap_or_default();
-            let after = after.map(String::as_str).unwrap_or_default();
+        if self.notes.iter().any(|note| {
+            note.anchor
+                .as_ref()
+                .is_some_and(|a| a.target == "text")
+        }) {
+            let before = previous
+                .map(|value| value.text.as_str())
+                .unwrap_or_default();
+            let after = self.text.as_str();
             let mut changes = None;
 
             for note in &mut self.notes {
                 let Some(anchor) = note
                     .anchor
                     .as_mut()
-                    .filter(|a| a.target == target)
+                    .filter(|a| a.target == "text")
                 else {
                     continue;
                 };

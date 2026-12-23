@@ -109,11 +109,20 @@ impl Writer<'_> {
             }
             Node::Code(code) => {
                 if let Some(language) = &code.lang {
-                    block.insert_attribute(
-                        txn,
-                        "language",
-                        language.as_str(),
-                    );
+                    let attr = if language.eq_ignore_ascii_case("diff") {
+                        match code
+                            .meta
+                            .as_deref()
+                            .and_then(|meta| meta.split_whitespace().next())
+                        {
+                            Some(inner) => format!("diff {inner}"),
+                            None => language.clone(),
+                        }
+                    } else {
+                        language.clone()
+                    };
+
+                    block.insert_attribute(txn, "language", attr.as_str());
                 }
 
                 block.push_back(
@@ -322,6 +331,26 @@ mod tests {
                 "https://example.org/b".into(),
             ])
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn preserves_diff_language_in_fenced_code_blocks() -> Result<()> {
+        let (state, text) = from_markdown("```diff ts\n-const a = 1\n+const a = 2\n```")?;
+        let doc = open(&state)?;
+        let root = doc.get_or_insert_xml_fragment("default");
+        let txn = doc.transact();
+        let Some(XmlOut::Element(block)) = root.get(&txn, 0) else {
+            panic!("expected codeBlock element");
+        };
+
+        assert_eq!(block.tag().as_ref(), "codeBlock");
+        assert_eq!(
+            block.get_attribute(&txn, "language"),
+            Some(yrs::Out::Any(Any::String("diff ts".into())))
+        );
+        assert_eq!(text, "-const a = 1\n+const a = 2");
 
         Ok(())
     }

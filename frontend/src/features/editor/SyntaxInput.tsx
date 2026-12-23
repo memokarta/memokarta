@@ -33,6 +33,7 @@ export function SyntaxInput({
       />
       <datalist id={id}>
         <option value="text">{t('Plain text', 'Обычный текст')}</option>
+        <option value="diff">{t('Diff', 'Сравнение')}</option>
         {data?.map(({ id, name, aliases }) => (
           <option value={id} key={id}>
             {[name, ...(aliases ?? [])].join(' · ')}

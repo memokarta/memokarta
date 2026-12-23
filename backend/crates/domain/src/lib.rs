@@ -1,6 +1,7 @@
 mod account;
 mod blocks;
 mod board;
+mod diff_migration;
 mod error;
 mod fields;
 mod mcp;
@@ -9,6 +10,7 @@ mod notes;
 pub use account::*;
 pub use blocks::*;
 pub use board::*;
+pub use diff_migration::*;
 pub use error::*;
 pub use fields::*;
 pub use mcp::*;

@@ -19,7 +19,6 @@ import { useText } from '@/lib/locale'
 import { layoutKeys, layoutOptions, sourceUrl } from '../board/blocks'
 import { LayoutEditor, SourceEditor } from './LayoutEditor'
 import { TargetPicker } from './TargetPicker'
-import { ComparisonEditor } from './ComparisonEditor'
 import { FieldEditor } from './FieldEditor'
 import { ListEditor } from './ListEditor'
 import { colors, kinds, title, type Kind } from '../board/model'
@@ -238,28 +237,6 @@ export function Details({
   }
 
   async function save() {
-    const diff = draft.diff
-
-    if (
-      diff &&
-      !diff.before &&
-      !diff.after &&
-      (diff.language ||
-        diff.title ||
-        diff.badge ||
-        diff.beforeLabel ||
-        diff.afterLabel)
-    ) {
-      warn(
-        t(
-          'Enter text on at least one side.',
-          'Введите текст хотя бы с одной стороны.',
-        ),
-      )
-
-      return
-    }
-
     const names = new Set(draft.fields.map((field) => field.name.trim()))
 
     if (names.has('') || names.size < draft.fields.length) {
@@ -367,12 +344,6 @@ export function Details({
       )}
       {editable && composable && (
         <FieldEditor draft={draft} locked={locked} change={setDraft} />
-      )}
-      {editable && item.kind === 'record' && (
-        <ComparisonEditor
-          value={draft.diff}
-          change={(diff) => setDraft({ ...draft, diff })}
-        />
       )}
       {item.kind === 'board' && editable && (
         <>

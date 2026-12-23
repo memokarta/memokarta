@@ -34,15 +34,20 @@ test('line actions open on the right, resolve and reopen across all placements',
 }) => {
   const item = await place(page, {
     title: 'Two versions',
-    text: 'Intro\nA long line '.repeat(5),
-    diff: {
-      before: 'First\nPrevious',
-      after: 'First\n' + 'Long line '.repeat(25),
-    },
+    text: [
+      'Intro',
+      'A long line '.repeat(5),
+      '',
+      '```diff',
+      ' First',
+      '-Previous',
+      '+' + 'Long line '.repeat(25),
+      '```',
+    ].join('\n'),
   })
   const popover = page.getByRole('dialog', { name: 'Notes' })
   const badges = page.locator('.action-badge')
-  const after = button(page, 'Add note · After · Line 2')
+  const after = button(page, 'Add note · Text · Line 7')
   const scroll = page.getByRole('region', { name: 'Source text' })
 
   await expect(after).toBeVisible()
@@ -83,7 +88,7 @@ test('line actions open on the right, resolve and reopen across all placements',
   await expect(badges).toHaveText(['1', '1'])
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await button(page, 'View notes · After · Line 2').click()
+  await button(page, 'View notes · Text · Line 7').click()
   await expect(popover).toContainText('Team')
   await expect(popover).not.toContainText('A separate comment')
   await expect(popover.getByRole('link')).toHaveAttribute(
@@ -118,26 +123,26 @@ test('line actions open on the right, resolve and reopen across all placements',
 test('jump to a virtual comparison line from a note and keep the comparison tabs usable', async ({
   page,
 }) => {
-  const text = Array.from(
+  const rows = Array.from(
     { length: 620 },
-    (_, index) => 'row ' + (index + 1),
-  ).join('\n')
+    (_, index) => '+row ' + (index + 1),
+  )
 
   await place(page, {
     title: 'Long comparison',
-    diff: { before: 'Earlier', after: text },
+    text: ['```diff', '-Earlier', ...rows, '```'].join('\n'),
     notes: [
       {
         kind: 'info',
         text: 'Line note',
-        anchor: { target: 'after', line: 601 },
+        anchor: { target: 'text', line: 603 },
       },
     ],
   })
   await page.getByRole('tab', { name: 'Before' }).click()
   await button(page, 'Notes').click()
   await page.locator('.note-quote').click()
-  await expect(button(page, 'View notes · After · Line 601')).toBeInViewport()
+  await expect(button(page, 'View notes · Text · Line 603')).toBeInViewport()
   await page.getByRole('tab', { name: 'Before' }).click()
   await expect(page.getByRole('region', { name: 'Source text' })).toContainText(
     'Earlier',

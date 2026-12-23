@@ -53,6 +53,13 @@ async fn main() -> Result<()> {
     };
     let app = App::new(db, config.settings, storage);
     app.bootstrap_operators().await?;
+    let migrated = app.migrate_diffs().await?;
+    if migrated > 0 {
+        tracing::info!(
+            count = migrated,
+            "Migrated legacy card diffs into card text"
+        );
+    }
     let web = Web {
         app: app.clone(),
         google: config.google,

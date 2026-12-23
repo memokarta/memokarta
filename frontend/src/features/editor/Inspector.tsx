@@ -9,7 +9,8 @@ import { QueryPlaceholder, Shimmer } from '@/components/Shimmer'
 import { useText } from '@/lib/locale'
 import { kindName, kinds, type Kind } from '../board/model'
 import { useItemTitle } from './useItemTitle'
-import { PlainText, useLiveText } from './Body'
+import { CardBody, useLiveText } from './Body'
+import { hasFencedBlocks } from './fences'
 import { ItemSheet, type EditorProps } from './ItemSheet'
 import './editor.css'
 
@@ -72,13 +73,13 @@ function useSheetControls(props: InspectorProps, item?: Item) {
 
 function TextEditor(props: EditorProps) {
   const live = useLiveText(props)
-  const input = useRef<HTMLTextAreaElement>(null)
+  const focus = useRef<(() => void) | null>(null)
 
   return (
-    <ItemSheet {...props} live={live} focusBody={() => input.current?.focus()}>
-      <PlainText
-        inputRef={input}
-        focusOnOpen={!props.item.hasDiff && !props.initialNotes}
+    <ItemSheet {...props} live={live} focusBody={() => focus.current?.()}>
+      <CardBody
+        focusRef={focus}
+        focusOnOpen={!props.initialNotes}
         doc={live.doc}
         editable={live.enabled}
         checklist={props.item.kind === 'checklist'}
@@ -120,8 +121,12 @@ export function Inspector(props: InspectorProps) {
   const { data, refetch } = query
 
   useEffect(() => {
-    if (boardItem && data?.item && boardItem.version > data.item.version &&
-      (boardItem.hasDiff || data.item.hasDiff || boardItem.noteCount || data.item.noteCount)) {
+    if (
+      boardItem &&
+      data?.item &&
+      boardItem.version > data.item.version &&
+      (boardItem.noteCount || data.item.noteCount)
+    ) {
       void refetch()
     }
   }, [boardItem, data?.item, refetch])
@@ -181,7 +186,11 @@ export function Inspector(props: InspectorProps) {
       <SheetContent
         className="item-sheet"
         data-kind={kind}
-        data-wide={kind === 'document' || kind === 'collection' || !!preview?.hasDiff}
+        data-wide={
+          kind === 'document' ||
+          kind === 'collection' ||
+          hasFencedBlocks(preview?.content?.text)
+        }
         data-expanded={controls.expanded}
         aria-describedby={undefined}
         showCloseButton={false}

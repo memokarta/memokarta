@@ -157,6 +157,107 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.canvas-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.canvas-blocks > * {
+  flex: none;
+}
+.canvas-block {
+  --added: #186c38;
+  --removed: #ae3445;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.dark .canvas-block,
+.card-face[data-color='ink'] .canvas-block {
+  --added: #95dfa8;
+  --removed: #ffa2ad;
+}
+.canvas-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 8px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+.canvas-diff-stats {
+  display: flex;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.canvas-diff-stats [data-change='+'] {
+  color: var(--added);
+}
+.canvas-diff-stats [data-change='-'] {
+  color: var(--removed);
+}
+.canvas-block pre {
+  margin: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.canvas-code pre code {
+  display: block;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-diff pre {
+  padding-inline: 0;
+}
+.canvas-diff-line {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding-inline: 8px;
+  white-space: pre;
+  overflow: hidden;
+}
+.canvas-diff-line b {
+  flex: none;
+  width: 1ch;
+  font-weight: 650;
+  opacity: 0.7;
+}
+.canvas-diff-line code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: inherit;
+}
+.canvas-diff-line[data-change='+'] {
+  background: color-mix(in srgb, var(--added) 14%, transparent);
+}
+.canvas-diff-line[data-change='+'] b {
+  color: var(--added);
+  opacity: 1;
+}
+.canvas-diff-line[data-change='-'] {
+  background: color-mix(in srgb, var(--removed) 14%, transparent);
+}
+.canvas-diff-line[data-change='-'] b {
+  color: var(--removed);
+  opacity: 1;
+}
 .card-face.kind-note {
   font-size: 17px;
   line-height: 1.45;

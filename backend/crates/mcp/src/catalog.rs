@@ -24,15 +24,12 @@ pub(crate) fn list(request: Catalog) -> Value {
         }),
         json!({
             "kind":"record",
-            "use":"Inspector text comparison with Diff, Before and After views. Supply your own title, version labels and optional badge (128 characters). Language accepts Shiki language IDs or aliases, including typespec/tsp and typescript/ts. Unknown languages use plain text. Up to 128 KiB UTF-8 per side. Read with get_item, replace with update_item, clear with diff: {}.",
-            "content":{"title":"Settings","diff":{
-                "language":"yaml","title":"Changes","before_label":"v1","after_label":"v2",
-                "before":"size: 4","after":"size: 8","badge":"Preview"
-            }}
+            "use":"Inline fenced code blocks (```lang) and unified diff views (```diff or ```diff lang) directly inside content.text on records, notes, snapshots and documents. Diff blocks render interactive Diff, Before and After tabs with Shiki syntax highlighting (including typespec/tsp and typescript/ts). Unknown languages use plain text.",
+            "content":{"title":"Settings","text":"Updated pool size:\n\n```diff yaml\n-size: 4\n+size: 8\n```"}
         }),
         json!({
             "kind":"record",
-            "use":"Attach notes to any card. Use info for context or action for a resolvable task. Only open actions count toward the badge. Supply attribution and a source_url with optional source_label. For a line note add anchor with target text, before or after and a one-based line number in that version. MemoKarta captures the quote. get_item returns note IDs and flags detached lines. update_item replaces content.notes as a list, so preserve existing entries and IDs. set_note_resolved resolves or reopens one action. Board summaries show note_count and open_actions.",
+            "use":"Attach notes to any card. Use info for context or action for a resolvable task. Only open actions count toward the badge. Supply attribution and a source_url with optional source_label. For a line note add anchor with target text and a one-based line number in content.text (including lines inside fenced code and diff blocks). MemoKarta captures the quote. get_item returns note IDs and flags detached lines. update_item replaces content.notes as a list, so preserve existing entries and IDs. set_note_resolved resolves or reopens one action. Board summaries show note_count and open_actions.",
             "content":{"title":"Checklist","text":"First step\nSecond step","notes":[
                 {"kind":"info","text":"See the guide","source_url":"https://example.org/guide","source_label":"Guide"},
                 {"kind":"action","text":"Confirm this step","anchor":{"target":"text","line":2}}
@@ -91,7 +88,7 @@ pub(crate) fn list(request: Catalog) -> Value {
         }),
         json!({
             "kind":"document",
-            "use":"Native rich text with an optional summary layout, typed fields, citations and linked cards. Omit content.text for Markdown. Use a fenced code block with a language ID or alias for syntax highlighting.",
+            "use":"Native rich text with an optional summary layout, typed fields, citations and linked cards. Omit content.text for Markdown. Use a fenced code block (```lang) for syntax highlighting or ```diff / ```diff lang for an interactive inline diff view.",
             "content":{"title":"Findings","properties":{"display":"summary","summary":"A concise conclusion"}},
             "markdown":"## Finding\n\n[Source](https://example.org) and [card](mind://item/<item UUID>)"
         }),

@@ -1085,29 +1085,38 @@ test('pinned legend focuses sections beside the panel, protects references and c
   await expect(page).toHaveURL(new RegExp('frame=' + overview.item_id))
 })
 
-test('record comparisons preserve the baseline, isolate cited notes, highlight code and copy exact text', async ({
+test('card inline code and diff blocks highlight syntax, preview on canvas and copy exact text', async ({
   page,
 }) => {
   await login(page)
   await newSpace(page)
   await page.context().grantPermissions(['clipboard-write', 'clipboard-read'])
 
-  const { tool, rejected, boardId } = await connect(page)
-  const diff = {
-    title: 'Result structure',
-    before: 'type: object\ncount: 1',
-    after: 'type: object\ncount: 2',
-    language: 'yaml',
-    before_label: 'Baseline',
-    after_label: 'Preview',
-    badge: 'For review',
-  }
+  const { tool, boardId } = await connect(page)
+  const before = 'type: object\ncount: 1'
+  const after = 'type: object\ncount: 2'
+  const codeSample = 'const limit = 2'
+  const body = [
+    'Result structure:',
+    '',
+    '```ts',
+    codeSample,
+    '```',
+    '',
+    '```diff yaml',
+    '--- a/Baseline',
+    '+++ b/Preview',
+    ' type: object',
+    '-count: 1',
+    '+count: 2',
+    '```',
+  ].join('\n')
   const { item_id: id } = await tool('create_item', {
     board_id: boardId,
     kind: 'record',
     content: {
       title: 'List',
-      properties: { display: 'compact' },
+      text: body,
       fields: [
         { name: 'Edition', kind: 'badge', value: 'v2' },
         { name: 'Reference', kind: 'code', value: 'shelf/4' },
@@ -1119,58 +1128,57 @@ test('record comparisons preserve the baseline, isolate cited notes, highlight c
         },
       ],
       composition: ['Edition', 'Reference'],
-      diff,
     },
   })
 
-  await rejected('update_item', {
-    id,
-    version: 1,
-    content: { diff: { after: 'a'.repeat(131073) } },
-  })
   await tool('update_item', { id, version: 1, content: { title: 'List items' } })
-
-  const fromBoard = (await tool('get_board', { id: boardId })).board.items[0]
-
-  expect(fromBoard.has_diff).toBe(true)
-  expect(fromBoard.content.diff).toBeUndefined()
-  expect((await tool('get_item', { id })).item.content.diff).toEqual(diff)
+  expect((await tool('get_item', { id })).item.content.text).toBe(body)
   await page.reload()
-  await expect(page.locator('.block-inline')).toHaveText('v2shelf/4')
+  await expect(page.locator('.card-face .canvas-code')).toContainText(codeSample)
+  await expect(page.locator('.card-face .canvas-diff')).toContainText('count: 2')
+  expect(
+    await page
+      .locator('.card-face .canvas-code')
+      .evaluate((el) => getComputedStyle(el).flexShrink),
+  ).toBe('0')
   await expect(page.locator('.card-face')).not.toContainText('Include a total')
   await page.locator('.block-title').click()
 
+  const codeBlock = page.locator('.code-block')
   const comparison = page.locator('.comparison')
-  const syntax = comparison.locator('code span[style*="--shiki-token-"]').first()
+  const codeSyntax = codeBlock.locator('code span[style*="--shiki-token-"]').first()
+  const diffSyntax = comparison.locator('code span[style*="--shiki-token-"]').first()
 
-  await expect(comparison).toContainText(diff.badge)
+  await expect(codeSyntax).toBeVisible()
+  await button(page, 'Copy code').click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(codeSample)
+
   await expect(comparison).toContainText('Baseline')
+  await expect(comparison).toContainText('Preview')
   await expect(comparison.locator('.comparison-line[data-change="+"]')).toHaveCount(1)
   await expect(comparison.locator('.comparison-line[data-change="-"]')).toHaveCount(1)
-  await expect(syntax).toBeVisible()
+  await expect(diffSyntax).toBeVisible()
   await page.locator('.block-more-fields summary').click()
   await expect(page.getByRole('link', { name: 'Cite' })).toHaveAttribute(
     'href',
     'https://example.org/review',
   )
 
-  for (const [tab, source] of [['Before', diff.before], ['After', diff.after]]) {
+  for (const [tab, source] of [['Before', before], ['After', after]]) {
     await comparison.getByRole('tab', { name: tab }).click()
-    await expect(syntax).toBeVisible()
+    await expect(diffSyntax).toBeVisible()
     await button(page, 'Copy text').click()
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(source)
   }
 
-  await page.getByRole('dialog').getByRole('button', { name: 'Details' }).click()
-  await button(page, 'Edit comparison').click()
-  await page.getByRole('textbox', { name: 'After', exact: true }).fill(diff.before)
-  await button(page, 'Save details').click()
+  await button(page, 'Edit').click()
+  await page.getByLabel('Card text').fill('```diff yaml\n type: object\n count: 1\n```')
+  await button(page, 'Preview').click()
   await expect(comparison).toContainText('Unchanged')
-  expect((await tool('get_item', { id })).item.content.diff.after).toBe(diff.before)
 })
 
 
-test('document code uses language aliases, preserves source and falls back to plain text', async ({
+test('document code and diff blocks use language aliases, preserve source and allow inline edits', async ({
   page,
 }) => {
   await login(page)
@@ -1182,17 +1190,38 @@ test('document code uses language aliases, preserves source and falls back to pl
     board_id: boardId,
     kind: 'document',
     content: { title: 'Trees' },
-    markdown: '```tsp\n' + source + '\n```',
+    markdown: [
+      '```tsp',
+      source,
+      '```',
+      '',
+      '```diff ts',
+      ' const ok = true',
+      '-const oldValue = 1',
+      '+const newValue = 2',
+      '```',
+    ].join('\n'),
   })
 
   await page.goto('/b/' + boardId + '?item=' + id)
 
-  const code = page.getByLabel('Document text').locator('pre code')
+  const code = page.getByLabel('Document text').locator('pre code').first()
   const colored = code.locator('span[style*="--shiki-token-"]')
   const language = page.getByLabel('Syntax')
+  const comparison = page.locator('.doc-diff-block .comparison')
 
   await expect(colored.first()).toBeVisible()
   expect(await code.textContent()).toBe(source)
+  await expect(comparison).toBeVisible()
+  await expect(comparison.locator('.comparison-line[data-change="+"]')).toHaveCount(1)
+  await expect(comparison.locator('.comparison-line[data-change="-"]')).toHaveCount(1)
+  await expect(comparison.locator('code span[style*="--shiki-token-"]').first()).toBeVisible()
+
+  await button(page, 'Edit diff').click()
+  await expect(button(page, 'Preview')).toBeVisible()
+  await button(page, 'Preview').click()
+  await expect(comparison).toBeVisible()
+
   await code.click()
   await expect(language).toHaveValue('tsp')
   await language.fill('unknown-syntax')
@@ -1203,10 +1232,10 @@ test('document code uses language aliases, preserves source and falls back to pl
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
   await expect(colored.first()).toBeVisible()
+  await expect(comparison).toBeVisible()
   await code.click()
   await expect(language).toHaveValue('ts')
   expect(await code.textContent()).toBe(source)
-  expect((await tool('get_item', { id })).item.content.text).toBe(source)
 })
 
 test('MCP notes keep their source lines, counts and citations through patches', async ({
@@ -1221,18 +1250,25 @@ test('MCP notes keep their source lines, counts and citations through patches', 
     kind: 'record',
     content: {
       title: 'Versioned card',
-      text: 'Intro\nText',
-      diff: { before: 'left', after: 'first\nsecond' },
+      text: [
+        'Intro',
+        'Text',
+        '```diff',
+        '-left',
+        '+first',
+        '+second',
+        '```',
+      ].join('\n'),
       notes: [
         { kind: 'info', text: 'Read this', anchor: { target: 'text', line: 2 } },
-        { kind: 'action', text: 'Verify left', anchor: { target: 'before', line: 1 } },
+        { kind: 'action', text: 'Verify left', anchor: { target: 'text', line: 4 } },
         {
           kind: 'action',
           text: 'Check the number',
           attribution: 'Alex',
           source_label: 'Source',
           source_url: 'https://example.org/details',
-          anchor: { target: 'after', line: 2 },
+          anchor: { target: 'text', line: 6 },
         },
       ],
     },
@@ -1243,8 +1279,8 @@ test('MCP notes keep their source lines, counts and citations through patches', 
   const summary = (await tool('get_board', { id: boardId })).board.items[0]
 
   expect(notes[0].anchor.quote).toBe('Text')
-  expect(notes[1].anchor.quote).toBe('left')
-  expect(notes[2].anchor.quote).toBe('second')
+  expect(notes[1].anchor.quote).toBe('-left')
+  expect(notes[2].anchor.quote).toBe('+second')
   expect(summary).toMatchObject({ open_actions: 2, note_count: 3 })
   expect(summary.content.notes).toBeUndefined()
   expect((await tool('search', { query: 'Check the number' })).items[0].id).toBe(id)
@@ -1253,8 +1289,8 @@ test('MCP notes keep their source lines, counts and citations through patches', 
     { ...notes[0], resolved: true },
     { ...notes[0], kind: 'invalid' },
     { ...notes[0], source_url: 'javascript:alert()' },
-    { ...notes[1], anchor: { target: 'after', line: 12 } },
-    { ...notes[1], anchor: { target: 'before', line: 1, quote: 'stale' } },
+    { ...notes[1], anchor: { target: 'text', line: 99 } },
+    { ...notes[1], anchor: { target: 'text', line: 4, quote: 'stale' } },
   ]) {
     await rejected('update_item', {
       id,
@@ -1272,8 +1308,17 @@ test('MCP notes keep their source lines, counts and citations through patches', 
     id,
     version: 2,
     content: {
-      text: 'New\nIntro\nText',
-      diff: { before: 'different', after: 'first\nnew\nsecond' },
+      text: [
+        'New',
+        'Intro',
+        'Text',
+        '```diff',
+        '-different',
+        '+first',
+        '+new',
+        '+second',
+        '```',
+      ].join('\n'),
     },
   })
 
@@ -1281,14 +1326,14 @@ test('MCP notes keep their source lines, counts and citations through patches', 
 
   expect(moved[0].anchor).toMatchObject({ line: 3, quote: 'Text' })
   expect(moved[1].resolved).toBe(true)
-  expect(moved[1].anchor).toMatchObject({ line: 1, detached: true, quote: 'left' })
-  expect(moved[2]).toEqual({ ...notes[2], anchor: { ...notes[2].anchor, line: 3 } })
+  expect(moved[1].anchor).toMatchObject({ line: 4, detached: true, quote: '-left' })
+  expect(moved[2]).toEqual({ ...notes[2], anchor: { ...notes[2].anchor, line: 8 } })
   expect((await tool('set_note_resolved', {
     ...toggle,
     version: 3,
     resolved: false,
   })).open_actions).toBe(2)
-  await tool('update_item', { id, version: 4, content: { diff: {} } })
+  await tool('update_item', { id, version: 4, content: { text: 'New\nIntro\nText' } })
   expect((await get()).content.notes[2].anchor.detached).toBe(true)
   await tool('update_item', { id, version: 5, content: { notes: [] } })
   expect((await get()).open_actions).toBe(0)

@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/react'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { parseDiffLanguage } from './fences'
 import { loadSyntax } from './syntax'
 import './syntax.css'
 
@@ -48,7 +49,15 @@ export const CodeBlocks = Extension.create({
             doc.descendants((node, pos) => {
               if (node.type.name !== 'codeBlock') return
 
-              if (node.attrs.language) blocks.push({ node, pos })
+              const language = node.attrs.language
+
+              if (
+                typeof language === 'string' &&
+                language &&
+                !parseDiffLanguage(language).isDiff
+              ) {
+                blocks.push({ node, pos })
+              }
 
               return false
             })

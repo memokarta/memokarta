@@ -76,9 +76,15 @@ export function DocumentMarkers({ editor }: { editor: Editor }) {
             )
               return []
 
-            const rect = editor.view.coordsAtPos(row.position)
+            try {
+              const rect = editor.view.coordsAtPos(row.position)
 
-            return [{ ...row, top: (rect.top + rect.bottom) / 2 - origin }]
+              if (rect.top === 0 && rect.bottom === 0) return []
+
+              return [{ ...row, top: (rect.top + rect.bottom) / 2 - origin }]
+            } catch {
+              return []
+            }
           }),
         )
       })
