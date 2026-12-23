@@ -1,8 +1,8 @@
 .card-face:is(.kind-list, .kind-columns, .kind-tabs) {
+  --card-border: var(--line);
   padding: 0;
   background: var(--surface);
   color: var(--ink);
-  border: 1px solid var(--line);
 }
 
 .card-face:is(.kind-list, .kind-columns)[data-editing='true'] {

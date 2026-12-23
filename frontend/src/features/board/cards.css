@@ -8,6 +8,8 @@
 .card-face {
   --paper: var(--surface);
   --writing: var(--ink);
+  --card-border: #28282112;
+  --card-border-width: 1px;
   height: 100%;
   width: 100%;
   position: relative;
@@ -19,8 +21,12 @@
   background: var(--paper);
   color: var(--writing);
   border-radius: inherit;
-  border: 1px solid #28282112;
-  box-shadow: var(--node-shadow);
+  border: 0;
+  /* Draw the 1px rounded outline with box-shadow instead of CSS border so
+     scaled/zoomed canvas cards avoid GPU 9-patch corner seam artifacts. */
+  box-shadow:
+    0 0 0 var(--card-border-width) var(--card-border),
+    var(--node-shadow);
   line-height: 1.55;
   font-size: 15px;
   transition:
@@ -92,14 +98,18 @@
   font-weight: 550;
 }
 .react-flow__node-card:hover .card-face {
-  box-shadow: var(--float-shadow);
+  box-shadow:
+    0 0 0 var(--card-border-width) var(--card-border),
+    var(--float-shadow);
 }
 .react-flow__node-card.selected .card-face {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
 .react-flow__node-card.dragging .card-face {
-  box-shadow: 0 10px 24px #1112;
+  box-shadow:
+    0 0 0 var(--card-border-width) var(--card-border),
+    0 10px 24px #1112;
 }
 .react-flow__node-card .react-flow__resize-control.line {
   z-index: 1;
@@ -318,6 +328,7 @@
   transform: rotate(0) scale(1.05);
 }
 .card-face.kind-image {
+  --card-border: transparent;
   padding: 0;
   border: 0;
   animation: none;
@@ -351,6 +362,7 @@
 }
 .kind-frame,
 .kind-column {
+  --card-border: transparent;
   background: color-mix(in srgb, var(--paper) 48%, transparent);
   border: 1.5px dashed var(--line-strong);
   box-shadow: none;
@@ -361,7 +373,10 @@
   opacity: 0.72;
 }
 .kind-column {
-  border-style: solid;
+  --card-border: var(--line-strong);
+  --card-border-width: 1.5px;
+  border: 0;
+  box-shadow: 0 0 0 var(--card-border-width) var(--card-border);
 }
 .card-face.kind-text,
 .card-face.kind-shape,
