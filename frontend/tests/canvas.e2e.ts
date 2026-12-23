@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { button, expect, login, newSpace, rpc, test } from './helpers'
 
 test('both sides of a card accept connections over the card face', async ({
@@ -233,4 +234,71 @@ test('lay out attachments separately and revoke access to the shared bytes', asy
   await expect(button(page, 'Revoke link')).toHaveCount(0)
   expect((await visitor.request.get(endpoint)).status()).toBe(404)
   await visitor.close()
+})
+
+test('middle-click dragging over a card link pans without opening a new tab', async ({
+  page,
+  context,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()!
+  const cardId = randomUUID()
+  const placeId = randomUUID()
+
+  await rpc(page, 'BoardService/ApplyChanges', {
+    boardId,
+    operationId: randomUUID(),
+    create: [
+      {
+        id: cardId,
+        kind: 'record',
+        content: {
+          title: 'Reference',
+          properties: { display: 'compact' },
+        },
+      },
+    ],
+    place: [
+      { id: placeId, itemId: cardId, x: 240, y: 200, width: 260, height: 120 },
+    ],
+  })
+  await page.reload()
+
+  const link = page.locator('.block-title')
+  const viewport = page.locator('.react-flow__viewport')
+  const transform = () => viewport.evaluate((el) => el.style.transform)
+
+  await expect(link).toBeVisible()
+
+  const box = (await link.boundingBox())!
+  const startX = box.x + box.width / 2
+  const startY = box.y + box.height / 2
+  const before = await transform()
+  const opened: string[] = []
+
+  context.on('page', (popup) => opened.push(popup.url()))
+
+  await page.mouse.move(startX, startY)
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.move(startX + 120, startY + 80, { steps: 6 })
+  await page.mouse.up({ button: 'middle' })
+
+  await expect.poll(transform).not.toBe(before)
+  expect(opened).toEqual([])
+  expect(context.pages()).toHaveLength(1)
+
+  const afterBox = (await link.boundingBox())!
+  const clickX = afterBox.x + afterBox.width / 2
+  const clickY = afterBox.y + afterBox.height / 2
+  const popup = context.waitForEvent('page')
+
+  await page.mouse.move(clickX, clickY)
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.up({ button: 'middle' })
+
+  const tab = await popup
+  await expect(tab).toHaveURL(new RegExp('item=' + cardId))
+  await tab.close()
 })

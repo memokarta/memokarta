@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import {
   Background,
@@ -53,6 +53,7 @@ import './legend.css'
 
 const nodeTypes = { card: Card, upload: UploadTile }
 const peerColors = ['#3155f5', '#c43950', '#457023', '#b83778']
+const middleDragThreshold = 4
 
 type Props = {
   board: Board
@@ -81,6 +82,9 @@ function Surface({
   const [edge, setEdge] = useState<Connection>()
   const [hovered, hover] = useState<string>()
   const [focused, focus] = useState<string>()
+  const middleDrag = useRef<{ x: number; y: number; moved: boolean } | null>(
+    null,
+  )
   const active = hovered ?? focused
   const [params] = useSearchParams()
   const frameId = params.get('frame')
@@ -257,6 +261,42 @@ function Surface({
     >
       <ViewNavigation board={view} shared={!!share} legend={legend}>
         <ReactFlow<CanvasNode, Edge>
+          onMouseDownCapture={(event) => {
+            if (event.button === 1) {
+              middleDrag.current = {
+                x: event.clientX,
+                y: event.clientY,
+                moved: false,
+              }
+            }
+          }}
+          onMouseMoveCapture={(event) => {
+            const drag = middleDrag.current
+
+            if (
+              drag &&
+              !drag.moved &&
+              Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >=
+                middleDragThreshold
+            ) {
+              drag.moved = true
+            }
+          }}
+          onAuxClickCapture={(event) => {
+            if (event.button !== 1) return
+            const drag = middleDrag.current
+            middleDrag.current = null
+
+            if (
+              drag &&
+              (drag.moved ||
+                Math.hypot(event.clientX - drag.x, event.clientY - drag.y) >=
+                  middleDragThreshold)
+            ) {
+              event.preventDefault()
+              event.stopPropagation()
+            }
+          }}
           nodes={canvas.uploads.length ? [...nodes, ...canvas.uploads] : nodes}
           edges={edges}
           nodeTypes={nodeTypes}
