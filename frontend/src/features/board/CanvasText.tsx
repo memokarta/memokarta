@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { parseUnifiedDiff } from '../editor/comparison'
 import { hasFencedBlocks, parseFencedBlocks } from '../editor/fences'
-import { MarkdownView } from '../editor/markdown'
+import { hasCardMarkdown, MarkdownView } from '../editor/markdown'
 
 function DiffSnippet({ raw, language }: { raw: string; language: string }) {
   const parsed = useMemo(() => parseUnifiedDiff(raw), [raw])
@@ -70,6 +70,10 @@ export function CanvasText({
   )
 
   if (!fenced) {
+    if (!hasCardMarkdown(text)) {
+      return <p className={className}>{text}</p>
+    }
+
     return <MarkdownView text={text} className={className} share={share} />
   }
 

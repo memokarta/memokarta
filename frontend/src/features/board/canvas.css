@@ -338,6 +338,7 @@
    reflow or shift edge anchors when zooming out. */
 .board-root[data-zoom='overview'] .card-face :is(
   p,
+  .md-content,
   .field-values,
   .block-inline,
   .block-footer,

@@ -1,4 +1,4 @@
-import { useMemo, type ComponentPropsWithoutRef } from 'react'
+import { memo, useMemo, type ComponentPropsWithoutRef } from 'react'
 import { Link } from 'react-router'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
@@ -243,7 +243,9 @@ function CardMarkdownImage({
   )
 }
 
-export function MarkdownView({
+const htmlTagPattern = /<[a-z!/]/i
+
+export const MarkdownView = memo(function MarkdownView({
   text,
   className,
   share,
@@ -252,6 +254,7 @@ export function MarkdownView({
   className?: string
   share?: string
 }) {
+  const hasHtml = htmlTagPattern.test(text)
   const components = useMemo<Components>(
     () => ({
       a: (props) => <CardMarkdownLink {...props} share={share} />,
@@ -310,7 +313,7 @@ export function MarkdownView({
     <div className={className ? 'md-content ' + className : 'md-content'}>
       <Markdown
         remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
+        rehypePlugins={hasHtml ? rehypePlugins : undefined}
         urlTransform={urlTransform}
         components={components}
       >
@@ -318,4 +321,4 @@ export function MarkdownView({
       </Markdown>
     </div>
   )
-}
+})
