@@ -167,10 +167,10 @@ async fn browser(
 
     let mut response = next.run(request).await;
 
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
+    response
+        .headers_mut()
+        .entry(header::CACHE_CONTROL)
+        .or_insert_with(|| header::HeaderValue::from_static("no-store"));
 
     Ok(response)
 }

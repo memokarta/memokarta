@@ -6,7 +6,7 @@ mod items;
 mod oauth;
 mod organizations;
 
-pub use blobs::Blobs;
+pub use blobs::{Blobs, DEFAULT_CACHE_BYTES};
 
 use mind_domain::{Error, Result};
 use sqlx::{Any, AnyPool, Transaction, any::AnyPoolOptions};

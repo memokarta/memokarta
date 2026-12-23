@@ -410,6 +410,10 @@ impl App {
         Ok(asset)
     }
 
+    pub async fn blob(&self, asset: &Asset) -> Result<bytes::Bytes> {
+        self.blobs.get(&asset.id).await
+    }
+
     pub async fn download(&self, actor: &Actor, id: &str) -> Result<(Asset, bytes::Bytes)> {
         let asset = self.asset(actor, id).await?;
 
