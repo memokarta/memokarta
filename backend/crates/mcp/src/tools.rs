@@ -101,9 +101,22 @@ struct DeleteUnused {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Upload {
+struct CreateUpload {
+    /// File name shown in MemoKarta, 1 to 120 characters.
     name: String,
-    base64: String,
+    /// Optional file size in bytes (1 to 16777216) for early validation.
+    size_bytes: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Upload {
+    /// File name shown in MemoKarta, 1 to 120 characters.
+    name: String,
+    /// Public HTTPS URL for MemoKarta to fetch directly (up to 16 MB). Supply either url or base64, not both.
+    url: Option<String>,
+    /// Fallback inline base64 data for small payloads when neither create_asset_upload nor url is available. Supply either url or base64, not both.
+    base64: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -208,10 +221,16 @@ impl Mind {
         }
 
         if self.allows("assets:write") {
-            available.push(tool::<Upload>(
-                "upload_asset",
-                "Upload up to 16 MB of base64 file data. Use the resulting asset_id when creating an image or file.",
-            ));
+            available.extend([
+                tool::<CreateUpload>(
+                    "create_asset_upload",
+                    "Create a short-lived, single-use HTTP PUT upload URL for a local file up to 16 MB. Prefer this over base64 in upload_asset so file bytes do not pass through the model. PUT the raw file bytes to upload_url, then use asset_id with create_item.",
+                ),
+                tool::<Upload>(
+                    "upload_asset",
+                    "Upload a file up to 16 MB from a public HTTPS url or fallback base64. For local files, prefer create_asset_upload so binary bytes stay out of model context. Use the resulting asset_id when creating an image or file.",
+                ),
+            ]);
         }
 
         available
@@ -388,19 +407,55 @@ impl Mind {
 
                 Ok(json!({"restored":restore.id}))
             }
-            "upload_asset" => {
-                let upload: Upload = args(input)?;
-                let data = STANDARD
-                    .decode(upload.base64)
-                    .map_err(|_| Error::Invalid("Invalid base64"))?;
-                let asset = self
+            "create_asset_upload" => {
+                let request: CreateUpload = args(input)?;
+                let upload = self
                     .app
-                    .upload(
+                    .create_asset_upload(
                         &actor,
                         workspace,
-                        &upload.name,
-                        data.into(),
+                        &request.name,
+                        request.size_bytes,
                     )
+                    .await?;
+
+                Ok(json!({
+                    "asset_id": upload.asset_id,
+                    "upload_url": format!("{}/mcp/uploads/{}", self.app.settings.origin, upload.token),
+                    "method": "PUT",
+                    "headers": {},
+                    "max_bytes": mind_application::MAX_UPLOAD,
+                    "expires_at": upload.expires_at,
+                    "uri": format!("mind://asset/{}", upload.asset_id),
+                }))
+            }
+            "upload_asset" => {
+                let upload: Upload = args(input)?;
+                let name = mind_domain::label(&upload.name)?;
+                let data = match (upload.url, upload.base64) {
+                    (Some(url), None) => {
+                        self.app
+                            .authorize_upload(&actor, workspace)
+                            .await?;
+                        crate::fetch::fetch_public_url(
+                            &url,
+                            mind_application::MAX_UPLOAD,
+                        )
+                        .await?
+                    }
+                    (None, Some(encoded)) => STANDARD
+                        .decode(encoded)
+                        .map_err(|_| Error::Invalid("Invalid base64"))?
+                        .into(),
+                    _ => {
+                        return Err(Error::Invalid(
+                            "Supply either url or base64",
+                        ));
+                    }
+                };
+                let asset = self
+                    .app
+                    .upload(&actor, workspace, &name, data)
                     .await?;
 
                 Ok(

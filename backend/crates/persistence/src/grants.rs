@@ -56,6 +56,22 @@ impl Store {
         Ok(())
     }
 
+    pub async fn active_connection(&mut self, id: &str) -> Result<McpConnection> {
+        let row = sqlx::query(
+            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.user_id, a.scopes,
+                    a.created_at, u.name, u.email FROM agents a JOIN users u ON u.id = a.user_id
+             WHERE a.id = $1 AND a.expires_at > $2",
+        )
+        .bind(id)
+        .bind(now())
+        .fetch_optional(&mut *self.tx)
+        .await
+        .db()?
+        .ok_or(Error::Unauthenticated)?;
+
+        connection(&row)
+    }
+
     pub async fn authenticate_connection(&mut self, token: &str) -> Result<McpConnection> {
         let row = sqlx::query(
             "SELECT a.id, a.name AS connection_name, a.workspace_id, a.user_id, a.scopes,
@@ -111,6 +127,7 @@ impl Store {
         for statement in [
             "UPDATE agents SET expires_at = 0, grant_until = 0 WHERE id = $1",
             "DELETE FROM refresh_tokens WHERE agent_id = $1",
+            "DELETE FROM asset_uploads WHERE agent_id = $1",
         ] {
             sqlx::query(statement)
                 .bind(grant)

@@ -1,14 +1,16 @@
 mod catalog;
 mod events;
+mod fetch;
 mod handler;
 mod tools;
+mod upload;
 
 use axum::{
     Router,
-    extract::{Request, State},
+    extract::{DefaultBodyLimit, Request, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::any,
+    routing::{any, put},
 };
 use mind_application::App;
 use mind_domain::{Actor, McpConnection};
@@ -41,6 +43,12 @@ impl Mind {
 pub fn routes(app: App) -> Router {
     Router::new()
         .route("/mcp", any(serve))
+        .route(
+            "/mcp/uploads/{token}",
+            put(upload::put).layer(DefaultBodyLimit::max(
+                mind_application::MAX_UPLOAD,
+            )),
+        )
         .with_state(app)
 }
 

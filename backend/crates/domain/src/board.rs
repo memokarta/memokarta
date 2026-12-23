@@ -455,3 +455,19 @@ pub struct Asset {
     pub media_type: String,
     pub size: i64,
 }
+
+#[derive(Debug, Clone)]
+pub struct AssetUpload {
+    pub asset_id: String,
+    pub token: String,
+    pub name: String,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingAssetUpload {
+    pub asset_id: String,
+    pub workspace_id: String,
+    pub user_id: String,
+    pub name: String,
+}
