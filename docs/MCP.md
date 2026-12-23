@@ -92,7 +92,9 @@ available to the current connection and their input schemas.
 | Scope | Tools | Usage |
 |---|---|---|
 | `knowledge:read` | `get_workspace`, `search` | Discover the workspace and find items by text, kind, or tag. |
-| `knowledge:read` | `get_board`, `get_item`, `get_collection` | Pass the item's `id` to read layout, content, or collection membership. |
+| `knowledge:read` | `list_blocks` | Discover native card kinds, layouts, examples, and spatial/connector guidelines. |
+| `knowledge:read` | `get_board`, `get_item`, `get_collection` | Pass the item's `id` to read layout, layout warnings, content, or collection membership. |
+| `knowledge:read` | `render_board`, `render_item` | Render a visible board, frame, or card as a PNG image with layout metadata and warnings so clients can inspect spacing, wrapping, and arrows visually. |
 | `knowledge:read` | `get_history` | Read up to 100 recent revisions and their authors. |
 | `knowledge:write` | `create_item`, `update_item` | Add an item to a board or replace an existing item's content. |
 | `knowledge:write` | `edit_collection` | Add or remove explicit members by item ID. |

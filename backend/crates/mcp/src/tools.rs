@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mind_domain::{
-    Changes, Content, ContentPatch, Error, Item, NewItem, Placement, Result, Search, id,
+    Changes, CollectionEntry, CollectionPreview, Content, ContentPatch, Error, Item,
+    NewItem, Placement, Result, Search, id,
 };
 use rmcp::{
     model::{JsonObject, Tool, ToolAnnotations},
@@ -9,7 +12,23 @@ use rmcp::{
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::Mind;
+use crate::{
+    Mind,
+    layout::{
+        analyze_board, default_width, effective_rect, estimate_height,
+        estimated_item_height,
+    },
+    render::{
+        BoardRenderInput, EmbeddedImage, ItemRenderInput, MAX_EMBEDDED_IMAGE_BYTES,
+        MAX_EMBEDDED_IMAGES, MAX_RENDER_DIM, MIN_RENDER_DIM, RenderOutput, Theme,
+        is_supported_raster_mime, render_board_sync, render_item_sync,
+    },
+};
+
+pub(crate) enum ToolOutput {
+    Json(Value),
+    Rendered(RenderOutput),
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -129,6 +148,46 @@ struct CollectionChange {
     remove: Vec<String>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderBoard {
+    /// Board item UUID to render.
+    board_id: String,
+    /// Optional frame, column, or tab_view item UUID (or placement UUID) on this board to crop and focus onto.
+    frame_id: Option<String>,
+    /// Optional map of tab_view placement ID to active tab key. Unspecified tab views show their first tab.
+    #[serde(default)]
+    tab_selections: HashMap<String, String>,
+    /// Optional output PNG width in pixels (240 to 2400, default 1280). Height scales to preserve aspect ratio.
+    width: Option<u32>,
+    /// Visual theme: "light" (default) or "dark".
+    theme: Option<String>,
+    /// Set true to draw visual overlays highlighting overlaps, frame overflows, clipping, and backwards edges.
+    #[serde(default)]
+    show_diagnostics: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenderItem {
+    /// Item UUID to render as a standalone card image.
+    id: String,
+    /// Optional board UUID to render using the item's placed width, height, and auto_height on that board.
+    board_id: Option<String>,
+    /// Optional placement UUID when the item is placed multiple times on board_id. Requires board_id.
+    placement_id: Option<String>,
+    /// Optional card width override in canvas pixels (24 to 2000).
+    width: Option<f64>,
+    /// Optional card height override in canvas pixels (24 to 2000).
+    height: Option<f64>,
+    /// Optional auto_height override for notes, records, and snapshots.
+    auto_height: Option<bool>,
+    /// Optional output PNG width in pixels (240 to 2400).
+    output_width: Option<u32>,
+    /// Visual theme: "light" (default) or "dark".
+    theme: Option<String>,
+}
+
 fn tool<T: JsonSchema + 'static>(name: &'static str, description: &'static str) -> Tool {
     Tool::new(
         name,
@@ -157,7 +216,7 @@ impl Mind {
         let mut available = vec![
             tool::<crate::catalog::Catalog>(
                 "list_blocks",
-                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, comparisons, line notes, actions, sources and examples for create_item and apply_changes. Optionally filter by keyword.",
+                "Discover native card kinds, layouts, local tab views, navigation, lists, columns, fields, comparisons, line notes, actions, sources, connector/sizing guidelines and examples for create_item and apply_changes. Optionally filter by keyword.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
@@ -174,8 +233,18 @@ impl Mind {
             ),
             tool::<Target>(
                 "get_board",
-                "Read a board by ID, including its cards, placement geometry, links and ancestors.",
+                "Read a board by ID, including its cards, placement geometry, links, ancestors, estimated auto_height sizes, and any layout_warnings.",
             ),
+            tool::<RenderBoard>(
+                "render_board",
+                "Render a visible board or a specific frame to a PNG image with viewport metadata and layout_warnings so you can visually inspect spacing, text wrapping, frame fit, and connector routing.",
+            )
+            .with_annotations(ToolAnnotations::new().read_only(true)),
+            tool::<RenderItem>(
+                "render_item",
+                "Render a single accessible card or item to a PNG image (optionally at its board placement dimensions) to inspect readability, wrapping, clipping, and styling.",
+            )
+            .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
                 "get_item",
                 "Read one item with its source, properties, current version, backlinks and notes.",
@@ -199,11 +268,11 @@ impl Mind {
                 ),
                 tool::<Create>(
                     "create_item",
-                    "Place a new item. See list_blocks for examples including compact cards, image previews, tabs, lists and columns. Omit coordinates to place beside existing items.",
+                    "Place a new item. See list_blocks for layouts, sizing, and connector rules. Omit coordinates to place beside existing items (or inside group_id). Omit height for a content-aware estimate. Returns placement geometry and any layout_warnings.",
                 ),
                 tool::<Changes>(
                     "apply_changes",
-                    "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs. Removing placements keeps items.",
+                    "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs (left-to-right by default; cover/offset ports stay Right->Left). Removing placements keeps items. Returns version and any layout_warnings.",
                 ),
                 tool::<Update>(
                     "update_item",
@@ -236,14 +305,22 @@ impl Mind {
         available
     }
 
-    pub(crate) async fn run(&self, name: &str, input: Value) -> Result<Value> {
+    pub(crate) async fn run(&self, name: &str, input: Value) -> Result<ToolOutput> {
         let actor = self.actor();
         let workspace = &self.connection.workspace_id;
 
         match name {
-            "list_blocks" => Ok(crate::catalog::list(args(
-                input,
-            )?)),
+            "list_blocks" => Ok(ToolOutput::Json(
+                crate::catalog::list(args(input)?),
+            )),
+            "render_board" => self
+                .render_board(args(input)?)
+                .await
+                .map(ToolOutput::Rendered),
+            "render_item" => self
+                .render_item(args(input)?)
+                .await
+                .map(ToolOutput::Rendered),
             "delete_unused_item" => {
                 let deletion: DeleteUnused = args(input)?;
 
@@ -263,13 +340,17 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"deleted":deletion.id, "blob":blob}))
+                Ok(ToolOutput::Json(
+                    json!({"deleted":deletion.id, "blob":blob}),
+                ))
             }
             "get_collection" => {
                 let Target { id } = args(input)?;
                 let (items, picked) = self.app.collection(&actor, &id).await?;
 
-                Ok(json!({"items":items, "picked":picked}))
+                Ok(ToolOutput::Json(
+                    json!({"items":items, "picked":picked}),
+                ))
             }
             "edit_collection" => {
                 let change: CollectionChange = args(input)?;
@@ -283,7 +364,9 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"updated":change.id}))
+                Ok(ToolOutput::Json(
+                    json!({"updated":change.id}),
+                ))
             }
             "get_workspace" => {
                 let _: Empty = args(input)?;
@@ -295,11 +378,11 @@ impl Mind {
                     .find(|space| &space.id == workspace)
                     .ok_or(Error::NotFound)?;
 
-                Ok(json!({
+                Ok(ToolOutput::Json(json!({
                     "workspace":space,
                     "scopes":self.connection.scopes,
                     "home_url":format!("{}/b/{}", self.app.settings.origin,space.home),
-                }))
+                })))
             }
             "search" => {
                 let search = args(input)?;
@@ -315,33 +398,61 @@ impl Mind {
                     item.content.properties.clear();
                 }
 
-                Ok(json!({"items":items, "more":more}))
+                Ok(ToolOutput::Json(
+                    json!({"items":items, "more":more}),
+                ))
             }
             "get_board" => {
                 let Target { id } = args(input)?;
                 let board = self.app.get_board(&actor, &id).await?;
+                let diagnostics = analyze_board(&board);
+                let mut response = json!({
+                    "board": board,
+                    "url": format!("{}/b/{id}", self.app.settings.origin),
+                });
 
-                Ok(
-                    json!({"board":board, "url":format!("{}/b/{id}", self.app.settings.origin)}),
-                )
+                if !diagnostics.estimated_heights.is_empty() {
+                    response["estimated_heights"] = json!(diagnostics.estimated_heights);
+                }
+                if !diagnostics.warnings.is_empty() {
+                    response["layout_warnings"] = json!(diagnostics.warnings);
+                }
+
+                Ok(ToolOutput::Json(response))
             }
             "get_item" => {
                 let Target { id } = args(input)?;
                 let (item, backlinks) = self.app.inspect(&actor, &id).await?;
 
-                item_result(item, backlinks)
+                item_result(item, backlinks).map(ToolOutput::Json)
             }
             "get_history" => {
                 let Target { id } = args(input)?;
 
-                Ok(json!({"revisions":self.app.history(&actor, &id).await?}))
+                Ok(ToolOutput::Json(
+                    json!({"revisions":self.app.history(&actor, &id).await?}),
+                ))
             }
-            "create_item" => self.create(args(input)?).await,
+            "create_item" => self
+                .create(args(input)?)
+                .await
+                .map(ToolOutput::Json),
             "apply_changes" => {
                 let changes: Changes = args(input)?;
+                let board_id = changes.board_id.clone();
                 let version = self.app.apply(&actor, changes).await?;
+                let board = self.app.get_board(&actor, &board_id).await?;
+                let diagnostics = analyze_board(&board);
+                let mut response = json!({"version": version});
 
-                Ok(json!({"version":version}))
+                if !diagnostics.estimated_heights.is_empty() {
+                    response["estimated_heights"] = json!(diagnostics.estimated_heights);
+                }
+                if !diagnostics.warnings.is_empty() {
+                    response["layout_warnings"] = json!(diagnostics.warnings);
+                }
+
+                Ok(ToolOutput::Json(response))
             }
             "update_item" => {
                 let update: Update = args(input)?;
@@ -356,7 +467,9 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"item":item}))
+                Ok(ToolOutput::Json(
+                    json!({"item":item}),
+                ))
             }
             "set_note_resolved" => {
                 let edit: ResolveNote = args(input)?;
@@ -385,13 +498,13 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({
+                Ok(ToolOutput::Json(json!({
                     "id": saved.id,
                     "version": saved.version,
                     "note_id": edit.note_id,
                     "resolved": edit.resolved,
                     "open_actions": saved.open_actions,
-                }))
+                })))
             }
             "restore_revision" => {
                 let restore: Restore = args(input)?;
@@ -405,7 +518,9 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({"restored":restore.id}))
+                Ok(ToolOutput::Json(
+                    json!({"restored":restore.id}),
+                ))
             }
             "create_asset_upload" => {
                 let request: CreateUpload = args(input)?;
@@ -419,7 +534,7 @@ impl Mind {
                     )
                     .await?;
 
-                Ok(json!({
+                Ok(ToolOutput::Json(json!({
                     "asset_id": upload.asset_id,
                     "upload_url": format!("{}/mcp/uploads/{}", self.app.settings.origin, upload.token),
                     "method": "PUT",
@@ -427,7 +542,7 @@ impl Mind {
                     "max_bytes": mind_application::MAX_UPLOAD,
                     "expires_at": upload.expires_at,
                     "uri": format!("mind://asset/{}", upload.asset_id),
-                }))
+                })))
             }
             "upload_asset" => {
                 let upload: Upload = args(input)?;
@@ -458,12 +573,203 @@ impl Mind {
                     .upload(&actor, workspace, &name, data)
                     .await?;
 
-                Ok(
+                Ok(ToolOutput::Json(
                     json!({"asset_id":asset.id, "media_type":asset.media_type, "uri":format!("mind://asset/{}",asset.id)}),
-                )
+                ))
             }
             _ => Err(Error::Forbidden),
         }
+    }
+
+    async fn load_embedded_image(
+        &self,
+        asset_id: &str,
+        remaining_bytes: &mut usize,
+    ) -> Option<EmbeddedImage> {
+        if asset_id.is_empty() || *remaining_bytes == 0 {
+            return None;
+        }
+        let Ok((asset, data)) = self.app.download(&self.actor(), asset_id).await else {
+            return None;
+        };
+        if !is_supported_raster_mime(&asset.media_type) || data.len() > *remaining_bytes {
+            return None;
+        }
+        *remaining_bytes -= data.len();
+        Some(EmbeddedImage {
+            media_type: asset.media_type,
+            base64: STANDARD.encode(data),
+        })
+    }
+
+    async fn render_board(&self, request: RenderBoard) -> Result<RenderOutput> {
+        let theme = Theme::parse(request.theme.as_deref())?;
+        if let Some(w) = request.width
+            && !(MIN_RENDER_DIM..=MAX_RENDER_DIM).contains(&w)
+        {
+            return Err(Error::Invalid(
+                "Use an image width between 240 and 2400 pixels",
+            ));
+        }
+
+        let actor = self.actor();
+        let (board, previews) = self
+            .app
+            .canvas(&actor, &request.board_id)
+            .await?;
+
+        if let Some(ref target_frame) = request.frame_id {
+            let exists =
+                board.layout.placements.values().any(|place| {
+                    place.item_id == *target_frame || place.id == *target_frame
+                });
+            if !exists {
+                return Err(Error::NotFound);
+            }
+        }
+
+        let mut images = HashMap::new();
+        let mut remaining_bytes = MAX_EMBEDDED_IMAGE_BYTES;
+        for item in &board.items {
+            if images.len() >= MAX_EMBEDDED_IMAGES {
+                break;
+            }
+            if item.kind == "image"
+                && !item.asset_id.is_empty()
+                && !images.contains_key(&item.asset_id)
+                && let Some(img) = self
+                    .load_embedded_image(
+                        &item.asset_id,
+                        &mut remaining_bytes,
+                    )
+                    .await
+            {
+                images.insert(item.asset_id.clone(), img);
+            }
+        }
+
+        let input = BoardRenderInput {
+            board,
+            previews,
+            images,
+            frame_id: request.frame_id,
+            tab_selections: request.tab_selections,
+            width: request.width,
+            theme,
+            show_diagnostics: request.show_diagnostics,
+        };
+
+        tokio::task::spawn_blocking(move || render_board_sync(input))
+            .await
+            .map_err(Error::internal)?
+    }
+
+    async fn render_item(&self, request: RenderItem) -> Result<RenderOutput> {
+        let theme = Theme::parse(request.theme.as_deref())?;
+        if let Some(w) = request.output_width
+            && !(MIN_RENDER_DIM..=MAX_RENDER_DIM).contains(&w)
+        {
+            return Err(Error::Invalid(
+                "Use an image width between 240 and 2400 pixels",
+            ));
+        }
+        for dim in [request.width, request.height]
+            .into_iter()
+            .flatten()
+        {
+            if !dim.is_finite() || !(24.0..=2000.0).contains(&dim) {
+                return Err(Error::Invalid(
+                    "Use card dimensions between 24 and 2000 pixels",
+                ));
+            }
+        }
+        if request.placement_id.is_some() && request.board_id.is_none() {
+            return Err(Error::Invalid(
+                "Supply board_id with placement_id",
+            ));
+        }
+
+        let actor = self.actor();
+        let (item, _) = self.app.inspect(&actor, &request.id).await?;
+        let mut preview = None;
+        let mut placement: Option<Placement> = None;
+
+        if let Some(board_id) = request.board_id.as_deref() {
+            let (board, mut previews) = self.app.canvas(&actor, board_id).await?;
+            preview = previews.remove(&item.id);
+            placement = if let Some(ref pid) = request.placement_id {
+                let found = board
+                    .layout
+                    .placements
+                    .get(pid)
+                    .filter(|p| p.item_id == item.id)
+                    .cloned()
+                    .ok_or(Error::NotFound)?;
+                Some(found)
+            } else {
+                board
+                    .layout
+                    .placements
+                    .values()
+                    .find(|p| p.item_id == item.id)
+                    .cloned()
+            };
+        }
+
+        if item.kind == "collection" && preview.is_none() {
+            let (visible_items, _) = self.app.collection(&actor, &item.id).await?;
+            let entries = visible_items
+                .iter()
+                .take(4)
+                .map(|entry| CollectionEntry {
+                    id: entry.id.clone(),
+                    kind: entry.kind.clone(),
+                    label: entry.content.title.clone(),
+                    color: entry.content.color.clone(),
+                })
+                .collect();
+            preview = Some(CollectionPreview {
+                count: visible_items.len() as u32,
+                entries,
+            });
+        }
+
+        let mut remaining_bytes = MAX_EMBEDDED_IMAGE_BYTES;
+        let image = if item.kind == "image" && !item.asset_id.is_empty() {
+            self.load_embedded_image(
+                &item.asset_id,
+                &mut remaining_bytes,
+            )
+            .await
+        } else {
+            None
+        };
+
+        let width = request
+            .width
+            .or_else(|| placement.as_ref().map(|p| p.width));
+        let height = request
+            .height
+            .or_else(|| placement.as_ref().map(|p| p.height));
+        let auto_height = request
+            .auto_height
+            .or_else(|| placement.as_ref().map(|p| p.auto_height))
+            .unwrap_or(false);
+
+        let input = ItemRenderInput {
+            item,
+            preview,
+            image,
+            width,
+            height,
+            auto_height,
+            output_width: request.output_width,
+            theme,
+        };
+
+        tokio::task::spawn_blocking(move || render_item_sync(input))
+            .await
+            .map_err(Error::internal)?
     }
 
     async fn create(&self, value: Create) -> Result<Value> {
@@ -511,11 +817,29 @@ impl Mind {
             ));
         }
 
-        let (width, height) = crate::catalog::dimensions(&item.kind, &item.content);
+        let width = value
+            .width
+            .unwrap_or_else(|| default_width(&item.kind, &item.content));
+        let height = value.height.unwrap_or_else(|| {
+            estimate_height(
+                &item.kind,
+                &item.content,
+                item.master.is_some(),
+                width,
+                value.auto_height,
+            )
+            .ceil()
+        });
         let group = value
             .group_id
             .as_ref()
             .and_then(|id| board.layout.placements.get(id));
+        let group_item = group.and_then(|place| {
+            board
+                .items
+                .iter()
+                .find(|entry| entry.id == place.item_id)
+        });
         let tab_id = value.tab_id.unwrap_or_default();
         let (x, y) = if let Some(panel) = group.filter(|place| !place.tabs.is_empty()) {
             let below = board
@@ -523,10 +847,43 @@ impl Mind {
                 .placements
                 .values()
                 .filter(|place| place.group_id == panel.id && place.tab_id == tab_id)
-                .map(|place| place.y + place.height + 16.)
+                .map(|place| {
+                    let h = board
+                        .items
+                        .iter()
+                        .find(|entry| entry.id == place.item_id)
+                        .map(|entry| effective_rect(place, entry).height)
+                        .unwrap_or(place.height);
+                    place.y + h + 16.
+                })
                 .fold(panel.y + 64., f64::max);
 
             (panel.x + 16., below)
+        } else if let Some(frame) = group.filter(|_| {
+            group_item.is_some_and(|entry| {
+                matches!(
+                    entry.kind.as_str(),
+                    "frame" | "column"
+                )
+            })
+        }) {
+            let below = board
+                .layout
+                .placements
+                .values()
+                .filter(|place| place.group_id == frame.id)
+                .map(|place| {
+                    let h = board
+                        .items
+                        .iter()
+                        .find(|entry| entry.id == place.item_id)
+                        .map(|entry| effective_rect(place, entry).height)
+                        .unwrap_or(place.height);
+                    place.y + h + 16.
+                })
+                .fold(frame.y + 56., f64::max);
+
+            (frame.x + 20., below)
         } else {
             (x, y)
         };
@@ -539,14 +896,15 @@ impl Mind {
             item_id: item.id.clone(),
             x: value.x.unwrap_or(x),
             y: value.y.unwrap_or(y),
-            width: value.width.unwrap_or(width),
-            height: value.height.unwrap_or(height),
+            width,
+            height,
             auto_height: value.auto_height,
             group_id: value.group_id.unwrap_or_default(),
             tabs: value.tabs,
             tab_id,
             layer: if backdrop { -1 } else { 0 },
         };
+        let board_id = value.board_id.clone();
         let change = Changes {
             operation_id,
             board_id: value.board_id,
@@ -555,7 +913,47 @@ impl Mind {
             ..Default::default()
         };
         let version = self.app.apply(&self.actor(), change).await?;
+        let updated = self
+            .app
+            .get_board(&self.actor(), &board_id)
+            .await?;
+        let diagnostics = analyze_board(&updated);
 
-        Ok(json!({"item_id":item_id, "placement_id":placement_id, "version":version}))
+        let mut response = json!({
+            "item_id": item_id,
+            "placement_id": placement_id,
+            "version": version,
+        });
+
+        if let Some(saved_place) = updated.layout.placements.get(&placement_id)
+            && let Some(saved_item) = updated
+                .items
+                .iter()
+                .find(|entry| entry.id == saved_place.item_id)
+        {
+            response["placement"] = json!({
+                "x": saved_place.x,
+                "y": saved_place.y,
+                "width": saved_place.width,
+                "height": saved_place.height,
+                "estimated_height": estimated_item_height(saved_place, saved_item),
+            });
+        }
+
+        let warnings: Vec<_> = diagnostics
+            .warnings
+            .into_iter()
+            .filter(|warning| {
+                warning
+                    .placements
+                    .iter()
+                    .any(|id| id == &placement_id)
+            })
+            .collect();
+        if !warnings.is_empty() {
+            response["layout_warnings"] = json!(warnings);
+        }
+
+        Ok(response)
     }
 }

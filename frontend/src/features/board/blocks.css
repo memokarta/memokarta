@@ -30,7 +30,7 @@
 }
 .card-face:is([data-display='compact'], [data-display='summary']) {
   padding: 15px 17px;
-  justify-content: space-between;
+  gap: 10px;
 }
 
 .card-face[data-display]:not([data-color='paper'], [data-color='ink']) :is(.block-source, .block-summary) {
@@ -106,7 +106,12 @@
 }
 
 .block-footer {
+  margin-top: auto;
   justify-content: space-between;
+}
+
+.block-footer + .master-link {
+  margin-top: 0;
 }
 
 .block-footer > .block-source {
@@ -212,7 +217,8 @@ a.block-action:hover {
   background: var(--wash);
 }
 
-.react-flow__node-card .react-flow__handle.edge-port {
+.react-flow__node-card .react-flow__handle.edge-port,
+.react-flow__node-card .react-flow__handle.auto-port {
   min-width: 0;
   min-height: 0;
   border: 0;

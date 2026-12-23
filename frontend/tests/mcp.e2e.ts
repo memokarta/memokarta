@@ -238,6 +238,8 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     'get_item',
     'get_workspace',
     'list_blocks',
+    'render_board',
+    'render_item',
     'restore_revision',
     'search',
     'set_note_resolved',
