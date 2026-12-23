@@ -1,4 +1,5 @@
 mod catalog;
+mod changes;
 mod events;
 mod fetch;
 mod handler;

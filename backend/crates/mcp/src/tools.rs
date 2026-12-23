@@ -151,7 +151,19 @@ fn tool<T: JsonSchema + 'static>(name: &'static str, description: &'static str) 
 }
 
 fn args<T: DeserializeOwned>(input: Value) -> Result<T> {
-    serde_json::from_value(input).map_err(|_| Error::Invalid("Invalid tool arguments"))
+    serde_path_to_error::deserialize(input).map_err(|err| {
+        let path = err.path().to_string();
+        let inner = err.into_inner();
+        if path.is_empty() || path == "." {
+            Error::validation(format!(
+                "Invalid tool arguments: {inner}"
+            ))
+        } else {
+            Error::validation(format!(
+                "Invalid tool arguments at {path}: {inner}"
+            ))
+        }
+    })
 }
 
 pub(crate) fn item_result(item: Item, backlinks: Vec<Item>) -> Result<Value> {
@@ -223,9 +235,9 @@ impl Mind {
                     "create_item",
                     "Place a new item. See list_blocks for layouts, sizing, and connector rules. Omit coordinates to place beside existing items (or inside group_id). Omit height for a content-aware estimate. Returns placement geometry and any layout_warnings.",
                 ),
-                tool::<Changes>(
+                tool::<crate::changes::McpChanges>(
                     "apply_changes",
-                    "Atomically place, move, remove and connect cards. Supply board_id, a stable operation_id UUID and UUIDs for new items, placements and edges. Edges connect placement IDs (left-to-right by default; cover/offset ports stay Right->Left). Removing placements keeps items. Returns version and any layout_warnings.",
+                    "Atomically create, place, move, remove, and connect cards on a board. Prefer small incremental batches (~10-15 items or one frame/section per call) so work stays fast and easy to retry. You can omit operation_id, place[].id, and connect[].id (server-generated) or use short local symbolic refs like \"$frame_ux\" / \"$card_1\" across create[], place[], connect[], and navigation rows; resolved UUIDs are returned in id_map. Target frames/items referenced by frame_id, item_id, or board_id must already exist or be created in the same batch (create frames first before navigation blocks). Edges connect placement IDs (left-to-right by default; cover/offset ports stay Right->Left). Removing placements keeps items. Returns version, operation_id, id_map (when $refs are used), and any layout_warnings.",
                 ),
                 tool::<Update>(
                     "update_item",
@@ -246,11 +258,11 @@ impl Mind {
             available.extend([
                 tool::<CreateUpload>(
                     "create_asset_upload",
-                    "Create a short-lived, single-use HTTP PUT upload URL for a local file up to 16 MB. Prefer this over base64 in upload_asset so file bytes do not pass through the model. PUT the raw file bytes to upload_url, then use asset_id with create_item.",
+                    "PREFERRED for local images/files up to 16 MB: create a short-lived, single-use HTTP PUT upload URL so raw file bytes do not pass through the model. PUT the file to upload_url, then pass asset_id to create_item or apply_changes.",
                 ),
                 tool::<Upload>(
                     "upload_asset",
-                    "Upload a file up to 16 MB from a public HTTPS url or fallback base64. For local files, prefer create_asset_upload so binary bytes stay out of model context. Use the resulting asset_id when creating an image or file.",
+                    "Upload a file up to 16 MB from a public HTTPS url, or as a last-resort base64 fallback for tiny payloads. For local images/files, ALWAYS prefer create_asset_upload so binary bytes stay out of model context. Use the resulting asset_id when creating an image or file.",
                 ),
             ]);
         }
@@ -391,13 +403,21 @@ impl Mind {
                 .await
                 .map(ToolOutput::Json),
             "apply_changes" => {
-                let changes: Changes = args(input)?;
-                let board_id = changes.board_id.clone();
-                let version = self.app.apply(&actor, changes).await?;
+                let raw: crate::changes::McpChanges = args(input)?;
+                let resolved = crate::changes::resolve(raw)?;
+                let board_id = resolved.changes.board_id.clone();
+                let operation_id = resolved.changes.operation_id.clone();
+                let version = self.app.apply(&actor, resolved.changes).await?;
                 let board = self.app.get_board(&actor, &board_id).await?;
                 let diagnostics = analyze_board(&board);
-                let mut response = json!({"version": version});
+                let mut response = json!({
+                    "version": version,
+                    "operation_id": operation_id,
+                });
 
+                if !resolved.id_map.is_empty() {
+                    response["id_map"] = json!(resolved.id_map);
+                }
                 if !diagnostics.estimated_heights.is_empty() {
                     response["estimated_heights"] = json!(diagnostics.estimated_heights);
                 }
