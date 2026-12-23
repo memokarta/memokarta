@@ -39,12 +39,12 @@ jobs:
         run: |
           pnpm lint:proto
           pnpm generate
+          pnpm --filter @mind/web exec vitest run
 
           pids=()
           pnpm audit & pids+=($!)
           pnpm --filter @mind/web exec tsc --noEmit & pids+=($!)
           pnpm --filter @mind/web exec eslint . & pids+=($!)
-          pnpm --filter @mind/web exec vitest run & pids+=($!)
           pnpm --filter @mind/web exec vite build & pids+=($!)
 
           status=0
