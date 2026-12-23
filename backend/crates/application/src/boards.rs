@@ -244,6 +244,12 @@ impl App {
             ));
         }
 
+        if query.offset > 10_000 {
+            return Err(Error::Invalid(
+                "Search offset is too large",
+            ));
+        }
+
         let mut store = self.db.begin().await?;
 
         authorize(
