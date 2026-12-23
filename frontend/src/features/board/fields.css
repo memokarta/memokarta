@@ -5,7 +5,8 @@
   gap: 10px;
 }
 
-.card-face[data-display='composed'] p {
+.card-face[data-display='composed'] > p,
+.card-face[data-display='composed'] .md-content {
   font-size: 13px;
   line-height: 1.5;
   letter-spacing: 0;
@@ -364,6 +365,10 @@
   overflow: visible;
   overflow-wrap: anywhere;
   -webkit-line-clamp: unset;
+}
+
+.card-face[data-auto-height] .md-content {
+  white-space: normal;
 }
 
 .card-face[data-auto-height] .block-source > span {

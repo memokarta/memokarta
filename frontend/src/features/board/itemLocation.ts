@@ -42,7 +42,9 @@ export function useItemHref() {
         return notes ? `${prefix}item=${encoded}&notes=1` : `${prefix}item=${encoded}`
       }
 
-      return '?' + itemParams(new URLSearchParams(window.location.search), id, notes)
+      const search = typeof window !== 'undefined' ? window.location.search : ''
+
+      return '?' + itemParams(new URLSearchParams(search), id, notes)
     },
     [provided],
   )

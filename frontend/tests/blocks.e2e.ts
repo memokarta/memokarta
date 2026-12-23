@@ -444,3 +444,99 @@ test('double-clicking a linked title or cover keeps the inspector open and prese
 
   expect(reloads).toEqual([])
 })
+
+test('render inline and block markdown on canvas cards and in the inspector', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()!
+  const cardId = randomUUID()
+
+  await rpc(page, 'BoardService/ApplyChanges', {
+    boardId,
+    operationId: randomUUID(),
+    create: [
+      {
+        kind: 'record',
+        id: cardId,
+        content: {
+          title: 'Search Index',
+          text: [
+            '- **Source:** table `viewed_courses` ([PRD-110](https://example.org/PRD-110))',
+            '- Up to **5 parallel `GET`** requests with <kbd>Esc</kbd>',
+            '',
+            '| Metric | Target |',
+            '| --- | --- |',
+            '| p95 | 120ms |',
+          ].join('\n'),
+          fields: [
+            {
+              name: 'Status',
+              kind: 'status',
+              value: 'Needs reindex',
+              tone: 'red',
+            },
+          ],
+        },
+      },
+    ],
+    place: [
+      {
+        id: randomUUID(),
+        itemId: cardId,
+        x: 120,
+        y: 120,
+        width: 340,
+        height: 200,
+        autoHeight: true,
+      },
+    ],
+  })
+
+  await page.reload()
+
+  const card = page.locator('.kind-record')
+
+  await expect(card.locator('.md-content ul li')).toHaveCount(2)
+  await expect(card.locator('strong')).toHaveText([
+    'Source:',
+    '5 parallel GET',
+  ])
+  await expect(card.locator('code.md-code')).toHaveText([
+    'viewed_courses',
+    'GET',
+  ])
+  await expect(card.locator('a.md-link')).toHaveText('PRD-110')
+  await expect(card.locator('a.md-link')).toHaveAttribute(
+    'href',
+    'https://example.org/PRD-110',
+  )
+  await expect(card.locator('kbd')).toHaveText('Esc')
+  await expect(card.locator('table th')).toHaveText(['Metric', 'Target'])
+  await expect(card.locator('table td')).toHaveText(['p95', '120ms'])
+  await expect(card).not.toContainText('**Source:**')
+
+  await card.locator('.block-title').click()
+
+  const prose = page.locator('.card-prose')
+
+  await expect(prose.locator('strong')).toHaveText([
+    'Source:',
+    '5 parallel GET',
+  ])
+  await expect(prose.locator('code.md-code')).toHaveText([
+    'viewed_courses',
+    'GET',
+  ])
+  await expect(prose.locator('a.md-link')).toHaveAttribute(
+    'href',
+    'https://example.org/PRD-110',
+  )
+
+  await button(page, 'Edit').click()
+  await expect(page.getByLabel('Card text')).toBeVisible()
+  await button(page, 'Preview').click()
+  await expect(prose).toBeVisible()
+})

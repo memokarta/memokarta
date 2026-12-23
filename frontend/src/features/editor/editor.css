@@ -288,6 +288,12 @@
   cursor: text;
 }
 
+.card-prose .md-content {
+  white-space: normal;
+  min-width: 0;
+  flex: 1;
+}
+
 .card-layout {
   display: grid;
   min-width: 0;

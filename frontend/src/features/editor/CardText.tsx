@@ -3,6 +3,7 @@ import { Shimmer } from '@/components/Shimmer'
 import { CodeBlockView } from './CodeBlockView'
 import { parseFencedBlocks, type ProseLine } from './fences'
 import { LineButton, useLineNotes } from './LineNotes'
+import { hasMultiLineGfm, MarkdownView } from './markdown'
 
 const TextComparison = lazy(() => import('./TextComparison'))
 
@@ -11,11 +12,13 @@ function ProseSegment({
   trimStart,
   trimEnd,
   onEdit,
+  share,
 }: {
   lines: ProseLine[]
   trimStart: boolean
   trimEnd: boolean
   onEdit?: () => void
+  share?: string
 }) {
   const view = useLineNotes()
 
@@ -29,17 +32,30 @@ function ProseSegment({
   let start = 0
   let end = lines.length
 
-  if (trimStart && start < end && !lines[start].text && !keepBlank(lines[start])) {
+  if (
+    trimStart &&
+    start < end &&
+    !lines[start].text &&
+    !keepBlank(lines[start])
+  ) {
     start++
   }
 
-  if (trimEnd && end > start && !lines[end - 1].text && !keepBlank(lines[end - 1])) {
+  if (
+    trimEnd &&
+    end > start &&
+    !lines[end - 1].text &&
+    !keepBlank(lines[end - 1])
+  ) {
     end--
   }
 
   const visible = lines.slice(start, end)
 
   if (!visible.length) return null
+
+  const combined = visible.map((entry) => entry.text).join('\n')
+  const multiLineGfm = !view || hasMultiLineGfm(combined)
 
   return (
     <div
@@ -48,17 +64,34 @@ function ProseSegment({
       onClick={(event) => {
         if (!onEdit) return
         if (window.getSelection()?.toString()) return
-        if ((event.target as Element).closest('button, a')) return
+        if ((event.target as Element).closest('button, a, summary, details')) {
+          return
+        }
 
         onEdit()
       }}
     >
-      {visible.map(({ line, text }) => (
-        <div className="note-line" key={line}>
-          <LineButton target="text" line={line} quote={text} />
-          <span>{text || '\u200b'}</span>
+      {multiLineGfm ? (
+        <div className="note-line">
+          <LineButton
+            target="text"
+            line={visible[0].line}
+            quote={visible[0].text}
+          />
+          <MarkdownView text={combined} share={share} />
         </div>
-      ))}
+      ) : (
+        visible.map(({ line, text }) => (
+          <div className="note-line" key={line}>
+            <LineButton target="text" line={line} quote={text} />
+            {text.trim() ? (
+              <MarkdownView text={text} share={share} />
+            ) : (
+              <span>{'\u200b'}</span>
+            )}
+          </div>
+        ))
+      )}
     </div>
   )
 }
@@ -66,9 +99,11 @@ function ProseSegment({
 export function CardText({
   value,
   onEdit,
+  share,
 }: {
   value: string
   onEdit?: () => void
+  share?: string
 }) {
   const blocks = useMemo(() => parseFencedBlocks(value), [value])
 
@@ -83,6 +118,7 @@ export function CardText({
               trimStart={index > 0}
               trimEnd={index < blocks.length - 1}
               onEdit={onEdit}
+              share={share}
             />
           )
         }
