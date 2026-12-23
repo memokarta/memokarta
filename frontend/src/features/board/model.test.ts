@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BoardSchema } from '@/gen/mind/v1/board_pb'
-import { inverse, makeCard } from './model'
+import { defaultTool, inverse, makeCard } from './model'
 
 describe('board history', () => {
   it('restores connections and group membership on undo', () => {
@@ -25,5 +25,29 @@ describe('board history', () => {
     expect(undo.remove).toEqual([place.id])
     expect(undo.create).toBeUndefined()
     expect(place.itemId).toBe(card.id)
+  })
+})
+
+describe('defaultTool', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults to select on desktop viewports', () => {
+    vi.stubGlobal('window', {
+      matchMedia: () => ({ matches: false }),
+    })
+
+    expect(defaultTool()).toBe('select')
+  })
+
+  it('defaults to hand on mobile viewports or coarse pointers', () => {
+    vi.stubGlobal('window', {
+      matchMedia: (query: string) => ({
+        matches: query.includes('max-width: 719px') && query.includes('pointer: coarse'),
+      }),
+    })
+
+    expect(defaultTool()).toBe('hand')
   })
 })

@@ -13,6 +13,7 @@ import {
   boardFit,
   bounds,
   contains,
+  defaultTool,
   makeCard,
   shortcutKind,
   vacantSpot,
@@ -112,7 +113,7 @@ export function useCanvas(source: Board, actions: Owner) {
   const [params, setParams] = useSearchParams()
   const history = useChanges(board)
   const { toggle, update } = useCardEdits(board.board!.id)
-  const [tool, setTool] = useState<Tool>('select')
+  const [tool, setTool] = useState<Tool>(defaultTool)
   const [snap, setSnap] = useState(true)
   const [shortcutsOpen, showShortcuts] = useState(false)
   const [ids, select] = useState<string[]>([])
@@ -936,7 +937,7 @@ export function useCanvas(source: Board, actions: Owner) {
         if (modifier || event.altKey || event.repeat) return
 
         if (key === 'escape') {
-          setTool('select')
+          setTool(defaultTool())
           select([])
           chooseLines([])
         }

@@ -118,6 +118,11 @@ test('phone capture, preferences, rich text and collections', async ({
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
   await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(button(page, 'Перемещение')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.locator('.board-root')).toHaveAttribute('data-tool', 'hand')
   await expect(button(page, 'Заметка')).toBeInViewport()
   await button(page, 'Заметка').click()
 

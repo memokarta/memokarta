@@ -195,6 +195,18 @@ export const kinds = {
 export type Kind = keyof typeof kinds
 export type Tool = 'select' | 'hand' | 'draw' | 'lasso'
 
+export function defaultTool(): Tool {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(max-width: 719px), (pointer: coarse)').matches
+  ) {
+    return 'hand'
+  }
+
+  return 'select'
+}
+
 export const shortcuts: Partial<Record<Kind, string>> = {
   note: 'N',
   document: 'D',
