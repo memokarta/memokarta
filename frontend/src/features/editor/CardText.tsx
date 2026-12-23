@@ -3,8 +3,71 @@ import { Shimmer } from '@/components/Shimmer'
 import { CodeBlockView } from './CodeBlockView'
 import { parseFencedBlocks, type ProseLine } from './fences'
 import { LineButton, useLineNotes } from './LineNotes'
+import { InlineMarkdown, parseMarkdownLine } from './markdown'
 
 const TextComparison = lazy(() => import('./TextComparison'))
+
+function ProseLineContent({ text }: { text: string }) {
+  const parsed = parseMarkdownLine(text)
+
+  switch (parsed.type) {
+    case 'blank':
+      return <span>{'\u200b'}</span>
+    case 'hr':
+      return <hr className="md-hr" />
+    case 'heading':
+      return (
+        <span className="md-heading" data-level={parsed.level}>
+          <InlineMarkdown text={parsed.text} />
+        </span>
+      )
+    case 'blockquote':
+      return (
+        <span className="md-quote-line">
+          <InlineMarkdown text={parsed.text} />
+        </span>
+      )
+    case 'ul':
+      return (
+        <span
+          className="md-list-line"
+          data-task={
+            parsed.checked !== undefined ? String(parsed.checked) : undefined
+          }
+        >
+          {parsed.checked !== undefined ? (
+            <span className="md-task-box" aria-hidden="true">
+              {parsed.checked ? '☑' : '☐'}
+            </span>
+          ) : (
+            <span className="md-bullet" aria-hidden="true">
+              •
+            </span>
+          )}
+          <span>
+            <InlineMarkdown text={parsed.text} />
+          </span>
+        </span>
+      )
+    case 'ol':
+      return (
+        <span className="md-list-line">
+          <span className="md-ol-marker" aria-hidden="true">
+            {parsed.marker}.
+          </span>
+          <span>
+            <InlineMarkdown text={parsed.text} />
+          </span>
+        </span>
+      )
+    case 'text':
+      return (
+        <span>
+          <InlineMarkdown text={parsed.text} />
+        </span>
+      )
+  }
+}
 
 function ProseSegment({
   lines,
@@ -56,7 +119,7 @@ function ProseSegment({
       {visible.map(({ line, text }) => (
         <div className="note-line" key={line}>
           <LineButton target="text" line={line} quote={text} />
-          <span>{text || '\u200b'}</span>
+          <ProseLineContent text={text} />
         </div>
       ))}
     </div>

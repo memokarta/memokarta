@@ -5,7 +5,7 @@ import { ArrowUpRight, Eye } from 'lucide-react'
 import { AssetImage } from '@/components/AssetImage'
 import { Canvas } from '@/features/board/Canvas'
 import { CardText } from '@/features/editor/CardText'
-import { hasFencedBlocks } from '@/features/editor/fences'
+import { hasCardMarkdown } from '@/features/editor/markdown'
 import type { Item } from '@/gen/mind/v1/board_pb'
 import { Mark, Modal } from '@/components/kit'
 import { PageShimmer } from '@/components/Shimmer'
@@ -103,7 +103,7 @@ export function PublicPage() {
               alt={title(preview, t)}
             />
           )}
-          {hasFencedBlocks(preview.content!.text) ? (
+          {hasCardMarkdown(preview.content!.text) ? (
             <CardText value={preview.content!.text} />
           ) : (
             <p className="whitespace-pre-wrap">{preview.content!.text}</p>

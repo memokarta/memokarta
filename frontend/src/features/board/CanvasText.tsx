@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { parseUnifiedDiff } from '../editor/comparison'
 import { hasFencedBlocks, parseFencedBlocks } from '../editor/fences'
+import { MarkdownBlocks } from '../editor/markdown'
 
 function DiffSnippet({ raw, language }: { raw: string; language: string }) {
   const parsed = useMemo(() => parseUnifiedDiff(raw), [raw])
@@ -67,7 +68,7 @@ export function CanvasText({
   )
 
   if (!fenced) {
-    return <p className={className}>{text}</p>
+    return <MarkdownBlocks text={text} className={className} />
   }
 
   return (
@@ -79,7 +80,9 @@ export function CanvasText({
             .join('\n')
             .trim()
 
-          return content ? <p key={'p-' + block.startLine}>{content}</p> : null
+          return content ? (
+            <MarkdownBlocks key={'p-' + block.startLine} text={content} />
+          ) : null
         }
 
         if (block.type === 'code') {

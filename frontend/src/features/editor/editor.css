@@ -288,6 +288,29 @@
   cursor: text;
 }
 
+.card-prose .md-list-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+
+.card-prose .md-bullet,
+.card-prose .md-ol-marker {
+  flex: none;
+  opacity: 0.7;
+}
+
+.card-prose .md-quote-line {
+  display: block;
+  padding-left: 0.75em;
+  border-left: 2.5px solid var(--line-strong);
+  color: var(--subtle);
+}
+
+.card-prose .md-heading {
+  display: block;
+}
+
 .card-layout {
   display: grid;
   min-width: 0;

@@ -18,7 +18,7 @@ import { ActionSnackbar } from '@/lib/notice'
 import { useOfflineWarning } from '@/lib/live'
 import { useText } from '@/lib/locale'
 import { CardText } from './CardText'
-import { hasFencedBlocks } from './fences'
+import { hasCardMarkdown } from './markdown'
 import { NotedText } from './LineNotes'
 import { documentFrom, patchText, synchronize, type SyncStatus } from './crdt'
 
@@ -118,9 +118,9 @@ export function CardBody({
     () => text.toString(),
   )
   const supportsBlocks = !checklist
-  const formatted = supportsBlocks && hasFencedBlocks(value)
+  const formatted = supportsBlocks && hasCardMarkdown(value)
   const [editing, setEditing] = useState(
-    () => editable && (!supportsBlocks || !hasFencedBlocks(text.toString())),
+    () => editable && (!supportsBlocks || !hasCardMarkdown(text.toString())),
   )
   const isEditing = editable && (editing || !supportsBlocks)
 

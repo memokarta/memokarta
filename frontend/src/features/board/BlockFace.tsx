@@ -240,15 +240,12 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
             )}
           </h3>
           {(layout === 'summary' || !compactDetails.length) &&
-            (fields.summary || content.text) &&
-            (fields.summary ? (
-              <p className="block-summary line-clamp-2">{fields.summary}</p>
-            ) : (
+            (fields.summary || content.text) && (
               <CanvasText
-                text={content.text}
+                text={fields.summary || content.text}
                 className="block-summary line-clamp-2"
               />
-            ))}
+            )}
           <InlineFields fields={compactDetails} />
           {hasFooter && (
             <div className="block-footer">

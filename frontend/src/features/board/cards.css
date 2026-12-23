@@ -157,6 +157,96 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.md-content {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.md-content > * + * {
+  margin-top: 0.45em;
+}
+.md-content p {
+  margin: 0;
+}
+.md-content strong,
+.card-prose strong {
+  font-weight: 640;
+}
+.md-code {
+  padding: 0.08em 0.35em;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font: 0.88em/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+.md-link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.md-link:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+.card-face:not([data-color='paper'], [data-color='ink']) .md-link {
+  color: inherit;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.md-list {
+  margin: 0;
+  padding-left: 1.25em;
+  list-style: disc;
+}
+.md-list.md-ordered {
+  list-style: decimal;
+  padding-left: 1.45em;
+}
+.md-list li {
+  overflow-wrap: anywhere;
+}
+.md-list li + li {
+  margin-top: 0.25em;
+}
+.md-list li[data-task] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+  margin-left: -1.25em;
+  list-style: none;
+}
+.md-list li[data-task='true'] > span:last-child,
+.md-list-line[data-task='true'] > span:last-child {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+.md-task-box {
+  flex: none;
+  opacity: 0.78;
+}
+.md-heading {
+  font-weight: 650;
+  line-height: 1.3;
+}
+.md-heading[data-level='1'] {
+  font-size: 1.18em;
+}
+.md-heading[data-level='2'] {
+  font-size: 1.1em;
+}
+.md-heading[data-level='3'],
+.md-heading[data-level='4'] {
+  font-size: 1.02em;
+}
+.md-quote {
+  margin: 0;
+  padding-left: 0.75em;
+  border-left: 2.5px solid color-mix(in srgb, currentColor 28%, transparent);
+  opacity: 0.84;
+}
+.md-hr {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  margin: 0.55em 0;
+}
 .canvas-blocks {
   display: flex;
   flex-direction: column;

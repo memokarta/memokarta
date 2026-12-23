@@ -32,7 +32,7 @@ import type { useLiveText } from './Body'
 import { CardText } from './CardText'
 import { Collection } from './Collection'
 import { NotesPopover } from './CardNotes'
-import { hasFencedBlocks } from './fences'
+import { hasCardMarkdown } from './markdown'
 import { LineNotes, NotedText } from './LineNotes'
 import { useCardNotes } from './useCardNotes'
 import type { InspectorProps, SheetControls } from './Inspector'
@@ -269,7 +269,7 @@ export function ItemSheet({
               />
             </div>
             {item.master && latest.content!.text &&
-              (hasFencedBlocks(latest.content!.text) ? (
+              (hasCardMarkdown(latest.content!.text) ? (
                 <CardText value={latest.content!.text} />
               ) : (
                 <NotedText value={latest.content!.text} />
