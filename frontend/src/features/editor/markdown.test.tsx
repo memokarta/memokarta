@@ -1,12 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import { ItemLocationProvider } from '../board/itemLocation'
 import { hasCardMarkdown, hasMultiLineGfm, MarkdownView } from './markdown'
 
 function render(text: string, share?: string) {
   return renderToStaticMarkup(
     <MemoryRouter>
-      <MarkdownView text={text} share={share} />
+      <ItemLocationProvider>
+        <MarkdownView text={text} share={share} />
+      </ItemLocationProvider>
     </MemoryRouter>,
   )
 }
