@@ -51,21 +51,43 @@ type CardDraft = {
   collectionItemIds?: string[]
 }
 
+function createHeightPatcher() {
+  const cache = new WeakMap<Placement, { height: number; place: Placement }>()
+
+  return (source: Board, heights?: Map<string, number>) => {
+    if (!heights || !heights.size) return source
+
+    let changed = false
+    const placements = source.placements.map((place) => {
+      const height = place.autoHeight ? heights.get(place.id) : undefined
+
+      if (!height || height === place.height) return place
+
+      changed = true
+      const cached = cache.get(place)
+
+      if (cached && cached.height === height) return cached.place
+
+      const next = { ...place, height }
+
+      cache.set(place, { height, place: next })
+
+      return next
+    })
+
+    return changed ? { ...source, placements } : source
+  }
+}
+
 export function useCanvas(source: Board, actions: Owner) {
   // React Flow measures wrapped cards with its existing ResizeObserver.
   // Font metrics are local to the viewer, so never save a resize on every observation.
   const [heights, setHeights] = useState<Map<string, number>>()
-  const board = useMemo(() => {
-    if (!heights) return source
-
-    const placements = source.placements.map((place) => {
-      const height = place.autoHeight && heights.get(place.id)
-
-      return height && height !== place.height ? { ...place, height } : place
-    })
-
-    return { ...source, placements }
-  }, [source, heights])
+  const patchHeights = useMemo(() => createHeightPatcher(), [])
+  const board = useMemo(
+    () => patchHeights(source, heights),
+    [patchHeights, source, heights],
+  )
 
   const flow = useReactFlow<CanvasNode>()
   const t = useText()
@@ -511,6 +533,17 @@ export function useCanvas(source: Board, actions: Owner) {
       const updates = measured
 
       setHeights((previous) => {
+        let changed = false
+
+        for (const [id, height] of updates) {
+          if (previous?.get(id) !== height) {
+            changed = true
+            break
+          }
+        }
+
+        if (!changed) return previous
+
         const next = new Map(previous)
 
         for (const [id, height] of updates) next.set(id, height)

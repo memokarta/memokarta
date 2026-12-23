@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import type { Item, Placement } from '@/gen/mind/v1/board_pb'
 import { cardHandles, type CardNode } from './Card'
+import { intersectsRect, type WorldRect } from './CanvasDots'
 import { coverGeometry, displayOf, type AutoPort, type Port } from './blocks'
 import { selectedTab } from './tabView'
 import { defaultLayer, inlineField } from './model'
@@ -17,12 +18,12 @@ type View = {
   editing?: CardNode['data']['editing']
   ports?: Port[]
   autoPorts?: AutoPort[]
-  measured?: boolean
   maxHeight?: number
   currentTab?: string
   members?: string
   highlight?: string
   share?: string
+  hidden?: boolean
   delta?: Partial<Placement>
 }
 
@@ -32,7 +33,16 @@ function nodeFactory(current: () => Actions) {
   const saved = new WeakMap<Placement, CardNode>()
 
   return (view: View): CardNode => {
-    const { place, item, editable, share, editing, highlight, selected } = view
+    const {
+      place,
+      item,
+      editable,
+      share,
+      editing,
+      highlight,
+      selected,
+      hidden = false,
+    } = view
     const { x, y, width, height } = view.delta
       ? { ...place, ...view.delta }
       : place
@@ -49,15 +59,24 @@ function nodeFactory(current: () => Actions) {
       prior.maxHeight === view.maxHeight &&
       prior.currentTab === view.currentTab &&
       prior.members === view.members
-    const measured = !place.autoHeight || view.measured
-    const sameSize = previous?.width === width &&
-      previous.measured?.height === (measured ? height : undefined)
+    const sameSize =
+      previous?.width === width && previous.measured?.height === height
+    const className =
+      editing && place.autoHeight
+        ? 'is-editing is-auto-height'
+        : editing
+          ? 'is-editing'
+          : place.autoHeight
+            ? 'is-auto-height'
+            : undefined
 
     if (
       previous &&
       sameData &&
       sameSize &&
+      previous.className === className &&
       previous.selected === selected &&
+      Boolean(previous.hidden) === hidden &&
       previous.position.x === x &&
       previous.position.y === y
     ) {
@@ -82,11 +101,13 @@ function nodeFactory(current: () => Actions) {
     const node: CardNode = {
       id: place.id,
       type: 'card',
+      className,
       position: { x, y },
       width,
       height: place.autoHeight ? undefined : height,
-      // Wait for the browser to measure auto-height nodes before the initial fit.
-      measured: measured ? { width, height } : { width },
+      // Provide initial bounds so viewport culling and fitView work immediately
+      // while ResizeObserver refines auto-height cards once they enter view.
+      measured: { width, height },
       handles: reuseHandles
         ? previous.handles
         : cardHandles(
@@ -100,6 +121,7 @@ function nodeFactory(current: () => Actions) {
       zIndex: place.layer || defaultLayer(item.kind),
       ariaLabel: item.content?.title || item.kind,
       selected,
+      hidden,
       data: sameData && prior.cover === cover
         ? prior
         : {
@@ -166,6 +188,7 @@ export function useCardNodes({
   highlights,
   ports,
   autoPorts,
+  visibleRegion,
   editable,
   share,
 }: Actions & {
@@ -173,12 +196,13 @@ export function useCardNodes({
   highlights: Map<string, string>
   ports: Map<string, Port[]>
   autoPorts: Map<string, AutoPort[]>
+  visibleRegion?: WorldRect
   editable: boolean
   share?: string
 }) {
   const current = useCurrentActions({ canvas, open })
   const node = useMemo(() => nodeFactory(current), [current])
-  const { items, active, moving, editing, members, tabs, heights, places } = canvas
+  const { items, active, moving, editing, members, tabs, places } = canvas
 
   return useMemo(() => {
     const nodes: CardNode[] = []
@@ -189,6 +213,18 @@ export function useCardNodes({
       if (!item) continue
 
       const panel = place.tabId && places.get(place.groupId)
+      const delta = moving[place.id]
+      const x = delta?.x ?? place.x
+      const y = delta?.y ?? place.y
+      const width = delta?.width ?? place.width
+      const height = delta?.height ?? place.height
+      const isEditing = editable && editing === place.id
+      const hidden = Boolean(
+        visibleRegion &&
+          !isEditing &&
+          !delta &&
+          !intersectsRect(x, y, width, height, visibleRegion),
+      )
 
       nodes.push(
         node({
@@ -197,20 +233,17 @@ export function useCardNodes({
           editable,
           share,
           selected: active.has(place.id),
-          editing:
-            editable && editing === place.id
-              ? inlineField(item.kind)
-              : undefined,
+          hidden,
+          editing: isEditing ? inlineField(item.kind) : undefined,
           highlight: highlights.get(place.id),
           ports: ports.get(place.id),
           autoPorts: autoPorts.get(place.id),
           currentTab: place.tabs.length ? selectedTab(place, tabs) : undefined,
           members: members.get(place.id),
-          measured: heights?.has(place.id),
           maxHeight: place.autoHeight && panel
             ? Math.max(24, panel.y + panel.height - place.y - 8)
             : undefined,
-          delta: moving[place.id],
+          delta,
         }),
       )
     }
@@ -226,9 +259,9 @@ export function useCardNodes({
     highlights,
     ports,
     autoPorts,
+    visibleRegion,
     members,
     tabs,
-    heights,
     places,
     share,
     node,

@@ -508,6 +508,7 @@ export const Card = memo(function Card({
 }: NodeProps<CardNode>) {
   const t = useText()
   const { item, place, editable } = data
+  const [fresh] = useState(() => item.version === 0)
   const display = data.editing ? undefined : displayOf(item)
   const showControls = selected && editable && !data.editing
   const onResizeEnd = useCallback<OnResizeEnd>(
@@ -517,8 +518,8 @@ export const Card = memo(function Card({
 
   return (
     <>
-      {place.autoHeight ? (
-        showControls && (['left', 'right'] as const).map((position) => (
+      {showControls && (place.autoHeight ? (
+        (['left', 'right'] as const).map((position) => (
           <NodeResizeControl
             key={position}
             position={position}
@@ -531,12 +532,12 @@ export const Card = memo(function Card({
       ) : (
         <NodeResizer
           color="var(--blue)"
-          isVisible={showControls}
+          isVisible
           minWidth={place.tabs.length ? 240 : 62}
           minHeight={place.tabs.length ? 132 : display === 'destination' ? 32 : 42}
           onResizeEnd={onResizeEnd}
         />
-      )}
+      ))}
       <Handle
         type="target"
         position={Position.Left}
@@ -548,6 +549,8 @@ export const Card = memo(function Card({
         className={'card-face kind-' + item.kind}
         data-color={item.content?.color || (display ? 'paper' : kinds[item.kind as Kind].color)}
         data-auto-height={place.autoHeight || undefined}
+        data-capped={place.autoHeight && data.maxHeight ? 'true' : undefined}
+        data-fresh={fresh || undefined}
         style={{
           '--peer': data.highlight,
           '--cover-header': data.cover && data.cover.header + 'px',

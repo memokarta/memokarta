@@ -63,6 +63,7 @@ export function frameFit(
 
   return {
     nodes,
+    includeHiddenNodes: true,
     padding: { ...padding, top: board.items.some((item) => item.kind === 'tabs') ? 138 : 82 },
     maxZoom: 1.5,
   }

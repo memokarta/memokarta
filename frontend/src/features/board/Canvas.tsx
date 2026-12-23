@@ -1,14 +1,14 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import {
-  Background,
-  MarkerType,
   ReactFlow,
   ReactFlowProvider,
   SelectionMode,
   ViewportPortal,
   useReactFlow,
-  type Edge,
+  type Connection as FlowConnection,
+  type OnEdgesChange,
+  type OnNodesChange,
   type Viewport,
 } from '@xyflow/react'
 import {
@@ -34,11 +34,20 @@ import { cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card } from './Card'
+import { BoardEdge, EdgeMarkers, useActiveNode, type CanvasEdge } from './BoardEdge'
+import { CanvasDots, intersectsRect, useVisibleRegion, type WorldRect } from './CanvasDots'
 import { frameFit } from './BoardLegend'
+import { ItemLocationProvider } from './itemLocation'
 import { MoveToTab } from './TabView'
 import { ViewNavigation } from './NavigationBlocks'
-import { displayOf, connectionAutoPorts, connectionPorts } from './blocks'
-import { boardFit, defaultLayer, inlineField } from './model'
+import {
+  displayOf,
+  connectionAutoPorts,
+  connectionPorts,
+  type AutoPort,
+  type Port,
+} from './blocks'
+import { boardFit, bounds, defaultLayer, inlineField } from './model'
 import { useCardNodes } from './useCardNodes'
 import { useCanvas, type CanvasNode } from './useCanvas'
 import { UploadTile } from './UploadTile'
@@ -52,8 +61,182 @@ import './fields.css'
 import './legend.css'
 
 const nodeTypes = { card: Card, upload: UploadTile }
+const edgeTypes = { board: BoardEdge }
+const panButtons = [1, 2]
+const snapGrid: [number, number] = [12, 12]
+const multiSelectionKeyCode = ['Shift', 'Meta', 'Control']
+const proOptions = { hideAttribution: true }
 const peerColors = ['#3155f5', '#c43950', '#457023', '#b83778']
+function createPortCache() {
+  let previous = new Map<string, Port[]>()
+
+  return (next: Map<string, Port[]>) => {
+    previous = sharePorts(previous, next)
+
+    return previous
+  }
+}
+
+function createAutoPortCache() {
+  let previous = new Map<string, AutoPort[]>()
+
+  return (next: Map<string, AutoPort[]>) => {
+    previous = shareAutoPorts(previous, next)
+
+    return previous
+  }
+}
+
 const middleDragThreshold = 4
+const CULL_THRESHOLD = 40
+
+function createEdgeCache() {
+  let previous = new Map<string, CanvasEdge>()
+
+  return (
+    connections: Connection[],
+    lines: string[],
+    ports: Map<string, Port[]>,
+    autoRoutes: ReturnType<typeof connectionAutoPorts>,
+    places: Map<string, { x: number; y: number; width: number; height: number }>,
+    visibleRegion?: WorldRect,
+  ) => {
+    const selectedLines = new Set(lines)
+    const nextMap = new Map<string, CanvasEdge>()
+
+    const result = connections.map<CanvasEdge>((connection) => {
+      const isSelected = selectedLines.has(connection.id)
+      const sourceHandle =
+        ports
+          .get(connection.source)
+          ?.find((port) => port.id === connection.id)?.id ??
+        autoRoutes.routes.get(connection.id)?.sourceHandle
+      const targetHandle =
+        ports
+          .get(connection.target)
+          ?.find((port) => port.id === connection.id)?.id ??
+        autoRoutes.routes.get(connection.id)?.targetHandle
+
+      let hidden = false
+
+      if (visibleRegion && !isSelected) {
+        const src = places.get(connection.source)
+        const tgt = places.get(connection.target)
+
+        if (src && tgt) {
+          const minX = Math.min(src.x, tgt.x)
+          const minY = Math.min(src.y, tgt.y)
+          const maxX = Math.max(src.x + src.width, tgt.x + tgt.width)
+          const maxY = Math.max(src.y + src.height, tgt.y + tgt.height)
+
+          hidden = !intersectsRect(
+            minX,
+            minY,
+            maxX - minX,
+            maxY - minY,
+            visibleRegion,
+          )
+        }
+      }
+
+      const prior = previous.get(connection.id)
+
+      if (
+        prior &&
+        prior.source === connection.source &&
+        prior.target === connection.target &&
+        prior.sourceHandle === sourceHandle &&
+        prior.targetHandle === targetHandle &&
+        prior.label === connection.label &&
+        prior.selected === isSelected &&
+        Boolean(prior.hidden) === hidden &&
+        prior.data?.semantic === connection.semantic
+      ) {
+        nextMap.set(connection.id, prior)
+
+        return prior
+      }
+
+      const nextEdge: CanvasEdge = {
+        id: connection.id,
+        type: 'board',
+        zIndex: isSelected ? 1 : 0,
+        source: connection.source,
+        target: connection.target,
+        sourceHandle,
+        targetHandle,
+        label: connection.label,
+        selected: isSelected,
+        hidden,
+        data: { semantic: connection.semantic },
+      }
+
+      nextMap.set(connection.id, nextEdge)
+
+      return nextEdge
+    })
+
+    previous = nextMap
+
+    return result
+  }
+}
+
+function sharePorts(
+  previous: Map<string, Port[]>,
+  next: Map<string, Port[]>,
+) {
+  let reused = previous.size === next.size
+
+  for (const [id, list] of next) {
+    const prior = previous.get(id)
+
+    if (
+      prior &&
+      prior.length === list.length &&
+      prior.every(
+        (entry, index) =>
+          entry.id === list[index].id &&
+          entry.type === list[index].type &&
+          entry.offset === list[index].offset,
+      )
+    ) {
+      next.set(id, prior)
+    } else {
+      reused = false
+    }
+  }
+
+  return reused ? previous : next
+}
+
+function shareAutoPorts(
+  previous: Map<string, AutoPort[]>,
+  next: Map<string, AutoPort[]>,
+) {
+  let reused = previous.size === next.size
+
+  for (const [id, list] of next) {
+    const prior = previous.get(id)
+
+    if (
+      prior &&
+      prior.length === list.length &&
+      prior.every(
+        (entry, index) =>
+          entry.id === list[index].id &&
+          entry.type === list[index].type &&
+          entry.side === list[index].side,
+      )
+    ) {
+      next.set(id, prior)
+    } else {
+      reused = false
+    }
+  }
+
+  return reused ? previous : next
+}
 
 type Props = {
   board: Board
@@ -80,12 +263,9 @@ function Surface({
   const presence = usePresence(boardId, !share)
   const canvas = useCanvas(board, { inspect, search, legend })
   const [edge, setEdge] = useState<Connection>()
-  const [hovered, hover] = useState<string>()
-  const [focused, focus] = useState<string>()
   const middleDrag = useRef<{ x: number; y: number; moved: boolean } | null>(
     null,
   )
-  const active = hovered ?? focused
   const [params] = useSearchParams()
   const frameId = params.get('frame')
   const workspaceId = board.workspaceId
@@ -123,6 +303,40 @@ function Surface({
     )
   })
 
+  const [initialRegion] = useState<WorldRect | undefined>(() => {
+    const targetNodes =
+      'nodes' in initialFit && Array.isArray(initialFit.nodes)
+        ? initialFit.nodes
+        : undefined
+
+    if (targetNodes?.length) {
+      const box = bounds(targetNodes)
+
+      return {
+        left: box.x - box.width * 0.75,
+        top: box.y - box.height * 0.75,
+        right: box.x + box.width * 1.75,
+        bottom: box.y + box.height * 1.75,
+      }
+    }
+
+    if (viewport && viewport.zoom > 0) {
+      const vw = window.innerWidth / viewport.zoom
+      const vh = window.innerHeight / viewport.zoom
+      const left = -viewport.x / viewport.zoom
+      const top = -viewport.y / viewport.zoom
+
+      return {
+        left: left - vw * 0.75,
+        top: top - vh * 0.75,
+        right: left + vw * 1.75,
+        bottom: top + vh * 1.75,
+      }
+    }
+
+    return undefined
+  })
+
   // Capture the actual view before navigation, even mid-zoom. A frame's
   // focused view must never replace the board's independent viewport.
   useLayoutEffect(() => {
@@ -137,6 +351,8 @@ function Surface({
       }
     }
   }, [share, frameId, flow, workspaceId, boardId])
+
+  useEffect(() => () => useActiveNode.getState().reset(), [boardId])
 
   const { tool, selected, items, ids, history } = canvas
   const editable = board.canEdit
@@ -161,11 +377,29 @@ function Surface({
     return byPlace
   }, [presence.peers])
   const { view } = canvas
-  const ports = useMemo(() => connectionPorts(view, items), [view, items])
-  const autoRoutes = useMemo(() => connectionAutoPorts(view, items), [view, items])
+  const visibleRegion = useVisibleRegion(
+    view.placements.length > CULL_THRESHOLD,
+    initialRegion,
+  )
+  const reusePorts = useMemo(() => createPortCache(), [])
+  const reuseAutoPorts = useMemo(() => createAutoPortCache(), [])
+  const reuseEdges = useMemo(() => createEdgeCache(), [])
+  const ports = useMemo(
+    () => reusePorts(connectionPorts(view, items)),
+    [reusePorts, view, items],
+  )
+  const autoRoutes = useMemo(() => {
+    const computed = connectionAutoPorts(view, items)
+
+    return {
+      handles: reuseAutoPorts(computed.handles),
+      routes: computed.routes,
+    }
+  }, [reuseAutoPorts, view, items])
   const nodes = useCardNodes({
     ports,
     autoPorts: autoRoutes.handles,
+    visibleRegion,
     canvas,
     open,
     placements: view.placements,
@@ -173,75 +407,129 @@ function Surface({
     editable,
     share,
   })
+  const flowNodes = useMemo(
+    () => (canvas.uploads.length ? [...nodes, ...canvas.uploads] : nodes),
+    [nodes, canvas.uploads],
+  )
   const { lines } = canvas
-  const edges = useMemo(() => {
-    const selected = new Set(lines)
+  const edges = useMemo(
+    () =>
+      reuseEdges(
+        view.connections,
+        lines,
+        ports,
+        autoRoutes,
+        canvas.places,
+        visibleRegion,
+      ),
+    [
+      reuseEdges,
+      lines,
+      view.connections,
+      ports,
+      autoRoutes,
+      canvas.places,
+      visibleRegion,
+    ],
+  )
 
-    return view.connections.map<Edge>((connection) => {
-      const connected =
-        active === connection.source || active === connection.target
-      const emphasized = connected || selected.has(connection.id)
-      const color = emphasized
-        ? 'var(--blue)'
-        : connection.semantic
-          ? '#5387ff'
-          : '#8999af'
+  const elevateNodesOnSelect = useMemo(
+    () => !board.items.some((item) => defaultLayer(item.kind) < 0),
+    [board.items],
+  )
 
-      return {
-        id: connection.id,
-        className: connected ? 'connected-edge' : undefined,
-        zIndex: emphasized ? 1 : 0,
-        source: connection.source,
-        target: connection.target,
-        sourceHandle:
-          ports
-            .get(connection.source)
-            ?.find((port) => port.id === connection.id)?.id ??
-          autoRoutes.routes.get(connection.id)?.sourceHandle,
-        targetHandle:
-          ports
-            .get(connection.target)
-            ?.find((port) => port.id === connection.id)?.id ??
-          autoRoutes.routes.get(connection.id)?.targetHandle,
-        type: 'default',
-        label: connection.label,
-        selected: selected.has(connection.id),
-        labelStyle: {
-          fill: emphasized ? 'var(--blue)' : 'var(--subtle)',
-          fontSize: 11,
-        },
-        labelBgPadding: [8, 5],
-        labelBgStyle: { fill: 'var(--surface)', stroke: 'var(--line)' },
-        labelBgBorderRadius: 6,
-        style: {
-          stroke: color,
-          strokeWidth: emphasized ? 2.8 : 1.8,
-          strokeDasharray: connection.semantic ? undefined : '6 5',
-        },
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          color,
-          width: 15,
-          height: 15,
-        },
-      }
-    })
-  }, [lines, view.connections, active, ports, autoRoutes])
+  const latestRef = useRef({ canvas, board, editable, share, open, flow })
+
+  useLayoutEffect(() => {
+    latestRef.current = { canvas, board, editable, share, open, flow }
+  })
 
   function mouse(x: number, y: number) {
     return flow.screenToFlowPosition({ x, y }, { snapToGrid: false })
   }
+
+  const onNodesChange = useCallback<OnNodesChange<CanvasNode>>((changes) => {
+    latestRef.current.canvas.onNodesChange(changes)
+  }, [])
+  const onEdgesChange = useCallback<OnEdgesChange<CanvasEdge>>((changes) => {
+    const selectedChanges = changes.getByType('select')
+
+    if (!selectedChanges.length) return
+
+    latestRef.current.canvas.chooseLines((current) => {
+      const next = new Set(current)
+
+      for (const entry of selectedChanges) {
+        if (entry.selected) next.add(entry.id)
+        else next.delete(entry.id)
+      }
+
+      return [...next]
+    })
+  }, [])
+  const onNodeMouseEnter = useCallback((_: unknown, node: CanvasNode) => {
+    useActiveNode.getState().setHovered(node.id)
+  }, [])
+  const onNodeMouseLeave = useCallback(() => {
+    useActiveNode.getState().setHovered(undefined)
+  }, [])
+  const onNodeClick = useCallback((_: unknown, node: CanvasNode) => {
+    const { share: isShared, open: openItem } = latestRef.current
+
+    if (isShared && node.type === 'card') openItem(node.data.item)
+  }, [])
+  const onEdgeDoubleClick = useCallback((_: unknown, line: CanvasEdge) => {
+    const { editable: canEdit, board: currentBoard } = latestRef.current
+
+    if (canEdit) {
+      setEdge(currentBoard.connections.find((value) => value.id === line.id))
+    }
+  }, [])
+  const onConnect = useCallback((line: FlowConnection) => {
+    latestRef.current.canvas.commit({
+      connect: [
+        {
+          id: crypto.randomUUID(),
+          source: line.source,
+          target: line.target,
+          semantic: true,
+        },
+      ],
+    })
+  }, [])
+  const onDoubleClick = useCallback((event: React.MouseEvent) => {
+    if ((event.target as Element).classList.contains('react-flow__pane')) {
+      const { canvas: c, flow: f } = latestRef.current
+
+      c.add(
+        'note',
+        f.screenToFlowPosition(
+          { x: event.clientX, y: event.clientY },
+          { snapToGrid: false },
+        ),
+      )
+    }
+  }, [])
+  const onPaneClick = useCallback(() => {
+    const { canvas: c } = latestRef.current
+
+    c.edit(undefined)
+    c.select([])
+    c.chooseLines([])
+  }, [])
 
   return (
     <main
       className="board-root"
       data-tool={tool}
       onFocus={(event) => {
-        focus(
-          event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id,
-        )
+        useActiveNode
+          .getState()
+          .setFocused(
+            event.target.closest<HTMLElement>('.react-flow__node')?.dataset.id,
+          )
       }}
-      onBlur={() => focus(undefined)}
+      onBlur={() => useActiveNode.getState().setFocused(undefined)}
       onPointerMove={(event) => {
         if (share) return
 
@@ -259,8 +547,9 @@ function Surface({
           canvas.link(event.dataTransfer.getData('text/uri-list'), point)
       }}
     >
+      <ItemLocationProvider>
       <ViewNavigation board={view} shared={!!share} legend={legend}>
-        <ReactFlow<CanvasNode, Edge>
+        <ReactFlow<CanvasNode, CanvasEdge>
           onMouseDownCapture={(event) => {
             if (event.button === 1) {
               middleDrag.current = {
@@ -297,74 +586,42 @@ function Surface({
               event.stopPropagation()
             }
           }}
-          nodes={canvas.uploads.length ? [...nodes, ...canvas.uploads] : nodes}
+          nodes={flowNodes}
           edges={edges}
           nodeTypes={nodeTypes}
-          onNodesChange={canvas.onNodesChange}
-          onEdgesChange={(changes) => {
-            for (const entry of changes.getByType('select')) {
-              canvas.chooseLines((lines) =>
-                entry.selected
-                  ? [...new Set([...lines, entry.id])]
-                  : lines.filter((id) => id !== entry.id),
-              )
-            }
-          }}
-          onNodeMouseEnter={(_, node) => hover(node.id)}
-          onNodeMouseLeave={() => hover(undefined)}
-          onNodeClick={(_, node) => {
-            if (share && node.type === 'card') open(node.data.item)
-          }}
-          onEdgeDoubleClick={(_, line) => {
-            if (editable)
-              setEdge(board.connections.find((value) => value.id === line.id))
-          }}
-          onConnect={(line) =>
-            canvas.commit({
-              connect: [
-                {
-                  id: crypto.randomUUID(),
-                  source: line.source,
-                  target: line.target,
-                  semantic: true,
-                },
-              ],
-            })
-          }
-          onDoubleClick={(event) => {
-            if (
-              (event.target as Element).classList.contains('react-flow__pane')
-            ) {
-              canvas.add('note', mouse(event.clientX, event.clientY))
-            }
-          }}
-          onPaneClick={() => {
-            canvas.edit(undefined)
-            canvas.select([])
-            canvas.chooseLines([])
-          }}
-          elevateNodesOnSelect={!board.items.some((item) => defaultLayer(item.kind) < 0)}
+          edgeTypes={edgeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onNodeMouseEnter={onNodeMouseEnter}
+          onNodeMouseLeave={onNodeMouseLeave}
+          onNodeClick={onNodeClick}
+          onEdgeDoubleClick={onEdgeDoubleClick}
+          onConnect={onConnect}
+          onDoubleClick={onDoubleClick}
+          onPaneClick={onPaneClick}
+          elevateNodesOnSelect={elevateNodesOnSelect}
           nodesDraggable={editable && !hand}
           nodesConnectable={editable && !hand}
           connectOnClick={editable}
           elementsSelectable={!hand && !share}
           selectionOnDrag={!hand && !share}
           selectionMode={SelectionMode.Partial}
-          multiSelectionKeyCode={['Shift', 'Meta', 'Control']}
-          panOnDrag={hand || share ? true : [1, 2]}
+          multiSelectionKeyCode={multiSelectionKeyCode}
+          panOnDrag={hand || share ? true : panButtons}
           panOnScroll
           zoomOnDoubleClick={false}
           snapToGrid={canvas.snap}
-          snapGrid={[12, 12]}
+          snapGrid={snapGrid}
           minZoom={0.01}
           maxZoom={3}
           defaultViewport={viewport}
           fitView={fitOnLoad}
           fitViewOptions={initialFit}
           deleteKeyCode={null}
-          proOptions={{ hideAttribution: true }}
+          proOptions={proOptions}
         >
-          <Background color="var(--dots)" gap={24} size={1} />
+          <CanvasDots />
+          <EdgeMarkers />
           <ViewportPortal>
             {presence.peers.map((peer, index) => (
               <div
@@ -385,6 +642,7 @@ function Surface({
           </ViewportPortal>
         </ReactFlow>
       </ViewNavigation>
+      </ItemLocationProvider>
       {(tool === 'draw' || tool === 'lasso') && (
         <Sketch
           tool={tool}
@@ -542,6 +800,7 @@ function Surface({
               onClick={() =>
                 void flow.fitView({
                   nodes: selected,
+                  includeHiddenNodes: true,
                   padding: { ...boardFit(legend).padding, bottom: 160 },
                   maxZoom: 1.6,
                   duration: 260,
