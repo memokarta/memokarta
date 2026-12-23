@@ -217,8 +217,10 @@ impl Request {
 
 pub(crate) async fn consent(
     State(web): State<Web>,
+    session: Option<Extension<Session>>,
     Query(query): Query<Request>,
 ) -> Result<Json<Value>, HttpError> {
+    let Extension(_) = session.ok_or(Error::Unauthenticated)?;
     let client = query.validate(&web.app).await?;
 
     Ok(Json(json!({
@@ -237,10 +239,11 @@ pub(crate) struct Decision {
 
 pub(crate) async fn decide(
     State(web): State<Web>,
-    Extension(session): Extension<Session>,
+    session: Option<Extension<Session>>,
     Query(query): Query<Request>,
     Json(decision): Json<Decision>,
 ) -> Result<Json<Value>, HttpError> {
+    let Extension(session) = session.ok_or(Error::Unauthenticated)?;
     query.validate(&web.app).await?;
 
     let mut redirect = Url::parse(&query.redirect_uri).map_err(Error::internal)?;
