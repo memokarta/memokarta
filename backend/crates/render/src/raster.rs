@@ -1,0 +1,850 @@
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::LazyLock,
+};
+
+use mind_domain::{Board, CollectionPreview, Connection, Error, Item, Placement, Result};
+use resvg::{
+    tiny_skia::{Pixmap, Transform},
+    usvg::{
+        FontdbResolver, ImageHrefResolver, ImageKind, Options, Resolvers, Tree,
+        fontdb::Database,
+    },
+};
+use serde_json::{Value, json};
+
+use crate::{
+    diagnostics::analyze_board,
+    geometry::{
+        EdgeRoute, Rect, cover_port_offsets, default_layer, is_container, route_edge,
+    },
+    sizing::{default_width, effective_rect, estimate_height},
+    svg::SvgWriter,
+    theme::Theme,
+};
+
+pub const DEFAULT_BOARD_WIDTH: u32 = 1280;
+pub const MIN_RENDER_DIM: u32 = 240;
+pub const MAX_RENDER_DIM: u32 = 2400;
+pub const MAX_RENDER_PIXELS: u64 = 4_000_000;
+pub const MAX_RENDER_PLACEMENTS: usize = 500;
+pub const MAX_RENDER_CONNECTIONS: usize = 1000;
+pub const MAX_EMBEDDED_IMAGES: usize = 24;
+pub const MAX_EMBEDDED_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const VIEWPORT_PADDING: f64 = 48.0;
+
+static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
+    FontdbResolver::new(|| {
+        let mut db = Database::new();
+        db.load_font_data(include_bytes!("../assets/NotoSans-Regular.ttf").to_vec());
+        db.load_font_data(include_bytes!("../assets/NotoSans-Bold.ttf").to_vec());
+        db.load_font_data(include_bytes!("../assets/NotoSansMono-Regular.ttf").to_vec());
+        db.set_sans_serif_family("Noto Sans");
+        db.set_monospace_family("Noto Sans Mono");
+        db
+    })
+});
+
+#[derive(Clone)]
+pub struct EmbeddedImage {
+    pub media_type: String,
+    pub base64: String,
+}
+
+pub struct BoardRenderInput {
+    pub board: Board,
+    pub previews: BTreeMap<String, CollectionPreview>,
+    pub images: HashMap<String, EmbeddedImage>,
+    pub frame_id: Option<String>,
+    pub tab_selections: HashMap<String, String>,
+    pub width: Option<u32>,
+    pub theme: Theme,
+    pub show_diagnostics: bool,
+    pub include_warnings: bool,
+}
+
+pub struct ItemRenderInput {
+    pub item: Item,
+    pub preview: Option<CollectionPreview>,
+    pub image: Option<EmbeddedImage>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub auto_height: bool,
+    pub output_width: Option<u32>,
+    pub theme: Theme,
+}
+
+pub struct RenderOutput {
+    pub png: Vec<u8>,
+    pub metadata: Value,
+}
+
+pub fn is_supported_raster_mime(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif"
+    )
+}
+
+fn active_tab_for<'a>(
+    place: &'a Placement,
+    selections: &'a HashMap<String, String>,
+) -> &'a str {
+    if let Some(selected) = selections.get(&place.id)
+        && place.tabs.iter().any(|tab| tab.id == *selected)
+    {
+        return selected.as_str();
+    }
+    place
+        .tabs
+        .first()
+        .map(|tab| tab.id.as_str())
+        .unwrap_or("")
+}
+
+fn compute_pixel_size(
+    viewport: Rect,
+    requested_width: Option<u32>,
+    max_scale: f64,
+) -> (u32, u32, f64) {
+    let vw = viewport.width.max(1.0);
+    let vh = viewport.height.max(1.0);
+
+    let desired_w = requested_width
+        .unwrap_or(DEFAULT_BOARD_WIDTH)
+        .clamp(MIN_RENDER_DIM, MAX_RENDER_DIM) as f64;
+    let mut scale = (desired_w / vw).min(max_scale);
+
+    if requested_width.is_some() {
+        scale = (desired_w / vw).min(3.0);
+    }
+
+    let mut px_w = (vw * scale).round().max(1.0);
+    let mut px_h = (vh * scale).round().max(1.0);
+
+    if px_w > MAX_RENDER_DIM as f64 {
+        let ratio = MAX_RENDER_DIM as f64 / px_w;
+        px_w *= ratio;
+        px_h *= ratio;
+        scale *= ratio;
+    }
+    if px_h > MAX_RENDER_DIM as f64 {
+        let ratio = MAX_RENDER_DIM as f64 / px_h;
+        px_w *= ratio;
+        px_h *= ratio;
+        scale *= ratio;
+    }
+    let pixels = px_w * px_h;
+    if pixels > MAX_RENDER_PIXELS as f64 {
+        let ratio = (MAX_RENDER_PIXELS as f64 / pixels).sqrt();
+        px_w *= ratio;
+        px_h *= ratio;
+        scale *= ratio;
+    }
+
+    (
+        (px_w.round() as u32).clamp(1, MAX_RENDER_DIM),
+        (px_h.round() as u32).clamp(1, MAX_RENDER_DIM),
+        scale,
+    )
+}
+
+fn rasterize_svg(svg: &str, width: u32, height: u32) -> Result<Vec<u8>> {
+    let options = Options {
+        font_family: "Noto Sans".into(),
+        font_size: 14.0,
+        ..Options::default()
+    };
+
+    // Security: strictly forbid filesystem image reads and nested SVG decoding.
+    let image_href = ImageHrefResolver {
+        resolve_data: Box::new(
+            |mime, data, _, _| match mime {
+                "image/png" => Some(ImageKind::PNG(data)),
+                "image/jpeg" | "image/jpg" => Some(ImageKind::JPEG(data)),
+                "image/webp" => Some(ImageKind::WEBP(data)),
+                "image/gif" => Some(ImageKind::GIF(data)),
+                _ => None,
+            },
+        ),
+        resolve_string: Box::new(|_, _, _| None),
+    };
+    let resolvers = Resolvers { image_href, font: &*FONTS };
+
+    let tree = Tree::from_str(svg, &options, &resolvers).map_err(Error::internal)?;
+    let mut pixmap = Pixmap::new(width, height)
+        .ok_or_else(|| Error::Invalid("Rendered image dimensions are out of bounds"))?;
+
+    let tree_size = tree.size();
+    let sx = width as f32 / tree_size.width().max(1.0);
+    let sy = height as f32 / tree_size.height().max(1.0);
+    resvg::render(
+        &tree,
+        Transform::from_scale(sx, sy),
+        &mut pixmap.as_mut(),
+    );
+
+    pixmap.encode_png().map_err(Error::internal)
+}
+
+fn compute_board_viewport<'a>(
+    visible_places: &[&'a Placement],
+    items: &HashMap<&str, &Item>,
+    rects: &HashMap<&str, Rect>,
+    frame_id: Option<&str>,
+) -> Result<(Rect, Option<&'a Placement>)> {
+    if let Some(target_frame) = frame_id {
+        let frame = visible_places
+            .iter()
+            .copied()
+            .find(|place| place.item_id == target_frame || place.id == target_frame)
+            .ok_or(Error::NotFound)?;
+        let f_rect = rects[frame.id.as_str()];
+
+        let mut min_x = f_rect.x;
+        let mut min_y = f_rect.y;
+        let mut max_x = f_rect.right();
+        let mut max_y = f_rect.bottom();
+
+        // Include grouped children and any overlapping card so overflows remain visible.
+        for place in visible_places {
+            let r = rects[place.id.as_str()];
+            let (ox, oy) = f_rect.intersection_dims(r);
+            if place.group_id == frame.id
+                || (ox > 4.0
+                    && oy > 4.0
+                    && place.id != frame.id
+                    && !is_container(&items[place.item_id.as_str()].kind))
+            {
+                min_x = min_x.min(r.x);
+                min_y = min_y.min(r.y);
+                max_x = max_x.max(r.right());
+                max_y = max_y.max(r.bottom());
+            }
+        }
+
+        let viewport = Rect {
+            x: min_x - VIEWPORT_PADDING,
+            y: min_y - VIEWPORT_PADDING,
+            width: (max_x - min_x + VIEWPORT_PADDING * 2.0).max(160.0),
+            height: (max_y - min_y + VIEWPORT_PADDING * 2.0).max(120.0),
+        };
+        return Ok((viewport, Some(frame)));
+    }
+
+    if visible_places.is_empty() {
+        return Ok((
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 640.0,
+                height: 360.0,
+            },
+            None,
+        ));
+    }
+
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+
+    for place in visible_places {
+        let r = rects[place.id.as_str()];
+        min_x = min_x.min(r.x);
+        min_y = min_y.min(r.y);
+        max_x = max_x.max(r.right());
+        max_y = max_y.max(r.bottom());
+    }
+
+    Ok((
+        Rect {
+            x: min_x - VIEWPORT_PADDING,
+            y: min_y - VIEWPORT_PADDING,
+            width: (max_x - min_x + VIEWPORT_PADDING * 2.0).max(160.0),
+            height: (max_y - min_y + VIEWPORT_PADDING * 2.0).max(120.0),
+        },
+        None,
+    ))
+}
+
+pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
+    let BoardRenderInput {
+        board,
+        previews,
+        images,
+        frame_id,
+        tab_selections,
+        width,
+        theme,
+        show_diagnostics,
+        include_warnings,
+    } = input;
+
+    let palette = theme.palette();
+    let diagnostics = if show_diagnostics || include_warnings {
+        Some(analyze_board(&board))
+    } else {
+        None
+    };
+    let items: HashMap<&str, &Item> = board
+        .items
+        .iter()
+        .map(|item| (item.id.as_str(), item))
+        .collect();
+
+    let mut active_tabs: HashMap<&str, &str> = HashMap::new();
+    for place in board.layout.placements.values() {
+        if !place.tabs.is_empty() {
+            active_tabs.insert(
+                place.id.as_str(),
+                active_tab_for(place, &tab_selections),
+            );
+        }
+    }
+
+    let mut hidden: HashSet<&str> = HashSet::new();
+    for place in board.layout.placements.values() {
+        if !place.tab_id.is_empty()
+            && active_tabs
+                .get(place.group_id.as_str())
+                .copied()
+                != Some(place.tab_id.as_str())
+        {
+            hidden.insert(place.id.as_str());
+        }
+    }
+
+    let mut visible_places: Vec<&Placement> = board
+        .layout
+        .placements
+        .values()
+        .filter(|place| {
+            !hidden.contains(place.id.as_str())
+                && items.contains_key(place.item_id.as_str())
+        })
+        .collect();
+
+    let rects: HashMap<&str, Rect> = visible_places
+        .iter()
+        .map(|place| {
+            let item = items[place.item_id.as_str()];
+            (
+                place.id.as_str(),
+                effective_rect(place, item),
+            )
+        })
+        .collect();
+
+    let (viewport, focused_frame) = compute_board_viewport(
+        &visible_places,
+        &items,
+        &rects,
+        frame_id.as_deref(),
+    )?;
+
+    visible_places.retain(|place| {
+        let r = rects[place.id.as_str()];
+        let (ox, oy) = viewport.intersection_dims(r);
+        ox > 0.0 && oy > 0.0
+    });
+
+    visible_places.sort_by(|a, b| {
+        let la = if a.layer != 0 {
+            a.layer
+        } else {
+            default_layer(&items[a.item_id.as_str()].kind)
+        };
+        let lb = if b.layer != 0 {
+            b.layer
+        } else {
+            default_layer(&items[b.item_id.as_str()].kind)
+        };
+        la.cmp(&lb).then_with(|| a.id.cmp(&b.id))
+    });
+
+    let truncated_placements = visible_places.len() > MAX_RENDER_PLACEMENTS;
+    visible_places.truncate(MAX_RENDER_PLACEMENTS);
+    let rendered_ids: HashSet<&str> = visible_places
+        .iter()
+        .map(|p| p.id.as_str())
+        .collect();
+
+    let mut visible_edges: Vec<&Connection> = board
+        .layout
+        .connections
+        .values()
+        .filter(|edge| {
+            !hidden.contains(edge.source.as_str())
+                && !hidden.contains(edge.target.as_str())
+                && (rendered_ids.contains(edge.source.as_str())
+                    || rendered_ids.contains(edge.target.as_str()))
+                && rects.contains_key(edge.source.as_str())
+                && rects.contains_key(edge.target.as_str())
+        })
+        .collect();
+    visible_edges.truncate(MAX_RENDER_CONNECTIONS);
+
+    let cover_offsets = cover_port_offsets(
+        &rects,
+        &items,
+        &board.layout.placements,
+        &visible_edges,
+    );
+
+    let (pixel_w, pixel_h, scale) = compute_pixel_size(viewport, width, 2.0);
+    let mut writer = SvgWriter::new(palette);
+
+    if visible_places.is_empty() {
+        writer.draw_text(
+            viewport.center_x(),
+            viewport.center_y(),
+            "Empty board",
+            16.0,
+            palette.subtle,
+            "500",
+            1.0,
+            false,
+            "middle",
+        );
+    } else {
+        // 1. Background containers (layer < 0)
+        for place in &visible_places {
+            let item = items[place.item_id.as_str()];
+            let layer = if place.layer != 0 {
+                place.layer
+            } else {
+                default_layer(&item.kind)
+            };
+            if layer < 0 {
+                writer.draw_card(
+                    rects[place.id.as_str()],
+                    place,
+                    item,
+                    previews.get(&item.id),
+                    images.get(&item.asset_id),
+                    active_tabs.get(place.id.as_str()).copied(),
+                );
+            }
+        }
+
+        // 2. Edges
+        let routed_edges: Vec<(&Connection, EdgeRoute)> = visible_edges
+            .iter()
+            .filter_map(|&edge| {
+                let s_place = board.layout.placements.get(&edge.source)?;
+                let t_place = board.layout.placements.get(&edge.target)?;
+                let s_item = items.get(s_place.item_id.as_str())?;
+                let t_item = items.get(t_place.item_id.as_str())?;
+                let route = route_edge(
+                    rects[edge.source.as_str()],
+                    rects[edge.target.as_str()],
+                    s_item,
+                    t_item,
+                    edge,
+                    &cover_offsets,
+                );
+                Some((edge, route))
+            })
+            .collect();
+
+        for &(edge, route) in &routed_edges {
+            writer.draw_edge(edge, route);
+        }
+
+        // 3. Foreground cards (layer >= 0)
+        for place in &visible_places {
+            let item = items[place.item_id.as_str()];
+            let layer = if place.layer != 0 {
+                place.layer
+            } else {
+                default_layer(&item.kind)
+            };
+            if layer >= 0 {
+                writer.draw_card(
+                    rects[place.id.as_str()],
+                    place,
+                    item,
+                    previews.get(&item.id),
+                    images.get(&item.asset_id),
+                    active_tabs.get(place.id.as_str()).copied(),
+                );
+            }
+        }
+
+        // 4. Edge labels on top so readers see exact label positions
+        for &(edge, route) in &routed_edges {
+            writer.draw_edge_label(edge, route);
+        }
+
+        if show_diagnostics && let Some(ref diagnostics) = diagnostics {
+            writer.draw_diagnostics(diagnostics, &rects);
+        }
+    }
+
+    let svg = writer.finish(
+        viewport, pixel_w, pixel_h, scale,
+    );
+    let png = rasterize_svg(&svg, pixel_w, pixel_h)?;
+
+    let mut metadata = json!({
+        "board_id": board.board.id,
+        "image_width": pixel_w,
+        "image_height": pixel_h,
+        "viewport": {
+            "x": viewport.x.round(),
+            "y": viewport.y.round(),
+            "width": viewport.width.round(),
+            "height": viewport.height.round(),
+        },
+        "rendered_placements": visible_places.len(),
+        "rendered_connections": visible_edges.len(),
+    });
+    if let Some(frame) = focused_frame {
+        metadata["frame_id"] = json!(frame.item_id);
+        metadata["frame_placement_id"] = json!(frame.id);
+    }
+    if truncated_placements {
+        metadata["truncated"] = json!(true);
+    }
+    if include_warnings && let Some(diagnostics) = diagnostics {
+        let scoped_warnings: Vec<_> = if focused_frame.is_some() {
+            diagnostics
+                .warnings
+                .into_iter()
+                .filter(|w| {
+                    w.placements.is_empty()
+                        || w.placements
+                            .iter()
+                            .any(|id| rendered_ids.contains(id.as_str()))
+                })
+                .collect()
+        } else {
+            diagnostics.warnings
+        };
+
+        if !diagnostics.estimated_heights.is_empty() {
+            metadata["estimated_heights"] = json!(diagnostics.estimated_heights);
+        }
+        if !scoped_warnings.is_empty() {
+            metadata["layout_warnings"] = json!(scoped_warnings);
+        }
+    }
+
+    Ok(RenderOutput { png, metadata })
+}
+
+pub fn render_item(input: ItemRenderInput) -> Result<RenderOutput> {
+    let ItemRenderInput {
+        item,
+        preview,
+        image,
+        width,
+        height,
+        auto_height,
+        output_width,
+        theme,
+    } = input;
+
+    let palette = theme.palette();
+    let card_w = width
+        .unwrap_or_else(|| default_width(&item.kind, &item.content))
+        .clamp(48.0, 2000.0);
+    let estimated_h = estimate_height(
+        &item.kind,
+        &item.content,
+        item.master.is_some(),
+        card_w,
+        auto_height
+            && matches!(
+                item.kind.as_str(),
+                "record" | "note" | "derivative"
+            ),
+    )
+    .ceil();
+    let card_h = if auto_height
+        && matches!(
+            item.kind.as_str(),
+            "record" | "note" | "derivative"
+        ) {
+        estimated_h
+    } else {
+        height
+            .unwrap_or(estimated_h)
+            .clamp(32.0, 2000.0)
+    };
+    let clipped = !auto_height && estimated_h > card_h + 24.0;
+
+    let pad = 28.0;
+    let rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: card_w,
+        height: card_h,
+    };
+    let viewport = Rect {
+        x: -pad,
+        y: -pad,
+        width: card_w + pad * 2.0,
+        height: card_h + pad * 2.0,
+    };
+    let place = Placement {
+        id: "preview".into(),
+        item_id: item.id.clone(),
+        x: 0.0,
+        y: 0.0,
+        width: card_w,
+        height: card_h,
+        auto_height,
+        group_id: String::new(),
+        tabs: Vec::new(),
+        tab_id: String::new(),
+        layer: default_layer(&item.kind),
+    };
+
+    let (pixel_w, pixel_h, scale) = compute_pixel_size(
+        viewport,
+        output_width
+            .or_else(|| Some(((viewport.width * 2.0).round() as u32).clamp(360, 1200))),
+        2.5,
+    );
+
+    let mut writer = SvgWriter::new(palette);
+    writer.draw_card(
+        rect,
+        &place,
+        &item,
+        preview.as_ref(),
+        image.as_ref(),
+        None,
+    );
+    let svg = writer.finish(
+        viewport, pixel_w, pixel_h, scale,
+    );
+    let png = rasterize_svg(&svg, pixel_w, pixel_h)?;
+
+    let metadata = json!({
+        "item_id": item.id,
+        "kind": item.kind,
+        "card_width": card_w.round(),
+        "card_height": card_h.round(),
+        "estimated_height": estimated_h,
+        "auto_height": auto_height,
+        "clipped": clipped,
+        "image_width": pixel_w,
+        "image_height": pixel_h,
+    });
+
+    Ok(RenderOutput { png, metadata })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mind_domain::{CardField, Content, Layout};
+
+    fn sample_item(id: &str, kind: &str, content: Content) -> Item {
+        Item {
+            id: id.into(),
+            workspace_id: "w".into(),
+            parent: "b".into(),
+            kind: kind.into(),
+            content,
+            author: "u".into(),
+            asset_id: String::new(),
+            visibility: "workspace".into(),
+            readers: Vec::new(),
+            version: 1,
+            epoch: 1,
+            updated_at: 0,
+            references: Vec::new(),
+            state: Vec::new(),
+            note_count: 0,
+            open_actions: 0,
+            master: None,
+        }
+    }
+
+    #[test]
+    fn renders_board_with_frames_cards_edges_and_cyrillic_to_valid_png() -> Result<()> {
+        let frame = sample_item(
+            "f1",
+            "frame",
+            Content {
+                title: "Архитектура / Architecture".into(),
+                ..Default::default()
+            },
+        );
+        let card1 = sample_item(
+            "c1",
+            "record",
+            Content {
+                title: "API Gateway".into(),
+                text: "Routes incoming requests and enforces workspace scopes.".into(),
+                fields: vec![
+                    CardField {
+                        name: "Status".into(),
+                        kind: "status".into(),
+                        value: "Approved".into(),
+                        tone: "green".into(),
+                        ..Default::default()
+                    },
+                    CardField {
+                        name: "Version".into(),
+                        kind: "badge".into(),
+                        value: "v2.1".into(),
+                        tone: "blue".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+        let card2 = sample_item(
+            "c2",
+            "note",
+            Content {
+                title: "Заметка".into(),
+                text: "Проверка кириллицы & <XML> escaping \"quotes\"".into(),
+                ..Default::default()
+            },
+        );
+
+        let mut layout = Layout::default();
+        layout.placements.insert(
+            "pf1".into(),
+            Placement {
+                id: "pf1".into(),
+                item_id: "f1".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 820.0,
+                height: 360.0,
+                auto_height: false,
+                group_id: String::new(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: -1,
+            },
+        );
+        layout.placements.insert(
+            "pc1".into(),
+            Placement {
+                id: "pc1".into(),
+                item_id: "c1".into(),
+                x: 24.0,
+                y: 64.0,
+                width: 320.0,
+                height: 210.0,
+                auto_height: true,
+                group_id: "pf1".into(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: 0,
+            },
+        );
+        layout.placements.insert(
+            "pc2".into(),
+            Placement {
+                id: "pc2".into(),
+                item_id: "c2".into(),
+                x: 460.0,
+                y: 64.0,
+                width: 300.0,
+                height: 180.0,
+                auto_height: false,
+                group_id: "pf1".into(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: 0,
+            },
+        );
+        layout.connections.insert(
+            "e1".into(),
+            Connection {
+                id: "e1".into(),
+                source: "pc1".into(),
+                target: "pc2".into(),
+                label: "forwards".into(),
+                semantic: true,
+                source_offset: None,
+                target_offset: None,
+            },
+        );
+
+        let board = Board {
+            board: sample_item(
+                "b1",
+                "board",
+                Content {
+                    title: "Test".into(),
+                    ..Default::default()
+                },
+            ),
+            items: vec![frame, card1, card2],
+            ancestors: Vec::new(),
+            layout,
+            can_edit: true,
+        };
+
+        let out = render_board(BoardRenderInput {
+            board,
+            previews: BTreeMap::new(),
+            images: HashMap::new(),
+            frame_id: Some("f1".into()),
+            tab_selections: HashMap::new(),
+            width: Some(1024),
+            theme: Theme::Light,
+            show_diagnostics: true,
+            include_warnings: true,
+        })?;
+
+        // Valid PNG signature
+        assert!(out.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(out.png.len() > 2_000);
+        assert_eq!(
+            out.metadata["rendered_placements"],
+            3
+        );
+        assert_eq!(
+            out.metadata["rendered_connections"],
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn renders_standalone_item_to_valid_png() -> Result<()> {
+        let mut props = HashMap::new();
+        props.insert(
+            "display".into(),
+            "summary".into(),
+        );
+        props.insert(
+            "summary".into(),
+            "Concise finding for visual verification.".into(),
+        );
+        let doc = sample_item(
+            "d1",
+            "document",
+            Content {
+                title: "Architecture Summary".into(),
+                properties: props,
+                ..Default::default()
+            },
+        );
+        let out = render_item(ItemRenderInput {
+            item: doc,
+            preview: None,
+            image: None,
+            width: None,
+            height: None,
+            auto_height: false,
+            output_width: Some(640),
+            theme: Theme::Dark,
+        })?;
+        assert!(out.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert_eq!(out.metadata["clipped"], false);
+        Ok(())
+    }
+}
