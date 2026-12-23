@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
-import { button, login, newSpace, rpc } from './helpers'
+import type { Page } from '@playwright/test'
+import { button, expect, login, newSpace, rpc, test } from './helpers'
 
 async function place(page: Page, content: object, kind = 'record') {
   await login(page)

@@ -203,7 +203,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     env:
-      MIND_TEST_POSTGRES: postgres://mind:local_test@127.0.0.1:5432/mind_test
+      MIND_TEST_POSTGRES: postgres://mind:local_test@127.0.0.1:5432/mind_test_{worker}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -213,7 +213,10 @@ jobs:
           sudo systemctl start postgresql.service
           sudo -u postgres psql -v ON_ERROR_STOP=1 \
             -c "CREATE USER mind WITH PASSWORD 'local_test';" \
-            -c "CREATE DATABASE mind_test OWNER mind;"
+            -c "CREATE DATABASE mind_test_0 OWNER mind;" \
+            -c "CREATE DATABASE mind_test_1 OWNER mind;" \
+            -c "CREATE DATABASE mind_test_2 OWNER mind;" \
+            -c "CREATE DATABASE mind_test_3 OWNER mind;"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ci-web-dist

@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { button, login, newSpace, rpc } from './helpers'
+import { button, expect, login, newSpace, rpc, test } from './helpers'
 
 test('drop a portrait image on a moved tile and persist its proportions', async ({
   page,

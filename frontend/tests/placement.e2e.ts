@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { button, login, newSpace } from './helpers'
+import { button, expect, login, newSpace, test } from './helpers'
 
 test('place named cards and a link without opening a dialog', async ({
   page,

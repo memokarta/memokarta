@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Readable } from 'node:stream'
-import { expect, test, type Page } from '@playwright/test'
-import { button, login, newSpace, rpc } from './helpers'
+import type { Page } from '@playwright/test'
+import { button, expect, login, newSpace, rpc, test } from './helpers'
 
 const permissions = ['knowledge:read', 'knowledge:write', 'assets:write']
 

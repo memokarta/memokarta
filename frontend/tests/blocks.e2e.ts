@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from '@playwright/test'
-import { button, login, newSpace, rpc } from './helpers'
+import { button, expect, login, newSpace, rpc, test } from './helpers'
 
 test('block faces, sources, edge ports and fit work together', async ({
   page,

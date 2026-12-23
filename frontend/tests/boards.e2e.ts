@@ -1,6 +1,5 @@
-import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { button, login, newSpace, openNewDocument, rpc } from './helpers'
+import { button, expect, login, newSpace, openNewDocument, rpc, test } from './helpers'
 
 test('invite an editor, collaborate, share a nested board, revoke access', async ({
   browser,

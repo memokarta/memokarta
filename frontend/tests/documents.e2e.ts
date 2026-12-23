@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from '@playwright/test'
-import { button, login, newSpace, openNewDocument, rpc } from './helpers'
+import { button, expect, login, newSpace, openNewDocument, rpc, test } from './helpers'
 
 test('write, share and restore a formatted document without losing details', async ({
   page,

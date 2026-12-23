@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from '@playwright/test'
-import { button, login, newSpace, rpc } from './helpers'
+import { button, expect, login, newSpace, rpc, test } from './helpers'
 
 test('show four preview rows and filter a collection locally', async ({
   page,

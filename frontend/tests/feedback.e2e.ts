@@ -1,5 +1,5 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
-import { button, login, newSpace } from './helpers'
+import type { Page, Route } from '@playwright/test'
+import { button, expect, login, newSpace, test } from './helpers'
 
 const session = '**/mind.v1.WorkspaceService/GetSession'
 const board = '**/mind.v1.BoardService/GetBoard'
