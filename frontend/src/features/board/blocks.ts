@@ -1,4 +1,4 @@
-import type { Board, Content, Item } from '@/gen/mind/v1/board_pb'
+import type { Board, CardField, Content, Item } from '@/gen/mind/v1/board_pb'
 import { webLink } from './model'
 
 export const layouts = {
@@ -50,6 +50,49 @@ export function visibleFields(content: Content) {
   const values = new Map(content.fields.map((field) => [field.name, field]))
 
   return content.composition.flatMap((name) => values.get(name) ?? [])
+}
+
+export function isPureLinkField(field: CardField) {
+  return (
+    field.kind === 'link' && !field.sourceUrl && Boolean(sourceUrl(field.value))
+  )
+}
+
+export function splitTrailingLinks(fields: CardField[]) {
+  let split = fields.length
+
+  while (split > 0 && isPureLinkField(fields[split - 1])) {
+    split -= 1
+  }
+
+  return {
+    body: fields.slice(0, split),
+    footerLinks: fields.slice(split),
+  }
+}
+
+export type FieldRun =
+  | { kind: 'field'; field: CardField }
+  | { kind: 'links'; fields: CardField[] }
+
+export function groupFieldRuns(fields: CardField[]): FieldRun[] {
+  const runs: FieldRun[] = []
+
+  for (const field of fields) {
+    if (isPureLinkField(field)) {
+      const last = runs.at(-1)
+
+      if (last?.kind === 'links') {
+        last.fields.push(field)
+      } else {
+        runs.push({ kind: 'links', fields: [field] })
+      }
+    } else {
+      runs.push({ kind: 'field', field })
+    }
+  }
+
+  return runs
 }
 
 export function sourceUrl(value?: string) {

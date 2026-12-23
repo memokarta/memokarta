@@ -847,4 +847,70 @@ mod tests {
         assert_eq!(out.metadata["clipped"], false);
         Ok(())
     }
+
+    #[test]
+    fn renders_composed_card_with_cited_fields_and_link_footer() -> Result<()> {
+        let mut props = HashMap::new();
+        props.insert(
+            "source_label".into(),
+            "MR !9 · d2dbd37".into(),
+        );
+        let card = sample_item(
+            "c-links",
+            "record",
+            Content {
+                title: "AccessPolicy v5".into(),
+                text: "Маппинг accessPolicy в v5.".into(),
+                url: "https://example.org/mr/9".into(),
+                properties: props,
+                fields: vec![
+                    CardField {
+                        name: "Статус".into(),
+                        kind: "status".into(),
+                        value: "Решено · 0 правок бэка".into(),
+                        tone: "green".into(),
+                        source_url: "https://example.org/mr/9".into(),
+                        source_label: "MR !9 · d2dbd37".into(),
+                        ..Default::default()
+                    },
+                    CardField {
+                        name: "Фильтр 5 мин".into(),
+                        kind: "code".into(),
+                        value: "(duration - progress) >= 300s".into(),
+                        source_url: "https://example.org/doc".into(),
+                        source_label: "DOC-A-566 §3.2".into(),
+                        ..Default::default()
+                    },
+                    CardField {
+                        name: "MR !9".into(),
+                        kind: "link".into(),
+                        value: "https://example.org/mr/9".into(),
+                        ..Default::default()
+                    },
+                    CardField {
+                        name: "DOC-A-566".into(),
+                        kind: "link".into(),
+                        value: "https://example.org/doc".into(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+        );
+
+        let out = render_item(ItemRenderInput {
+            item: card,
+            preview: None,
+            image: None,
+            width: Some(420.0),
+            height: None,
+            auto_height: true,
+            output_width: Some(840),
+            theme: Theme::Dark,
+        })?;
+        assert!(out.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(out.metadata["card_height"].as_f64().unwrap() >= 180.0);
+        assert_eq!(out.metadata["clipped"], false);
+        Ok(())
+    }
 }

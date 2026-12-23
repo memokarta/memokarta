@@ -1,50 +1,69 @@
 .card-face[data-display='composed'] {
   background: var(--paper);
   color: var(--writing);
-  padding: 14px 16px;
-  gap: 8px;
+  padding: 15px 16px;
+  gap: 10px;
 }
 
 .card-face[data-display='composed'] p {
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   letter-spacing: 0;
-  opacity: .84;
+  opacity: .86;
 }
 
-.card-face[data-display='composed'] .block-source {
-  color: inherit;
-  opacity: .78;
+.card-face[data-display='composed'] .block-source[data-variant='chip'] {
+  color: color-mix(in srgb, currentColor 82%, transparent);
 }
 
-.card-face[data-display='composed'] .block-source:hover {
-  text-decoration: underline;
-  opacity: 1;
+.card-face[data-display='composed']:is([data-color='paper'], [data-color='ink']) .block-source[data-variant='chip']:is(:hover, :focus-visible) {
+  color: var(--blue);
 }
 
 .field-values {
   display: grid;
   width: 100%;
   min-width: 0;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   font-size: 13px;
   line-height: 1.45;
   letter-spacing: 0;
 }
 
-.field-pair {
+.card-face[data-display='composed'] .field-values > * + * {
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.field-link-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
-  min-height: 23px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-link-group .field-pair {
+  display: inline-flex;
+  min-height: 0;
+  max-width: 100%;
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, min(32%, 112px)) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 3px 10px;
+  min-height: 22px;
+  min-width: 0;
 }
 
 .field-pair dt:not(.sr-only) {
-  flex: 0 1 32%;
   min-width: 0;
   font-size: 12px;
-  opacity: .74;
+  line-height: 1.4;
+  opacity: .7;
   overflow-wrap: anywhere;
 }
 
@@ -52,9 +71,53 @@
   min-width: 0;
 }
 
-.field-pair .field-citation {
+.field-pair[data-compact-label='true'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.field-pair[data-compact-label='true'] dd:first-of-type {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.field-pair[data-compact-label='true'] .field-citation {
   margin-left: auto;
-  max-width: 44%;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.field-pair[data-cited='true']:not([data-compact-label='true']) {
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 5px 10px;
+}
+
+.field-pair[data-cited='true']:not([data-compact-label='true']) dt {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.field-pair[data-cited='true']:not([data-compact-label='true']) .field-citation {
+  grid-column: 2;
+  grid-row: 1;
+  max-width: 100%;
+  margin-left: 0;
+  justify-self: end;
+}
+
+.field-pair[data-cited='true']:not([data-compact-label='true']) dd:first-of-type {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.field-pair .field-citation {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field-value {
@@ -79,7 +142,6 @@
 
 .field-values[data-expanded] .field-pair {
   padding-block: 4px;
-  align-items: baseline;
 }
 
 .field-values[data-expanded] .field-pair + .field-pair {
@@ -96,8 +158,16 @@
   color: var(--blue);
 }
 
+.field-values[data-expanded] .block-source[data-variant='chip'] {
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 20%, transparent);
+}
+
 .field-value[data-type='code'] {
-  font: 12px/1.5 ui-monospace, monospace;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
 }
 
 .field-value[data-type='badge'] {
@@ -143,13 +213,39 @@
 .card-face[data-display='composed'] .field-values {
   min-height: 0;
   overflow: hidden;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
 }
 
 .card-face[data-display='composed'] .field-pair dt:not(.sr-only) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.block-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  min-width: 0;
+  flex: none;
+}
+
+.block-card-footer:not(:first-child) {
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.block-card-footer .field-pair {
+  display: inline-flex;
+  min-height: 0;
+  max-width: 100%;
+}
+
+.block-card-footer .master-link {
+  margin-top: 0;
+  margin-left: auto;
 }
 
 .master-link {
@@ -160,7 +256,7 @@
   color: inherit;
   font-size: 12px;
   font-weight: 530;
-  opacity: .76;
+  opacity: .74;
 }
 
 .master-link:hover {
@@ -168,7 +264,7 @@
   opacity: 1;
 }
 
-.card-face .master-link {
+.card-face > .master-link {
   margin-top: auto;
   flex: none;
 }
@@ -264,6 +360,22 @@
   overflow: visible;
   overflow-wrap: anywhere;
   -webkit-line-clamp: unset;
+}
+
+.card-face[data-auto-height] .block-source > span {
+  display: inline;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+.card-face[data-auto-height] .field-value[data-type='status'] {
+  align-items: flex-start;
+}
+
+.card-face[data-auto-height] .field-value[data-type='status']::before {
+  margin-top: 6px;
 }
 
 .card-face[data-auto-height] .field-pair dt:not(.sr-only) {

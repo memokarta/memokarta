@@ -4,7 +4,13 @@ import { AssetImage } from '@/components/AssetImage'
 import type { CardField, Content, Item } from '@/gen/mind/v1/board_pb'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
-import { displayOf, primarySource, sourceUrl, visibleFields } from './blocks'
+import {
+  displayOf,
+  primarySource,
+  sourceUrl,
+  splitTrailingLinks,
+  visibleFields,
+} from './blocks'
 import { useItemHref } from './itemLocation'
 import { title } from './model'
 import { Source, SourceLinks } from './Sources'
@@ -136,7 +142,11 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
   const source = primarySource(content)
 
   switch (layout) {
-    case 'composed':
+    case 'composed': {
+      const { body, footerLinks } = splitTrailingLinks(visible)
+      const hasMaster = !share && Boolean(item.master)
+      const hasFooter = footerLinks.length > 0 || Boolean(source) || hasMaster
+
       return (
         <>
           {content.title && (
@@ -154,11 +164,27 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
           {content.text && (
             <CanvasText text={content.text} className="line-clamp-3" />
           )}
-          <FieldValues content={content} />
-          {!share && <MasterLink item={item} />}
-          {source && <Source {...source} />}
+          {body.length > 0 && <FieldValues content={content} fields={body} />}
+          {hasFooter && (
+            <div className="block-card-footer">
+              {footerLinks.map((field) => (
+                <div
+                  className="field-pair"
+                  data-kind="link"
+                  data-compact-label="true"
+                  key={field.name}
+                >
+                  <span className="sr-only">{field.name}</span>
+                  <FieldValue field={field} compact />
+                </div>
+              ))}
+              {source && <Source {...source} />}
+              {hasMaster && <MasterLink item={item} />}
+            </div>
+          )}
         </>
       )
+    }
     case 'destination': {
       const target = fields.board_id
         ? '/b/' + encodeURIComponent(fields.board_id)
@@ -195,7 +221,12 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
       )
     }
     case 'summary':
-    case 'compact':
+    case 'compact': {
+      const compactLinks = details.filter((field) => field.kind === 'link')
+      const compactDetails = details.filter((field) => field.kind !== 'link')
+      const hasFooter =
+        status.length > 0 || compactLinks.length > 0 || Boolean(source)
+
       return (
         <>
           <h3>
@@ -208,7 +239,7 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
               </Link>
             )}
           </h3>
-          {(layout === 'summary' || !details.length) &&
+          {(layout === 'summary' || !compactDetails.length) &&
             (fields.summary || content.text) &&
             (fields.summary ? (
               <p className="block-summary line-clamp-2">{fields.summary}</p>
@@ -218,16 +249,24 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
                 className="block-summary line-clamp-2"
               />
             ))}
-          <InlineFields fields={details} />
-          {(status.length > 0 || source) && (
+          <InlineFields fields={compactDetails} />
+          {hasFooter && (
             <div className="block-footer">
               <InlineFields fields={status} />
-              {source && <Source {...source} />}
+              {(compactLinks.length > 0 || source) && (
+                <div className="block-footer-links">
+                  {compactLinks.map((field) => (
+                    <FieldValue key={field.name} field={field} compact />
+                  ))}
+                  {source && <Source {...source} />}
+                </div>
+              )}
             </div>
           )}
           {!share && <MasterLink item={item} />}
         </>
       )
+    }
     case 'cover': {
       const image = (
         <AssetImage
@@ -240,7 +279,11 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
 
       return (
         <>
-          {source ? <Source {...source} label={label} /> : <h3>{label}</h3>}
+          {source ? (
+            <Source {...source} label={label} variant="plain" />
+          ) : (
+            <h3>{label}</h3>
+          )}
           {share ? (
             image
           ) : (
@@ -272,7 +315,7 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
               </Link>
             )}
             <div className="min-w-0">
-              {source && <Source {...source} />}
+              {source && <Source {...source} variant="plain" />}
               <h3>
                 {share ? (
                   label
