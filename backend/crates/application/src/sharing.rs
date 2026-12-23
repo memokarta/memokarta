@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use mind_domain::{Actor, Board, Error, Item, Result, Share, User, secret};
 use mind_persistence::Store;
 
-use crate::{App, access::access, boards::project};
+use crate::{App, Event, access::access, boards::project};
 
 pub enum PublicView {
     Board(Box<Board>),
@@ -131,19 +131,40 @@ impl App {
         .await?;
 
         let can_create = workspace.role.can_edit() && shareable(&mut store, &item).await?;
+        let list = if workspace.role.manages() {
+            store.list_all_shares(id).await?
+        } else {
+            store.list_shares(user, id).await?
+        };
 
-        Ok((
-            store.list_shares(user, id).await?,
-            can_create,
-        ))
+        Ok((list, can_create))
     }
 
     pub async fn revoke_share(&self, user: &User, id: &str) -> Result<()> {
         let mut store = self.db.begin().await?;
+        let Some((item_id, issued_by)) = store.share_target(id).await? else {
+            return Ok(());
+        };
 
-        store.revoke_share(user, id).await?;
+        if issued_by != user.id {
+            let (workspace, _) = access(
+                &mut store,
+                &Actor::Human(user.clone()),
+                &item_id,
+                "knowledge:read",
+            )
+            .await?;
 
-        store.commit().await
+            if !workspace.role.manages() {
+                return Err(Error::Forbidden);
+            }
+        }
+
+        store.revoke_share(id).await?;
+        store.commit().await?;
+        self.emit(Event::AccessChanged);
+
+        Ok(())
     }
 
     pub async fn read_share(&self, token: &str, target: &str) -> Result<PublicView> {

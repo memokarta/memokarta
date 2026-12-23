@@ -365,6 +365,18 @@ async fn contract(url: &str) -> Result<()> {
 
     assert!(app.read_share(token, "").await.is_err());
 
+    // Organization owners and admins can audit and revoke shares issued by editors.
+    let editor_share = app
+        .create_share(other.user(), &org.home, false)
+        .await?;
+    let editor_token = editor_share.rsplit('/').next().unwrap();
+    let (owner_visible, _) = app.shares(&owner, &org.home).await?;
+
+    assert_eq!(owner_visible.len(), 1);
+    app.revoke_share(&owner, &owner_visible[0].id)
+        .await?;
+    assert!(app.read_share(editor_token, "").await.is_err());
+
     // A snapshot placed on a different board still follows its master's
     // access path, even if it was created by the other editor.
     let snapshot = id();

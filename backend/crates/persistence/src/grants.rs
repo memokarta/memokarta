@@ -3,6 +3,14 @@ use sqlx::{Row, any::AnyRow};
 
 use crate::{DbResult, Store, accounts::user, decode, encode, items::nonempty};
 
+fn share_row(row: &AnyRow) -> Result<Share> {
+    Ok(Share {
+        id: row.try_get("id").db()?,
+        nested: row.try_get::<i64, _>("nested").db()? == 1,
+        created_at: row.try_get("created_at").db()?,
+    })
+}
+
 fn connection(row: &AnyRow) -> Result<McpConnection> {
     let mut scopes: Vec<String> = decode(&row.try_get::<String, _>("scopes").db()?)?;
 
@@ -156,26 +164,55 @@ impl Store {
     }
 
     pub async fn list_shares(&mut self, user: &User, item: &str) -> Result<Vec<Share>> {
-        sqlx::query("SELECT id, nested, created_at FROM shares WHERE issued_by = $1 AND item_id = $2")
-            .bind(&user.id)
-            .bind(item)
-            .fetch_all(&mut *self.tx)
-            .await
-            .db()?
-            .iter()
-            .map(|row| {
-                Ok(Share {
-                    id: row.try_get("id").db()?,
-                    nested: row.try_get::<i64, _>("nested").db()? == 1,
-                    created_at: row.try_get("created_at").db()?,
-                })
-            })
-            .collect()
+        sqlx::query(
+            "SELECT id, nested, created_at FROM shares
+             WHERE issued_by = $1 AND item_id = $2 ORDER BY created_at",
+        )
+        .bind(&user.id)
+        .bind(item)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(share_row)
+        .collect()
     }
 
-    pub async fn revoke_share(&mut self, user: &User, share_id: &str) -> Result<()> {
-        sqlx::query("DELETE FROM shares WHERE issued_by = $1 AND id = $2")
-            .bind(&user.id)
+    pub async fn list_all_shares(&mut self, item: &str) -> Result<Vec<Share>> {
+        sqlx::query(
+            "SELECT id, nested, created_at FROM shares
+             WHERE item_id = $1 ORDER BY created_at",
+        )
+        .bind(item)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(share_row)
+        .collect()
+    }
+
+    pub async fn share_target(
+        &mut self,
+        share_id: &str,
+    ) -> Result<Option<(String, String)>> {
+        let row = sqlx::query("SELECT item_id, issued_by FROM shares WHERE id = $1")
+            .bind(share_id)
+            .fetch_optional(&mut *self.tx)
+            .await
+            .db()?;
+
+        row.map(|row| {
+            Ok((
+                row.try_get("item_id").db()?,
+                row.try_get("issued_by").db()?,
+            ))
+        })
+        .transpose()
+    }
+
+    pub async fn revoke_share(&mut self, share_id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM shares WHERE id = $1")
             .bind(share_id)
             .execute(&mut *self.tx)
             .await
