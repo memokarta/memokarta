@@ -611,7 +611,7 @@ pub(crate) fn estimate_height(
 
             let content_h: f64 =
                 blocks.iter().sum::<f64>() + (blocks.len().saturating_sub(1) as f64) * 12.0;
-            let floor = if auto_height { 48.0 } else { 116.0 };
+            let floor = if auto_height { 48.0 } else { 196.0 };
             (36.0 + content_h).max(floor)
         }
         ("derivative", _) => 196.0,
@@ -1236,12 +1236,16 @@ pub(crate) fn analyze_board(board: &Board) -> BoardDiagnostics {
                     | "text"
             )
         {
+            let use_unclamped_floor = matches!(
+                item.kind.as_str(),
+                "note" | "record"
+            ) && display_of(item).is_none();
             let needed = estimate_height(
                 &item.kind,
                 &item.content,
                 item.master.is_some(),
                 place.width,
-                false,
+                use_unclamped_floor,
             );
             if needed > place.height + 24.0 {
                 let tip = if matches!(
