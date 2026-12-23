@@ -183,12 +183,12 @@ pub(crate) fn list(request: Catalog) -> Value {
             "connectors": "Default flow is left-to-right (source exits Right, target enters Left). Standard cards without explicit source_offset/target_offset also auto-route Right-to-Left (Left -> Right) and vertically (Bottom -> Top or Top -> Bottom) when aligned. Cover images and edges with explicit source_offset or target_offset always anchor source on Right and target on Left, so place source left of target for those. Leave at least 80px between connected cards, or 120px when edges have labels.",
             "sizing": "Set auto_height: true on note, record, or derivative placements with multi-line text so they wrap without clipping; use the returned estimated_height when sizing surrounding frames or spacing cards below them. Keep summary and compact cards near their default heights (118-156px) to avoid excess vertical space.",
             "frames": "Frames and columns render at layer -1 with a ~44px top title bar. Place children at y >= frame.y + 56 with at least 24px side and bottom margin, and set group_id to the frame placement ID so children stay grouped.",
-            "inspection": "Call render_board (optionally with frame_id and show_diagnostics: true) or render_item to visually verify spacing, wrapping, frame fit, and edge routing."
+            "inspection": "Call render_board (default show_diagnostics: false produces a clean user-facing preview; set include_warnings: false to omit diagnostic metadata, or show_diagnostics: true to draw visual overlap/overflow overlays) or render_item to preview cards."
         },
         "blocks": examples,
     })
 }
 
 pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
-    crate::layout::dimensions(kind, content)
+    mind_render::dimensions(kind, content)
 }

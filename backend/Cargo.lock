@@ -1992,8 +1992,8 @@ dependencies = [
  "mind-collaboration",
  "mind-domain",
  "mind-persistence",
+ "mind-render",
  "reqwest 0.12.28",
- "resvg",
  "rmcp",
  "serde",
  "serde_json",
@@ -2016,6 +2016,17 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "mind-render"
+version = "0.1.0"
+dependencies = [
+ "mind-domain",
+ "resvg",
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

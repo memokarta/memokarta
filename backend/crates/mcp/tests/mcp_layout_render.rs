@@ -342,7 +342,7 @@ async fn layout_diagnostics_catalog_and_rendering_work_end_to_end() -> Result<()
             >= 2
     );
 
-    // 5. render_board focused on a frame works via frame item UUID.
+    // 5. render_board focused on a frame works via frame item UUID, and clean preview mode omits all diagnostics.
     let frame_render = call_tool(
         &router,
         &token,
@@ -350,7 +350,9 @@ async fn layout_diagnostics_catalog_and_rendering_work_end_to_end() -> Result<()
         json!({
             "board_id": personal.home,
             "frame_id": frame_item_id,
-            "width": 640
+            "width": 640,
+            "show_diagnostics": false,
+            "include_warnings": false
         }),
     )
     .await;
@@ -363,6 +365,8 @@ async fn layout_diagnostics_catalog_and_rendering_work_end_to_end() -> Result<()
         frame_render["structuredContent"]["frame_placement_id"],
         frame_place_id
     );
+    assert!(frame_render["structuredContent"]["layout_warnings"].is_null());
+    assert!(frame_render["structuredContent"]["estimated_heights"].is_null());
 
     // 6. render_item works standalone and with board_id + placement_id.
     let item_render = call_tool(

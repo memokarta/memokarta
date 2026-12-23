@@ -24,14 +24,14 @@ use crate::layout::{
     tab_view_header_height, truncate_line, visible_fields, wrap_text,
 };
 
-pub(crate) const DEFAULT_BOARD_WIDTH: u32 = 1280;
-pub(crate) const MIN_RENDER_DIM: u32 = 240;
-pub(crate) const MAX_RENDER_DIM: u32 = 2400;
-pub(crate) const MAX_RENDER_PIXELS: u64 = 4_000_000;
-pub(crate) const MAX_RENDER_PLACEMENTS: usize = 500;
-pub(crate) const MAX_RENDER_CONNECTIONS: usize = 1000;
-pub(crate) const MAX_EMBEDDED_IMAGES: usize = 24;
-pub(crate) const MAX_EMBEDDED_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub const DEFAULT_BOARD_WIDTH: u32 = 1280;
+pub const MIN_RENDER_DIM: u32 = 240;
+pub const MAX_RENDER_DIM: u32 = 2400;
+pub const MAX_RENDER_PIXELS: u64 = 4_000_000;
+pub const MAX_RENDER_PLACEMENTS: usize = 500;
+pub const MAX_RENDER_CONNECTIONS: usize = 1000;
+pub const MAX_EMBEDDED_IMAGES: usize = 24;
+pub const MAX_EMBEDDED_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_LINES_PER_CARD: usize = 40;
 const VIEWPORT_PADDING: f64 = 48.0;
 
@@ -48,14 +48,14 @@ static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Theme {
+pub enum Theme {
     #[default]
     Light,
     Dark,
 }
 
 impl Theme {
-    pub(crate) fn parse(value: Option<&str>) -> Result<Self> {
+    pub fn parse(value: Option<&str>) -> Result<Self> {
         match value {
             None | Some("") | Some("light") => Ok(Self::Light),
             Some("dark") => Ok(Self::Dark),
@@ -143,12 +143,12 @@ struct Palette {
 }
 
 #[derive(Clone)]
-pub(crate) struct EmbeddedImage {
+pub struct EmbeddedImage {
     pub media_type: String,
     pub base64: String,
 }
 
-pub(crate) struct BoardRenderInput {
+pub struct BoardRenderInput {
     pub board: Board,
     pub previews: BTreeMap<String, CollectionPreview>,
     pub images: HashMap<String, EmbeddedImage>,
@@ -157,9 +157,10 @@ pub(crate) struct BoardRenderInput {
     pub width: Option<u32>,
     pub theme: Theme,
     pub show_diagnostics: bool,
+    pub include_warnings: bool,
 }
 
-pub(crate) struct ItemRenderInput {
+pub struct ItemRenderInput {
     pub item: Item,
     pub preview: Option<CollectionPreview>,
     pub image: Option<EmbeddedImage>,
@@ -170,12 +171,12 @@ pub(crate) struct ItemRenderInput {
     pub theme: Theme,
 }
 
-pub(crate) struct RenderOutput {
+pub struct RenderOutput {
     pub png: Vec<u8>,
     pub metadata: Value,
 }
 
-pub(crate) fn is_supported_raster_mime(mime: &str) -> bool {
+pub fn is_supported_raster_mime(mime: &str) -> bool {
     matches!(
         mime,
         "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif"
@@ -2524,7 +2525,7 @@ impl SvgWriter {
     }
 }
 
-pub(crate) fn render_board_sync(input: BoardRenderInput) -> Result<RenderOutput> {
+pub fn render_board_sync(input: BoardRenderInput) -> Result<RenderOutput> {
     let BoardRenderInput {
         board,
         previews,
@@ -2534,10 +2535,15 @@ pub(crate) fn render_board_sync(input: BoardRenderInput) -> Result<RenderOutput>
         width,
         theme,
         show_diagnostics,
+        include_warnings,
     } = input;
 
     let palette = theme.palette();
-    let diagnostics = analyze_board(&board);
+    let diagnostics = if show_diagnostics || include_warnings {
+        Some(analyze_board(&board))
+    } else {
+        None
+    };
     let items: HashMap<&str, &Item> = board
         .items
         .iter()
@@ -2796,8 +2802,8 @@ pub(crate) fn render_board_sync(input: BoardRenderInput) -> Result<RenderOutput>
             writer.draw_edge_label(edge, route);
         }
 
-        if show_diagnostics {
-            writer.draw_diagnostics(&diagnostics, &rects);
+        if show_diagnostics && let Some(ref diagnostics) = diagnostics {
+            writer.draw_diagnostics(diagnostics, &rects);
         }
     }
 
@@ -2805,21 +2811,6 @@ pub(crate) fn render_board_sync(input: BoardRenderInput) -> Result<RenderOutput>
         viewport, pixel_w, pixel_h, scale,
     );
     let png = rasterize_svg(&svg, pixel_w, pixel_h)?;
-
-    let scoped_warnings: Vec<_> = if focused_frame.is_some() {
-        diagnostics
-            .warnings
-            .into_iter()
-            .filter(|w| {
-                w.placements.is_empty()
-                    || w.placements
-                        .iter()
-                        .any(|id| rendered_ids.contains(id.as_str()))
-            })
-            .collect()
-    } else {
-        diagnostics.warnings
-    };
 
     let mut metadata = json!({
         "board_id": board.board.id,
@@ -2841,17 +2832,34 @@ pub(crate) fn render_board_sync(input: BoardRenderInput) -> Result<RenderOutput>
     if truncated_placements {
         metadata["truncated"] = json!(true);
     }
-    if !diagnostics.estimated_heights.is_empty() {
-        metadata["estimated_heights"] = json!(diagnostics.estimated_heights);
-    }
-    if !scoped_warnings.is_empty() {
-        metadata["layout_warnings"] = json!(scoped_warnings);
+    if include_warnings && let Some(diagnostics) = diagnostics {
+        let scoped_warnings: Vec<_> = if focused_frame.is_some() {
+            diagnostics
+                .warnings
+                .into_iter()
+                .filter(|w| {
+                    w.placements.is_empty()
+                        || w.placements
+                            .iter()
+                            .any(|id| rendered_ids.contains(id.as_str()))
+                })
+                .collect()
+        } else {
+            diagnostics.warnings
+        };
+
+        if !diagnostics.estimated_heights.is_empty() {
+            metadata["estimated_heights"] = json!(diagnostics.estimated_heights);
+        }
+        if !scoped_warnings.is_empty() {
+            metadata["layout_warnings"] = json!(scoped_warnings);
+        }
     }
 
     Ok(RenderOutput { png, metadata })
 }
 
-pub(crate) fn render_item_sync(input: ItemRenderInput) -> Result<RenderOutput> {
+pub fn render_item_sync(input: ItemRenderInput) -> Result<RenderOutput> {
     let ItemRenderInput {
         item,
         preview,
@@ -3114,6 +3122,7 @@ mod tests {
             width: Some(1024),
             theme: Theme::Light,
             show_diagnostics: true,
+            include_warnings: true,
         })?;
 
         // Valid PNG signature

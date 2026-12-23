@@ -2,8 +2,6 @@ mod catalog;
 mod events;
 mod fetch;
 mod handler;
-mod layout;
-mod render;
 mod tools;
 mod upload;
 

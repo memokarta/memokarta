@@ -12,17 +12,12 @@ use rmcp::{
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-use crate::{
-    Mind,
-    layout::{
-        analyze_board, default_width, effective_rect, estimate_height,
-        estimated_item_height,
-    },
-    render::{
-        BoardRenderInput, EmbeddedImage, ItemRenderInput, MAX_EMBEDDED_IMAGE_BYTES,
-        MAX_EMBEDDED_IMAGES, MAX_RENDER_DIM, MIN_RENDER_DIM, RenderOutput, Theme,
-        is_supported_raster_mime, render_board_sync, render_item_sync,
-    },
+use crate::Mind;
+use mind_render::{
+    BoardRenderInput, EmbeddedImage, ItemRenderInput, MAX_EMBEDDED_IMAGE_BYTES,
+    MAX_EMBEDDED_IMAGES, MAX_RENDER_DIM, MIN_RENDER_DIM, RenderOutput, Theme,
+    analyze_board, default_width, effective_rect, estimate_height, estimated_item_height,
+    is_supported_raster_mime, render_board, render_item,
 };
 
 pub(crate) enum ToolOutput {
@@ -148,6 +143,10 @@ struct CollectionChange {
     remove: Vec<String>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RenderBoard {
@@ -162,9 +161,12 @@ struct RenderBoard {
     width: Option<u32>,
     /// Visual theme: "light" (default) or "dark".
     theme: Option<String>,
-    /// Set true to draw visual overlays highlighting overlaps, frame overflows, clipping, and backwards edges.
+    /// Set true to overlay visual diagnostic markers (overlaps, frame overflows, clipping, backwards edges) onto the PNG. Leave false (default) for a clean, user-facing preview image.
     #[serde(default)]
     show_diagnostics: bool,
+    /// Include layout_warnings and estimated_heights in the JSON metadata (default true). Set false for a clean preview response with only image and viewport metadata.
+    #[serde(default = "default_true")]
+    include_warnings: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -237,12 +239,12 @@ impl Mind {
             ),
             tool::<RenderBoard>(
                 "render_board",
-                "Render a visible board or a specific frame to a PNG image with viewport metadata and layout_warnings so you can visually inspect spacing, text wrapping, frame fit, and connector routing.",
+                "Render a visible board or a specific frame to a clean PNG preview image (suitable for showing to users or visual inspection). Leave show_diagnostics false (default) for a clean image, or set show_diagnostics true to draw visual overlap/overflow/clipping overlays. Set include_warnings false to omit diagnostic metadata.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<RenderItem>(
                 "render_item",
-                "Render a single accessible card or item to a PNG image (optionally at its board placement dimensions) to inspect readability, wrapping, clipping, and styling.",
+                "Render a single accessible card or item to a clean PNG preview image (standalone or at its board placement dimensions) for previewing to users or inspecting readability, wrapping, clipping, and styling.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
@@ -657,9 +659,10 @@ impl Mind {
             width: request.width,
             theme,
             show_diagnostics: request.show_diagnostics,
+            include_warnings: request.include_warnings,
         };
 
-        tokio::task::spawn_blocking(move || render_board_sync(input))
+        tokio::task::spawn_blocking(move || render_board(input))
             .await
             .map_err(Error::internal)?
     }
@@ -767,7 +770,7 @@ impl Mind {
             theme,
         };
 
-        tokio::task::spawn_blocking(move || render_item_sync(input))
+        tokio::task::spawn_blocking(move || render_item(input))
             .await
             .map_err(Error::internal)?
     }

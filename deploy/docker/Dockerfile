@@ -18,6 +18,7 @@ COPY backend/crates/domain/Cargo.toml crates/domain/
 COPY backend/crates/http/Cargo.toml crates/http/
 COPY backend/crates/mcp/Cargo.toml crates/mcp/
 COPY backend/crates/persistence/Cargo.toml crates/persistence/
+COPY backend/crates/render/Cargo.toml crates/render/
 COPY backend/crates/rpc/Cargo.toml crates/rpc/
 COPY backend/crates/server/Cargo.toml crates/server/
 RUN for dir in crates/*; do \

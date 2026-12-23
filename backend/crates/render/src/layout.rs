@@ -8,7 +8,7 @@ const FRAME_HEADER_HEIGHT: f64 = 44.0;
 const TAB_VIEW_HEADER_HEIGHT: f64 = 48.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Rect {
+pub struct Rect {
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -44,7 +44,7 @@ impl Rect {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Side {
+pub enum Side {
     Left,
     Right,
     Top,
@@ -52,7 +52,7 @@ pub(crate) enum Side {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct EdgeRoute {
+pub struct EdgeRoute {
     pub source_side: Side,
     pub target_side: Side,
     pub start: (f64, f64),
@@ -63,7 +63,7 @@ pub(crate) struct EdgeRoute {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
-pub(crate) struct LayoutWarning {
+pub struct LayoutWarning {
     pub code: &'static str,
     pub severity: &'static str,
     pub message: String,
@@ -74,7 +74,7 @@ pub(crate) struct LayoutWarning {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct BoardDiagnostics {
+pub struct BoardDiagnostics {
     pub estimated_heights: BTreeMap<String, f64>,
     pub warnings: Vec<LayoutWarning>,
 }
@@ -341,7 +341,7 @@ pub(crate) fn wrap_text(
     lines
 }
 
-pub(crate) fn default_width(kind: &str, content: &Content) -> f64 {
+pub fn default_width(kind: &str, content: &Content) -> f64 {
     let display = display_of_parts(
         kind,
         content,
@@ -383,7 +383,7 @@ fn list_height(rows: usize) -> f64 {
     (64.0 + rows as f64 * 40.0).max(156.0)
 }
 
-pub(crate) fn estimate_height(
+pub fn estimate_height(
     kind: &str,
     content: &Content,
     has_master: bool,
@@ -673,7 +673,7 @@ pub(crate) fn estimate_height(
     }
 }
 
-pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
+pub fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
     let width = default_width(kind, content);
     let height = estimate_height(
         kind,
@@ -694,7 +694,7 @@ pub(crate) fn is_auto_height_active(place: &Placement, item: &Item) -> bool {
         )
 }
 
-pub(crate) fn estimated_item_height(place: &Placement, item: &Item) -> f64 {
+pub fn estimated_item_height(place: &Placement, item: &Item) -> f64 {
     estimate_height(
         &item.kind,
         &item.content,
@@ -705,7 +705,7 @@ pub(crate) fn estimated_item_height(place: &Placement, item: &Item) -> f64 {
     .ceil()
 }
 
-pub(crate) fn effective_rect(place: &Placement, item: &Item) -> Rect {
+pub fn effective_rect(place: &Placement, item: &Item) -> Rect {
     let height = if is_auto_height_active(place, item) {
         estimated_item_height(place, item)
     } else {
@@ -1018,7 +1018,7 @@ fn same_tab_visibility(a: &Placement, b: &Placement) -> bool {
     true
 }
 
-pub(crate) fn analyze_board(board: &Board) -> BoardDiagnostics {
+pub fn analyze_board(board: &Board) -> BoardDiagnostics {
     let items: HashMap<&str, &Item> = board
         .items
         .iter()
