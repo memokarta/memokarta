@@ -1,4 +1,7 @@
-use mind_domain::{Error, Invitation, Member, Result, Role, Workspace, digest, now};
+use mind_domain::{
+    AdminOverview, AdminUser, Error, Invitation, Member, Result, Role, Workspace,
+    WorkspaceQuotas, WorkspaceSummary, digest, now,
+};
 use sqlx::{Row, any::AnyRow};
 
 use crate::{DbResult, Store, accounts::user};
@@ -26,7 +29,186 @@ fn invitation(row: &AnyRow) -> Result<Invitation> {
     })
 }
 
+fn workspace_summary(row: &AnyRow) -> Result<WorkspaceSummary> {
+    let member_limit = row
+        .try_get::<Option<i64>, _>("member_limit")
+        .db()?
+        .map(|value| value as u32);
+    let item_limit = row
+        .try_get::<Option<i64>, _>("item_limit")
+        .db()?
+        .map(|value| value as u32);
+
+    Ok(WorkspaceSummary {
+        id: row.try_get("id").db()?,
+        name: row.try_get("name").db()?,
+        personal: row
+            .try_get::<Option<String>, _>("personal_user")
+            .db()?
+            .is_some(),
+        owner_name: row.try_get("owner_name").db()?,
+        owner_email: row.try_get("owner_email").db()?,
+        created_at: row.try_get("created_at").db()?,
+        storage_used_bytes: row.try_get("storage_used_bytes").db()?,
+        member_count: row.try_get::<i64, _>("member_count").db()? as u32,
+        item_count: row.try_get::<i64, _>("item_count").db()? as u32,
+        quotas: WorkspaceQuotas {
+            storage_bytes: row.try_get("storage_quota_bytes").db()?,
+            member_limit,
+            item_limit,
+        },
+    })
+}
+
 impl Store {
+    pub async fn workspace_quotas(&mut self, workspace: &str) -> Result<WorkspaceQuotas> {
+        let row = sqlx::query(
+            "SELECT storage_quota_bytes, member_limit, item_limit
+             FROM workspaces WHERE id = $1",
+        )
+        .bind(workspace)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(WorkspaceQuotas {
+            storage_bytes: row.try_get("storage_quota_bytes").db()?,
+            member_limit: row
+                .try_get::<Option<i64>, _>("member_limit")
+                .db()?
+                .map(|value| value as u32),
+            item_limit: row
+                .try_get::<Option<i64>, _>("item_limit")
+                .db()?
+                .map(|value| value as u32),
+        })
+    }
+
+    pub async fn set_workspace_quotas(
+        &mut self,
+        workspace: &str,
+        quotas: &WorkspaceQuotas,
+    ) -> Result<WorkspaceSummary> {
+        let result = sqlx::query(
+            "UPDATE workspaces
+             SET storage_quota_bytes = $1, member_limit = $2, item_limit = $3
+             WHERE id = $4",
+        )
+        .bind(quotas.storage_bytes)
+        .bind(quotas.member_limit.map(i64::from))
+        .bind(quotas.item_limit.map(i64::from))
+        .bind(workspace)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        if result.rows_affected() != 1 {
+            return Err(Error::NotFound);
+        }
+
+        let row = sqlx::query(
+            "SELECT w.id, w.name, w.personal_user, w.created_at,
+                    w.storage_quota_bytes, w.member_limit, w.item_limit,
+                    COALESCE(o.name, '') AS owner_name,
+                    COALESCE(o.email, '') AS owner_email,
+                    (SELECT COUNT(*) FROM members m WHERE m.workspace_id = w.id) AS member_count,
+                    (SELECT COUNT(*) FROM items i WHERE i.workspace_id = w.id) AS item_count,
+                    (SELECT CAST(COALESCE(SUM(a.size_bytes), 0) AS BIGINT)
+                     FROM assets a WHERE a.workspace_id = w.id) AS storage_used_bytes
+             FROM workspaces w
+             LEFT JOIN members om ON om.workspace_id = w.id AND om.role = 'owner'
+             LEFT JOIN users o ON o.id = om.user_id
+             WHERE w.id = $1",
+        )
+        .bind(workspace)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        workspace_summary(&row)
+    }
+
+    pub async fn admin_overview(
+        &mut self,
+        default_storage_quota_bytes: i64,
+    ) -> Result<AdminOverview> {
+        let total_users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+            .fetch_one(&mut *self.tx)
+            .await
+            .db()?;
+        let workspaces = sqlx::query(
+            "SELECT w.id, w.name, w.personal_user, w.created_at,
+                    w.storage_quota_bytes, w.member_limit, w.item_limit,
+                    COALESCE(o.name, '') AS owner_name,
+                    COALESCE(o.email, '') AS owner_email,
+                    (SELECT COUNT(*) FROM members m WHERE m.workspace_id = w.id) AS member_count,
+                    (SELECT COUNT(*) FROM items i WHERE i.workspace_id = w.id) AS item_count,
+                    (SELECT CAST(COALESCE(SUM(a.size_bytes), 0) AS BIGINT)
+                     FROM assets a WHERE a.workspace_id = w.id) AS storage_used_bytes
+             FROM workspaces w
+             LEFT JOIN members om ON om.workspace_id = w.id AND om.role = 'owner'
+             LEFT JOIN users o ON o.id = om.user_id
+             ORDER BY w.personal_user IS NOT NULL, w.created_at DESC, w.id",
+        )
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(workspace_summary)
+        .collect::<Result<Vec<_>>>()?;
+
+        let users = sqlx::query(
+            "SELECT u.id, u.name, u.email, u.operator, u.created_at,
+                    (SELECT COUNT(*) FROM members m WHERE m.user_id = u.id) AS workspace_count
+             FROM users u
+             ORDER BY u.operator DESC, u.created_at DESC, u.id",
+        )
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(|row| {
+            Ok(AdminUser {
+                id: row.try_get("id").db()?,
+                name: row.try_get("name").db()?,
+                email: row.try_get("email").db()?,
+                operator: row.try_get::<i64, _>("operator").db()? == 1,
+                created_at: row.try_get("created_at").db()?,
+                workspace_count: row.try_get::<i64, _>("workspace_count").db()? as u32,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+        Ok(AdminOverview {
+            total_users: total_users as u32,
+            default_storage_quota_bytes,
+            workspaces,
+            users,
+        })
+    }
+
+    pub async fn workspace_member_count(&mut self, workspace: &str) -> Result<u32> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM members WHERE workspace_id = $1")
+                .bind(workspace)
+                .fetch_one(&mut *self.tx)
+                .await
+                .db()?;
+
+        Ok(count as u32)
+    }
+
+    pub async fn workspace_item_count(&mut self, workspace: &str) -> Result<u32> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM items WHERE workspace_id = $1")
+                .bind(workspace)
+                .fetch_one(&mut *self.tx)
+                .await
+                .db()?;
+
+        Ok(count as u32)
+    }
+
     pub async fn create_workspace(&mut self, space: &Workspace, owner: &str) -> Result<()> {
         sqlx::query(
             "INSERT INTO workspaces (id, name, home, personal_user, created_at)

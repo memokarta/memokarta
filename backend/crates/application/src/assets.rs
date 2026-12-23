@@ -112,11 +112,16 @@ impl App {
             return Err(Error::Forbidden);
         }
 
+        let limit = store
+            .workspace_quotas(&asset.workspace_id)
+            .await?
+            .storage_bytes
+            .unwrap_or(MAX_WORKSPACE_STORAGE);
         let used = store
             .workspace_storage_bytes(&asset.workspace_id)
             .await?;
 
-        if used.saturating_add(asset.size) > MAX_WORKSPACE_STORAGE {
+        if used.saturating_add(asset.size) > limit {
             return Err(Error::Invalid(
                 "Workspace storage limit reached",
             ));
@@ -231,9 +236,14 @@ impl App {
             )
             .await?;
 
+            let limit = store
+                .workspace_quotas(workspace)
+                .await?
+                .storage_bytes
+                .unwrap_or(MAX_WORKSPACE_STORAGE);
             let used = store.workspace_storage_bytes(workspace).await?;
 
-            if used.saturating_add(asset.size) > MAX_WORKSPACE_STORAGE {
+            if used.saturating_add(asset.size) > limit {
                 return Err(Error::Invalid(
                     "Workspace storage limit reached",
                 ));

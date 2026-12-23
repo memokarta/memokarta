@@ -39,6 +39,7 @@ async fn main() -> Result<()> {
         }
     };
     let app = App::new(db, config.settings, storage);
+    app.bootstrap_operators().await?;
     let web = Web {
         app: app.clone(),
         google: config.google,

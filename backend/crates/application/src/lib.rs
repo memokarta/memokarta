@@ -1,5 +1,6 @@
 mod access;
 mod accounts;
+mod admin;
 mod assets;
 mod boards;
 mod changes;
@@ -8,7 +9,7 @@ mod connections;
 mod organizations;
 mod sharing;
 
-pub use assets::{BlobCleanup, MAX_UPLOAD};
+pub use assets::{BlobCleanup, MAX_UPLOAD, MAX_WORKSPACE_STORAGE};
 pub use connections::{ACCESS_SECONDS, TokenPair};
 pub use sharing::PublicView;
 

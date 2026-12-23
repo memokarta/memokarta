@@ -7,6 +7,7 @@ pub struct User {
     pub id: String,
     pub name: String,
     pub email: String,
+    pub operator: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -50,7 +51,12 @@ impl VerifiedIdentity {
         let email = email(&self.email)?;
         let name = label(&self.name).unwrap_or_else(|_| email.clone());
 
-        Ok(User { id: crate::id(), name, email })
+        Ok(User {
+            id: crate::id(),
+            name,
+            email,
+            operator: false,
+        })
     }
 }
 
@@ -107,6 +113,68 @@ impl Role {
     pub fn may_assign(self, other: Self) -> bool {
         self == Self::Owner || (self == Self::Admin && !other.manages())
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct WorkspaceQuotas {
+    pub storage_bytes: Option<i64>,
+    pub member_limit: Option<u32>,
+    pub item_limit: Option<u32>,
+}
+
+const MAX_STORAGE_QUOTA: i64 = 100 * 1024 * 1024 * 1024 * 1024;
+
+impl WorkspaceQuotas {
+    pub fn validate(&self) -> Result<()> {
+        if self
+            .storage_bytes
+            .is_some_and(|bytes| !(0..=MAX_STORAGE_QUOTA).contains(&bytes))
+        {
+            return Err(Error::Invalid(
+                "Invalid storage quota",
+            ));
+        }
+
+        if self.member_limit == Some(0) || self.item_limit == Some(0) {
+            return Err(Error::Invalid(
+                "Limits must be at least 1",
+            ));
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WorkspaceSummary {
+    pub id: String,
+    pub name: String,
+    pub personal: bool,
+    pub owner_name: String,
+    pub owner_email: String,
+    pub created_at: i64,
+    pub storage_used_bytes: i64,
+    pub member_count: u32,
+    pub item_count: u32,
+    pub quotas: WorkspaceQuotas,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminUser {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub operator: bool,
+    pub created_at: i64,
+    pub workspace_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminOverview {
+    pub total_users: u32,
+    pub default_storage_quota_bytes: i64,
+    pub workspaces: Vec<WorkspaceSummary>,
+    pub users: Vec<AdminUser>,
 }
 
 #[derive(Debug, Clone, Serialize)]

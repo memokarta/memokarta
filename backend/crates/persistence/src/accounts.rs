@@ -10,6 +10,7 @@ pub(crate) fn user(row: &AnyRow) -> Result<User> {
         id: row.try_get("user_id").db()?,
         email: row.try_get("email").db()?,
         name: row.try_get("name").db()?,
+        operator: row.try_get::<i64, _>("operator").unwrap_or(0) == 1,
     })
 }
 
@@ -28,7 +29,7 @@ impl Store {
         login: &VerifiedIdentity,
     ) -> Result<Option<(String, User)>> {
         let row = sqlx::query(
-            "SELECT i.id, i.user_id, u.email, u.name FROM identities i
+            "SELECT i.id, i.user_id, u.email, u.name, u.operator FROM identities i
              JOIN users u ON u.id = i.user_id
              WHERE i.provider = $1 AND i.issuer = $2 AND i.subject = $3",
         )
@@ -50,17 +51,90 @@ impl Store {
 
     pub async fn create_user(&mut self, user: &User) -> Result<()> {
         sqlx::query(
-            "INSERT INTO users (id, name, email, created_at) VALUES ($1, $2, $3, $4)",
+            "INSERT INTO users (id, name, email, operator, created_at) VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(&user.id)
         .bind(&user.name)
         .bind(&user.email)
+        .bind(i64::from(user.operator))
         .bind(now())
         .execute(&mut *self.tx)
         .await
         .db()?;
 
         Ok(())
+    }
+
+    pub async fn is_operator(&mut self, user_id: &str) -> Result<bool> {
+        let flag: i64 = sqlx::query_scalar("SELECT operator FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *self.tx)
+            .await
+            .db()?;
+
+        Ok(flag == 1)
+    }
+
+    pub async fn operator_count(&mut self) -> Result<u32> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE operator = 1")
+                .fetch_one(&mut *self.tx)
+                .await
+                .db()?;
+
+        Ok(count as u32)
+    }
+
+    pub async fn bootstrap_operators(&mut self, emails: &[String]) -> Result<()> {
+        if emails.is_empty() || self.operator_count().await? > 0 {
+            return Ok(());
+        }
+
+        for address in emails {
+            sqlx::query("UPDATE users SET operator = 1 WHERE email = $1")
+                .bind(address)
+                .execute(&mut *self.tx)
+                .await
+                .db()?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn set_operator(
+        &mut self,
+        user_id: &str,
+        operator: bool,
+    ) -> Result<mind_domain::AdminUser> {
+        let result = sqlx::query("UPDATE users SET operator = $1 WHERE id = $2")
+            .bind(i64::from(operator))
+            .bind(user_id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+
+        if result.rows_affected() != 1 {
+            return Err(Error::NotFound);
+        }
+
+        let row = sqlx::query(
+            "SELECT u.id, u.name, u.email, u.operator, u.created_at,
+                    (SELECT COUNT(*) FROM members m WHERE m.user_id = u.id) AS workspace_count
+             FROM users u WHERE u.id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(mind_domain::AdminUser {
+            id: row.try_get("id").db()?,
+            name: row.try_get("name").db()?,
+            email: row.try_get("email").db()?,
+            operator: row.try_get::<i64, _>("operator").db()? == 1,
+            created_at: row.try_get("created_at").db()?,
+            workspace_count: row.try_get::<i64, _>("workspace_count").db()? as u32,
+        })
     }
 
     pub async fn link_identity(
@@ -149,7 +223,7 @@ impl Store {
 
     pub async fn session(&mut self, token: &str, allow_local: bool) -> Result<Session> {
         let row = sqlx::query(
-            "SELECT s.id, s.user_id, u.name, u.email, s.device, s.created_at, i.provider
+            "SELECT s.id, s.user_id, u.name, u.email, u.operator, s.device, s.created_at, i.provider
              FROM sessions s JOIN users u ON u.id = s.user_id
              JOIN identities i ON i.id = s.identity_id
              WHERE s.token_hash = $1 AND s.expires_at > $2",
@@ -172,7 +246,7 @@ impl Store {
 
     pub async fn sessions(&mut self, user_id: &str) -> Result<Vec<Session>> {
         sqlx::query(
-            "SELECT s.id, s.user_id, u.name, u.email, s.device, s.created_at
+            "SELECT s.id, s.user_id, u.name, u.email, u.operator, s.device, s.created_at
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.user_id = $1 AND s.expires_at > $2 ORDER BY s.created_at DESC",
         )

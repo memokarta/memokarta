@@ -293,6 +293,23 @@ impl App {
             return Ok(version);
         }
 
+        if !changes.create.is_empty()
+            && let Some(limit) = store
+                .workspace_quotas(&board.workspace_id)
+                .await?
+                .item_limit
+        {
+            let existing = store
+                .workspace_item_count(&board.workspace_id)
+                .await?;
+
+            if existing.saturating_add(changes.create.len() as u32) > limit {
+                return Err(Error::Invalid(
+                    "Workspace item limit reached",
+                ));
+            }
+        }
+
         store.load_state(&mut board).await?;
 
         let mut next = layout(&board.state)?;

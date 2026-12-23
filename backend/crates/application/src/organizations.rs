@@ -78,15 +78,28 @@ impl App {
             return Err(Error::Forbidden);
         }
 
-        if store
-            .members(workspace)
-            .await?
-            .iter()
-            .any(|m| m.user.email == email)
-        {
+        let members = store.members(workspace).await?;
+
+        if members.iter().any(|m| m.user.email == email) {
             return Err(Error::Conflict(
                 "This user is already a member",
             ));
+        }
+
+        if let Some(limit) = store
+            .workspace_quotas(workspace)
+            .await?
+            .member_limit
+        {
+            let pending = store.invitations(workspace).await?;
+            let replacing = pending.iter().any(|entry| entry.email == email);
+            let total = members.len() + pending.len() - usize::from(replacing);
+
+            if total >= limit as usize {
+                return Err(Error::Invalid(
+                    "Workspace member limit reached",
+                ));
+            }
         }
 
         let invite = Invitation {

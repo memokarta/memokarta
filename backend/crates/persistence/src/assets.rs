@@ -58,7 +58,7 @@ impl Store {
 
     pub async fn workspace_storage_bytes(&mut self, workspace: &str) -> Result<i64> {
         sqlx::query_scalar(
-            "SELECT COALESCE(SUM(size_bytes), 0) FROM assets WHERE workspace_id = $1",
+            "SELECT CAST(COALESCE(SUM(size_bytes), 0) AS BIGINT) FROM assets WHERE workspace_id = $1",
         )
         .bind(workspace)
         .fetch_one(&mut *self.tx)

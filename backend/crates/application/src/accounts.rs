@@ -61,17 +61,26 @@ impl App {
                     user.email = address;
                 }
 
+                // Bootstrap operator access on upgraded databases when no operator exists yet.
+                if !user.operator
+                    && self.settings.operators.contains(&user.email)
+                    && store.operator_count().await? == 0
+                {
+                    store.set_operator(&user.id, true).await?;
+                    user.operator = true;
+                }
+
                 (identity, user)
             }
             None => {
-                if !self.settings.open
-                    && invitation.is_none()
-                    && !self.settings.operators.contains(&address)
-                {
+                let seed_operator = self.settings.operators.contains(&address);
+
+                if !self.settings.open && invitation.is_none() && !seed_operator {
                     return Err(Error::InvitationRequired);
                 }
 
-                let user = login.account()?;
+                let mut user = login.account()?;
+                user.operator = seed_operator;
 
                 store.create_user(&user).await?;
 
@@ -90,6 +99,24 @@ impl App {
         };
 
         let home = if let Some(invite) = invitation {
+            store
+                .lock_workspace(&invite.workspace_id)
+                .await?;
+
+            if let Some(limit) = store
+                .workspace_quotas(&invite.workspace_id)
+                .await?
+                .member_limit
+                && store
+                    .workspace_member_count(&invite.workspace_id)
+                    .await?
+                    >= limit
+            {
+                return Err(Error::Invalid(
+                    "Workspace member limit reached",
+                ));
+            }
+
             store
                 .add_member(
                     &invite.workspace_id,
@@ -155,6 +182,24 @@ impl App {
         let invite = store
             .consume_invite(&digest(token), &user.email)
             .await?;
+
+        store
+            .lock_workspace(&invite.workspace_id)
+            .await?;
+
+        if let Some(limit) = store
+            .workspace_quotas(&invite.workspace_id)
+            .await?
+            .member_limit
+            && store
+                .workspace_member_count(&invite.workspace_id)
+                .await?
+                >= limit
+        {
+            return Err(Error::Invalid(
+                "Workspace member limit reached",
+            ));
+        }
 
         store
             .add_member(
