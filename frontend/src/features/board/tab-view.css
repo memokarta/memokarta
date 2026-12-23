@@ -1,10 +1,11 @@
 .card-face.kind-tab_view {
+  --card-border: var(--line-strong);
   padding: 0;
   gap: 0;
-  border: 1px solid var(--line-strong);
+  border: 0;
   background: color-mix(in srgb, var(--surface) 62%, transparent);
   color: var(--ink);
-  box-shadow: none;
+  box-shadow: 0 0 0 1px var(--card-border);
   border-radius: 16px;
 }
 
