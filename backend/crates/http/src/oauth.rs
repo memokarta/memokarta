@@ -1,6 +1,6 @@
 use axum::{
     Extension, Form, Json, Router,
-    extract::{DefaultBodyLimit, Query, State},
+    extract::{DefaultBodyLimit, Query, State, rejection::FormRejection},
     http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
@@ -54,6 +54,10 @@ pub fn public_routes(app: App) -> Router {
 
 fn resource(app: &App) -> String {
     format!("{}/mcp", app.settings.origin)
+}
+
+fn valid_resource(origin: &str, value: Option<&str>) -> bool {
+    value.is_none_or(|target| target == format!("{origin}/mcp"))
 }
 
 async fn protected(State(app): State<App>) -> Json<Value> {
@@ -177,7 +181,7 @@ async fn register(State(app): State<App>, Json(input): Json<Registration>) -> Re
 pub(crate) struct Request {
     client_id: String,
     redirect_uri: String,
-    resource: String,
+    resource: Option<String>,
     response_type: String,
     code_challenge_method: String,
     code_challenge: String,
@@ -203,8 +207,10 @@ impl Request {
     async fn validate(&self, app: &App) -> DomainResult<OAuthClient> {
         let client = app.client(&self.client_id).await?;
 
-        if self.resource != resource(app)
-            || self.response_type != "code"
+        if !valid_resource(
+            &app.settings.origin,
+            self.resource.as_deref(),
+        ) || self.response_type != "code"
             || self.code_challenge_method != "S256"
             || !URL_SAFE_NO_PAD
                 .decode(&self.code_challenge)
@@ -300,15 +306,25 @@ pub(crate) async fn decide(
 struct TokenRequest {
     client_id: String,
     grant_type: String,
-    resource: String,
+    resource: Option<String>,
     redirect_uri: Option<String>,
     code: Option<String>,
     code_verifier: Option<String>,
     refresh_token: Option<String>,
 }
 
-async fn exchange(State(app): State<App>, Form(input): Form<TokenRequest>) -> Response {
-    if input.resource != resource(&app) {
+async fn exchange(
+    State(app): State<App>,
+    input: Result<Form<TokenRequest>, FormRejection>,
+) -> Response {
+    let Ok(Form(input)) = input else {
+        return failure("invalid_request");
+    };
+
+    if !valid_resource(
+        &app.settings.origin,
+        input.resource.as_deref(),
+    ) {
         return failure("invalid_target");
     }
 
@@ -375,21 +391,94 @@ async fn exchange(State(app): State<App>, Form(input): Form<TokenRequest>) -> Re
     }
 }
 
-#[test]
-fn redirect_policy() {
-    assert!(valid_redirect(
-        "http://127.0.0.1:4141/callback"
-    ));
-    assert!(valid_redirect(
-        "https://client.example.org/oauth"
-    ));
-    assert!(!valid_redirect(
-        "http://client.example.org/oauth"
-    ));
-    assert!(!valid_redirect(
-        "https://user:pass@client.example.org/oauth"
-    ));
-    assert!(!valid_redirect(
-        "https://client.example.org/oauth#fragment"
-    ));
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::Body,
+        extract::{FromRequest, Query},
+        http::{Request as HttpRequest, Uri, header},
+    };
+
+    use super::*;
+
+    #[test]
+    fn redirect_policy() {
+        assert!(valid_redirect(
+            "http://127.0.0.1:4141/callback"
+        ));
+        assert!(valid_redirect(
+            "https://client.example.org/oauth"
+        ));
+        assert!(!valid_redirect(
+            "http://client.example.org/oauth"
+        ));
+        assert!(!valid_redirect(
+            "https://user:pass@client.example.org/oauth"
+        ));
+        assert!(!valid_redirect(
+            "https://client.example.org/oauth#fragment"
+        ));
+    }
+
+    #[test]
+    fn resource_policy() {
+        let origin = "https://memokarta.com";
+
+        assert!(valid_resource(origin, None));
+        assert!(valid_resource(
+            origin,
+            Some("https://memokarta.com/mcp")
+        ));
+        assert!(!valid_resource(
+            origin,
+            Some("")
+        ));
+        assert!(!valid_resource(
+            origin,
+            Some("https://memokarta.com/other")
+        ));
+        assert!(!valid_resource(
+            origin,
+            Some("https://evil.example/mcp")
+        ));
+    }
+
+    #[test]
+    fn authorize_query_allows_omitted_resource() {
+        let uri: Uri = "/connect/authorize?client_id=cid&redirect_uri=https%3A%2F%2Fclient.example%2Fcb&response_type=code&code_challenge_method=S256&code_challenge=abc"
+            .parse()
+            .unwrap();
+        let Query(query) = Query::<Request>::try_from_uri(&uri).unwrap();
+
+        assert_eq!(query.client_id, "cid");
+        assert_eq!(query.resource, None);
+    }
+
+    #[tokio::test]
+    async fn token_form_allows_omitted_resource() {
+        let request = HttpRequest::builder()
+            .method("POST")
+            .header(
+                header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(Body::from(
+                "grant_type=refresh_token&client_id=cid&refresh_token=tok",
+            ))
+            .unwrap();
+        let Form(input) = Form::<TokenRequest>::from_request(request, &())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            input.grant_type,
+            "refresh_token"
+        );
+        assert_eq!(input.client_id, "cid");
+        assert_eq!(
+            input.refresh_token.as_deref(),
+            Some("tok")
+        );
+        assert_eq!(input.resource, None);
+    }
 }

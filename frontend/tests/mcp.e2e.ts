@@ -178,10 +178,17 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
   expect(approved.get('state')).toBe(query.get('state'))
   await consent.close()
 
-  async function exchange(input: Record<string, string>, expected = 200) {
+  async function exchange(
+    input: Record<string, string>,
+    expected = 200,
+    includeResource = true,
+  ) {
+    const body = includeResource
+      ? { client_id, resource, ...input }
+      : { client_id, ...input }
     const response = await fetch(discovery.token_endpoint, {
       method: 'POST',
-      body: new URLSearchParams({ client_id, resource, ...input }),
+      body: new URLSearchParams(body),
     })
 
     expect(response.status).toBe(expected)
@@ -263,7 +270,14 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     grant_type: 'refresh_token',
     refresh_token: issued.refresh_token,
   }
-  const rotated = await exchange(refresh)
+  const wrongTarget = await exchange(
+    { ...refresh, resource: origin + '/other' },
+    400,
+  )
+
+  expect(wrongTarget.error).toBe('invalid_target')
+
+  const rotated = await exchange(refresh, 200, false)
   const refreshed = client(resource, rotated.access_token)
 
   await call(
@@ -272,7 +286,7 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     401,
   )
   await refreshed.call('tools/list')
-  await exchange(refresh, 400)
+  await exchange(refresh, 400, false)
   await refreshed.call(
     'tools/list',
     {},

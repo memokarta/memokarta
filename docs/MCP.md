@@ -145,8 +145,8 @@ The protected resource metadata is at
 advertises its endpoints and scopes at
 `/.well-known/oauth-authorization-server`.
 
-Use the authorization code flow with S256 PKCE. Send the absolute MCP URL
-as `resource` during authorization, token exchange, and refresh. The default
+Use the authorization code flow with S256 PKCE. When including `resource`,
+send the absolute MCP URL; omitting it defaults to `/mcp`. The default
 scope is `knowledge:read`. Access tokens last one hour. Refreshing rotates
 both tokens and renews the 30-day refresh window. Store the new pair before
 the next refresh. Reusing an old refresh token revokes the connection.
