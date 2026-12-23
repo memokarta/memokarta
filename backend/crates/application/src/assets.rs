@@ -97,6 +97,9 @@ impl App {
     async fn save_asset(&self, actor: &Actor, asset: &Asset) -> Result<()> {
         let mut store = self.db.begin().await?;
 
+        store
+            .lock_workspace(&asset.workspace_id)
+            .await?;
         authorize(
             &mut store,
             actor,
@@ -107,6 +110,16 @@ impl App {
 
         if asset.uploader != actor.user().id {
             return Err(Error::Forbidden);
+        }
+
+        let used = store
+            .workspace_storage_bytes(&asset.workspace_id)
+            .await?;
+
+        if used.saturating_add(asset.size) > MAX_WORKSPACE_STORAGE {
+            return Err(Error::Invalid(
+                "Workspace storage limit reached",
+            ));
         }
 
         store.save_asset(asset).await?;
@@ -168,6 +181,7 @@ impl App {
 }
 
 pub const MAX_UPLOAD: usize = 16 * 1024 * 1024;
+pub const MAX_WORKSPACE_STORAGE: i64 = 1024 * 1024 * 1024;
 
 fn media_type(data: &[u8]) -> &'static str {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -216,6 +230,14 @@ impl App {
                 "assets:write",
             )
             .await?;
+
+            let used = store.workspace_storage_bytes(workspace).await?;
+
+            if used.saturating_add(asset.size) > MAX_WORKSPACE_STORAGE {
+                return Err(Error::Invalid(
+                    "Workspace storage limit reached",
+                ));
+            }
         }
 
         self.blobs.put(&asset.id, data).await?;

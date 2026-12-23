@@ -48,6 +48,24 @@ impl Store {
             .db()
     }
 
+    pub async fn workspace_asset_ids(&mut self, workspace: &str) -> Result<Vec<String>> {
+        sqlx::query_scalar("SELECT id FROM assets WHERE workspace_id = $1")
+            .bind(workspace)
+            .fetch_all(&mut *self.tx)
+            .await
+            .db()
+    }
+
+    pub async fn workspace_storage_bytes(&mut self, workspace: &str) -> Result<i64> {
+        sqlx::query_scalar(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM assets WHERE workspace_id = $1",
+        )
+        .bind(workspace)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()
+    }
+
     pub async fn remove_unused_asset(&mut self, item: &Item) -> Result<bool> {
         let result = sqlx::query(
             "DELETE FROM assets WHERE id = $1 AND workspace_id = $2 AND uploader = $3

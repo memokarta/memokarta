@@ -185,18 +185,37 @@ impl App {
         let mut store = self.db.begin().await?;
         let space = organization(&mut store, user, workspace).await?;
 
-        match name {
+        let blobs = match name {
             Some(name) => {
                 store
                     .rename_workspace(workspace, &label(name)?)
-                    .await?
+                    .await?;
+
+                Vec::new()
             }
-            None if space.role == Role::Owner => store.delete_workspace(workspace).await?,
+            None if space.role == Role::Owner => {
+                let ids = store.workspace_asset_ids(workspace).await?;
+
+                store.delete_workspace(workspace).await?;
+
+                ids
+            }
             None => return Err(Error::Forbidden),
-        }
+        };
 
         store.commit().await?;
         self.emit(Event::AccessChanged);
+
+        for asset_id in blobs {
+            if let Err(error) = self.blobs.remove(&asset_id).await {
+                tracing::error!(
+                    ?error,
+                    asset = %asset_id,
+                    workspace,
+                    "Failed to remove deleted workspace file"
+                );
+            }
+        }
 
         Ok(())
     }

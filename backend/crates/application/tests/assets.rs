@@ -105,5 +105,10 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
             .is_err()
     );
 
+    // Deleting an organization also removes its stored file bytes.
+    app.manage_organization(&owner, &space.id, None)
+        .await?;
+    assert!(app.download(&actor, &asset.id).await.is_err());
+
     Ok(())
 }
