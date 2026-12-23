@@ -124,9 +124,43 @@ pub(crate) fn visible_fields(content: &Content) -> Vec<&CardField> {
         .collect()
 }
 
-pub(crate) fn has_primary_source(content: &Content) -> bool {
-    let url = content.url.trim();
+pub(crate) fn is_web_url(value: &str) -> bool {
+    let url = value.trim();
     url.starts_with("http://") || url.starts_with("https://")
+}
+
+pub(crate) fn has_primary_source(content: &Content) -> bool {
+    is_web_url(&content.url)
+}
+
+pub(crate) fn is_pure_link_field(field: &CardField) -> bool {
+    field.kind == "link" && field.source_url.is_empty() && is_web_url(&field.value)
+}
+
+pub(crate) fn split_trailing_links<'s, 'a>(
+    fields: &'s [&'a CardField],
+) -> (
+    &'s [&'a CardField],
+    &'s [&'a CardField],
+) {
+    let mut split = fields.len();
+    while split > 0 && is_pure_link_field(fields[split - 1]) {
+        split -= 1;
+    }
+    fields.split_at(split)
+}
+
+pub(crate) fn citation_label(field: &CardField) -> Option<String> {
+    if !is_web_url(&field.source_url) {
+        return None;
+    }
+    if !field.source_label.is_empty() {
+        return Some(field.source_label.clone());
+    }
+    url::Url::parse(field.source_url.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .or_else(|| Some(field.source_url.clone()))
 }
 
 /// Exact mirror of `frontend/src/features/board/blocks.ts`'s `coverGeometry`.

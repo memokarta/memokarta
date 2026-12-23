@@ -1,8 +1,13 @@
 import { create } from '@bufbuild/protobuf'
 import { Position } from '@xyflow/react'
 import { describe, expect, it } from 'vitest'
-import { BoardSchema, ItemSchema } from '@/gen/mind/v1/board_pb'
-import { connectionAutoPorts, edgeSides } from './blocks'
+import { BoardSchema, CardFieldSchema, ItemSchema } from '@/gen/mind/v1/board_pb'
+import {
+  connectionAutoPorts,
+  edgeSides,
+  groupFieldRuns,
+  splitTrailingLinks,
+} from './blocks'
 import { cardHandles } from './Card'
 
 describe('edge routing', () => {
@@ -111,5 +116,47 @@ describe('edge routing', () => {
 
     expect(bottom).toMatchObject({ position: Position.Bottom, x: 99, y: 99 })
     expect(top).toMatchObject({ position: Position.Top, x: 99, y: -1 })
+  })
+})
+
+describe('field link composition', () => {
+  const field = (patch: Parameters<typeof create<typeof CardFieldSchema>>[1]) =>
+    create(CardFieldSchema, patch)
+
+  it('splits trailing pure link fields for the card footer while keeping cited or mid-list links in order', () => {
+    const status = field({ name: 'Status', kind: 'status', value: 'Done' })
+    const midLink = field({ name: 'Mid', kind: 'link', value: 'https://example.org/mid' })
+    const code = field({ name: 'Rule', kind: 'code', value: 'x >= 5' })
+    const citedLink = field({
+      name: 'Cited',
+      kind: 'link',
+      value: 'https://example.org/cited',
+      sourceUrl: 'https://example.org/source',
+    })
+    const tailA = field({ name: 'MR !9', kind: 'link', value: 'https://example.org/mr/9' })
+    const tailB = field({ name: 'Spec', kind: 'link', value: 'https://example.org/spec' })
+
+    expect(splitTrailingLinks([status, midLink, code, tailA, tailB])).toEqual({
+      body: [status, midLink, code],
+      footerLinks: [tailA, tailB],
+    })
+
+    expect(splitTrailingLinks([status, citedLink, tailA])).toEqual({
+      body: [status, citedLink],
+      footerLinks: [tailA],
+    })
+  })
+
+  it('groups consecutive pure link fields into horizontal runs', () => {
+    const status = field({ name: 'Status', kind: 'status', value: 'Done' })
+    const linkA = field({ name: 'Doc A', kind: 'link', value: 'https://example.org/a' })
+    const linkB = field({ name: 'Doc B', kind: 'link', value: 'https://example.org/b' })
+    const owner = field({ name: 'Owner', kind: 'badge', value: 'Core' })
+
+    expect(groupFieldRuns([status, linkA, linkB, owner])).toEqual([
+      { kind: 'field', field: status },
+      { kind: 'links', fields: [linkA, linkB] },
+      { kind: 'field', field: owner },
+    ])
   })
 })

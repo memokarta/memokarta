@@ -1,5 +1,5 @@
 import type { CardField, Content } from '@/gen/mind/v1/board_pb'
-import { sourceUrl, visibleFields } from './blocks'
+import { groupFieldRuns, sourceUrl, visibleFields } from './blocks'
 import { Source } from './Sources'
 
 export function FieldValue({
@@ -16,7 +16,11 @@ export function FieldValue({
 
     if (href)
       return (
-        <Source href={href} label={(compact && field.shortValue) || name} />
+        <Source
+          href={href}
+          icon="none"
+          label={(compact && field.shortValue) || name}
+        />
       )
   }
 
@@ -32,43 +36,76 @@ export function FieldValue({
   )
 }
 
+function FieldPair({ field, full }: { field: CardField; full?: boolean }) {
+  const href = sourceUrl(field.sourceUrl)
+  const compact = ['solid', 'dashed', 'link'].includes(field.kind)
+  const hiddenLabel = compact || (!full && field.kind === 'status')
+
+  return (
+    <div
+      className="field-pair"
+      data-kind={field.kind || 'text'}
+      data-cited={href ? 'true' : undefined}
+      data-compact-label={hiddenLabel ? 'true' : undefined}
+    >
+      <dt className={hiddenLabel ? 'sr-only' : undefined}>{field.name}</dt>
+      <dd>
+        <FieldValue field={field} compact={!full} />
+      </dd>
+      {href && (
+        <dd className="field-citation">
+          <Source
+            href={href}
+            icon="none"
+            label={field.sourceLabel || new URL(href).hostname}
+          />
+        </dd>
+      )}
+    </div>
+  )
+}
+
 export function FieldValues({
   content,
+  fields: explicit,
   full,
 }: {
   content: Content
+  fields?: CardField[]
   full?: boolean
 }) {
-  const fields = full ? content.fields : visibleFields(content)
+  const fields = explicit ?? (full ? content.fields : visibleFields(content))
 
   if (!fields.length) return null
 
-  return (
-    <dl className="field-values" data-expanded={full}>
-      {fields.map((field) => {
-        const href = sourceUrl(field.sourceUrl)
-        const compact = ['solid', 'dashed', 'link'].includes(field.kind)
-        const hiddenLabel = compact || (!full && field.kind === 'status')
+  if (full) {
+    return (
+      <dl className="field-values" data-expanded={full}>
+        {fields.map((field) => (
+          <FieldPair key={field.name} field={field} full />
+        ))}
+      </dl>
+    )
+  }
 
-        return (
-          <div className="field-pair" key={field.name}>
-            <dt className={hiddenLabel ? 'sr-only' : undefined}>
-              {field.name}
-            </dt>
-            <dd>
-              <FieldValue field={field} compact={!full} />
-            </dd>
-            {href && (
-              <dd className="field-citation">
-                <Source
-                  href={href}
-                  label={field.sourceLabel || new URL(href).hostname}
-                />
-              </dd>
-            )}
+  const runs = groupFieldRuns(fields)
+
+  return (
+    <dl className="field-values">
+      {runs.map((run) =>
+        run.kind === 'links' ? (
+          <div
+            className="field-link-group"
+            key={'links-' + run.fields[0].name}
+          >
+            {run.fields.map((field) => (
+              <FieldPair key={field.name} field={field} />
+            ))}
           </div>
-        )
-      })}
+        ) : (
+          <FieldPair key={run.field.name} field={run.field} />
+        ),
+      )}
     </dl>
   )
 }

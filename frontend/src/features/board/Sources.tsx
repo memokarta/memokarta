@@ -17,25 +17,40 @@ export const sourceIcons = {
   pen: PenTool,
 }
 
-type SourceProps = { href: string; label: string; icon?: string }
+export type SourceVariant = 'chip' | 'plain'
 
-export function Source({ href, label, icon = 'link' }: SourceProps) {
+type SourceProps = {
+  href: string
+  label: string
+  icon?: string
+  variant?: SourceVariant
+}
+
+export function Source({
+  href,
+  label,
+  icon = 'link',
+  variant = 'chip',
+}: SourceProps) {
   const Icon = Object.hasOwn(sourceIcons, icon)
     ? sourceIcons[icon as keyof typeof sourceIcons]
     : Link2
+  const showIcon =
+    icon !== 'none' && (variant === 'plain' || (icon !== 'link' && icon !== ''))
 
   return (
     <a
       href={href}
       className="block-source nodrag"
+      data-variant={variant}
       title={href}
       target="_blank"
       rel="noreferrer"
       onClick={(event) => event.stopPropagation()}
     >
-      {icon !== 'none' && <Icon size={13} aria-hidden />}
+      {showIcon && <Icon size={variant === 'chip' ? 12 : 13} aria-hidden />}
       <span className="truncate">{label}</span>
-      <ArrowUpRight size={13} />
+      <ArrowUpRight size={variant === 'chip' ? 12 : 13} aria-hidden />
     </a>
   )
 }

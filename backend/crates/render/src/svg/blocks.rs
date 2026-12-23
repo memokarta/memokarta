@@ -4,27 +4,111 @@ use mind_domain::{BlockRow, CardField, Item};
 
 use super::{MAX_LINES_PER_CARD, SvgWriter};
 use crate::{
-    geometry::{Rect, visible_fields},
+    geometry::{
+        Rect, citation_label, is_pure_link_field, split_trailing_links, visible_fields,
+    },
     text::{measure_text_px, truncate_line, wrap_text},
     theme::{field_tone_color, item_title, primary_source_label},
 };
 
 impl SvgWriter {
     #[allow(clippy::too_many_arguments)]
+    fn draw_source_chip(
+        &mut self,
+        x: f64,
+        y: f64,
+        max_w: f64,
+        label: &str,
+        fg: &'static str,
+        text_op: f64,
+        align_right: bool,
+    ) -> f64 {
+        let arrow_w = 13.0;
+        let pad_x = 14.0;
+        let lbl = truncate_line(
+            label,
+            (max_w - pad_x - arrow_w).max(18.0),
+            11.5,
+        );
+        let chip_w = (measure_text_px(&lbl, 11.5) + pad_x + arrow_w).min(max_w);
+        let rx = if align_right { x - chip_w } else { x };
+        let _ = writeln!(
+            self.buf,
+            r#"<rect x="{rx:.1}" y="{y:.1}" width="{chip_w:.1}" height="21" rx="6" fill="{fg}" fill-opacity="0.06" stroke="{fg}" stroke-opacity="0.13" stroke-width="1"/>"#
+        );
+        self.draw_text(
+            rx + 7.0,
+            y + 14.0,
+            &lbl,
+            11.5,
+            fg,
+            "500",
+            text_op,
+            false,
+            "start",
+        );
+        self.draw_text(
+            rx + chip_w - 7.0,
+            y + 14.0,
+            "↗",
+            11.0,
+            fg,
+            "500",
+            text_op * 0.72,
+            false,
+            "end",
+        );
+        chip_w
+    }
+
+    fn draw_chip_flow(
+        &mut self,
+        x: f64,
+        y: f64,
+        max_w: f64,
+        labels: &[String],
+        fg: &'static str,
+        text_op: f64,
+    ) -> f64 {
+        let mut cx = x;
+        let mut cy = y;
+        let limit = x + max_w;
+        for label in labels {
+            let needed = (measure_text_px(label, 11.5) + 27.0).min(max_w);
+            if cx > x && cx + needed > limit {
+                cx = x;
+                cy += 27.0;
+            }
+            let drawn = self.draw_source_chip(
+                cx,
+                cy,
+                (limit - cx).max(40.0),
+                label,
+                fg,
+                text_op,
+                false,
+            );
+            cx += drawn + 6.0;
+        }
+        (cy - y) + 21.0
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_composed_body(
         &mut self,
         rect: Rect,
         item: &Item,
         fg: &'static str,
-        subtle: &'static str,
-        subtle_op: f64,
+        _subtle: &'static str,
+        _subtle_op: f64,
         colored_card: bool,
         auto_h: bool,
     ) {
         let p = self.palette;
         let inner_x = rect.x + 16.0;
         let inner_w = (rect.width - 32.0).max(48.0);
-        let mut cy = rect.y + 14.0;
+        let mut cy = rect.y + 15.0;
+        let chip_op = if colored_card { 0.88 } else { 0.82 };
 
         if !item.content.title.is_empty() {
             let max_t = if auto_h { Some(6) } else { Some(1) };
@@ -47,7 +131,7 @@ impl SvgWriter {
                 );
                 cy += 20.5;
             }
-            cy += 8.0;
+            cy += 10.0;
         }
 
         if !item.content.text.is_empty() {
@@ -72,25 +156,62 @@ impl SvgWriter {
                     13.0,
                     fg,
                     "400",
-                    0.84,
+                    0.86,
                     false,
                     "start",
                 );
-                cy += 19.0;
+                cy += 19.5;
             }
-            cy += 8.0;
+            cy += 10.0;
         }
 
-        let fields = visible_fields(&item.content);
-        if !fields.is_empty() {
-            let label_w = (inner_w * 0.32).max(48.0);
-            let val_x = inner_x + label_w + 9.0;
-            let val_w = (inner_w - label_w - 9.0).max(48.0);
+        let visible = visible_fields(&item.content);
+        let (body_fields, footer_links) = split_trailing_links(&visible);
+        let mut has_body = !item.content.title.is_empty() || !item.content.text.is_empty();
 
-            for field in fields {
+        if !body_fields.is_empty() {
+            has_body = true;
+            let label_w = (inner_w * 0.32).clamp(48.0, 112.0);
+            let val_x = inner_x + label_w + 10.0;
+            let val_w = (inner_w - label_w - 10.0).max(48.0);
+            let mut row_count = 0usize;
+            let mut idx = 0usize;
+
+            while idx < body_fields.len() {
                 if !auto_h && cy + 18.0 > rect.bottom() - 8.0 {
                     break;
                 }
+                if row_count > 0 {
+                    let div_y = cy + 4.0;
+                    let _ = writeln!(
+                        self.buf,
+                        r#"<line x1="{inner_x:.1}" y1="{div_y:.1}" x2="{:.1}" y2="{div_y:.1}" stroke="{fg}" stroke-opacity="0.08" stroke-width="1"/>"#,
+                        inner_x + inner_w,
+                    );
+                    cy += 12.0;
+                }
+                row_count += 1;
+
+                if is_pure_link_field(body_fields[idx]) {
+                    let mut labels = Vec::new();
+                    while idx < body_fields.len() && is_pure_link_field(body_fields[idx]) {
+                        let f = body_fields[idx];
+                        labels.push(if f.short_value.is_empty() {
+                            f.name.clone()
+                        } else {
+                            f.short_value.clone()
+                        });
+                        idx += 1;
+                    }
+                    let used = self.draw_chip_flow(
+                        inner_x, cy, inner_w, &labels, fg, chip_op,
+                    );
+                    cy += used + 4.0;
+                    continue;
+                }
+
+                let field = body_fields[idx];
+                idx += 1;
                 let shown = if field.short_value.is_empty() {
                     &field.value
                 } else {
@@ -102,17 +223,93 @@ impl SvgWriter {
                     colored_card,
                     p,
                 );
+                let cite = citation_label(field);
+
                 if matches!(
                     field.kind.as_str(),
-                    "status" | "solid" | "dashed"
+                    "status" | "solid" | "dashed" | "link"
                 ) {
+                    let mut value_max_w = inner_w;
+                    let mut cite_next_line = false;
+                    if let Some(ref c_lbl) = cite {
+                        let chip_w =
+                            (measure_text_px(c_lbl, 11.5) + 27.0).min(inner_w * 0.55);
+                        if measure_text_px(shown, 13.0) + 20.0 + chip_w <= inner_w {
+                            value_max_w = (inner_w - chip_w - 10.0).max(48.0);
+                            self.draw_source_chip(
+                                inner_x + inner_w,
+                                cy,
+                                chip_w,
+                                c_lbl,
+                                fg,
+                                chip_op,
+                                true,
+                            );
+                        } else {
+                            cite_next_line = true;
+                        }
+                    }
+                    let val_lines_count = self.draw_field_value(
+                        inner_x,
+                        cy,
+                        value_max_w,
+                        field,
+                        shown,
+                        tone,
+                        auto_h,
+                    );
+                    let row_h = (val_lines_count as f64 * 19.0).max(22.0);
+                    cy += row_h;
+                    if cite_next_line && let Some(ref c_lbl) = cite {
+                        cy += 4.0;
+                        self.draw_source_chip(
+                            inner_x + inner_w,
+                            cy,
+                            inner_w,
+                            c_lbl,
+                            fg,
+                            chip_op,
+                            true,
+                        );
+                        cy += 22.0;
+                    }
+                    cy += 4.0;
+                    continue;
+                }
+
+                if let Some(ref c_lbl) = cite {
+                    let chip_w = (measure_text_px(c_lbl, 11.5) + 27.0).min(inner_w * 0.62);
+                    let hdr_label_w = (inner_w - chip_w - 10.0).max(48.0);
+                    let lbl = truncate_line(&field.name, hdr_label_w, 12.0);
+                    self.draw_text(
+                        inner_x,
+                        cy + 14.0,
+                        &lbl,
+                        12.0,
+                        fg,
+                        "400",
+                        0.7,
+                        false,
+                        "start",
+                    );
+                    self.draw_source_chip(
+                        inner_x + inner_w,
+                        cy,
+                        chip_w,
+                        c_lbl,
+                        fg,
+                        chip_op,
+                        true,
+                    );
+                    cy += 25.0;
                     let val_lines_count = self.draw_field_value(
                         inner_x, cy, inner_w, field, shown, tone, auto_h,
                     );
-                    let row_h = (val_lines_count as f64 * 19.0).max(23.0);
-                    cy += row_h + 6.0;
+                    let row_h = (val_lines_count as f64 * 19.0).max(22.0);
+                    cy += row_h + 4.0;
                     continue;
                 }
+
                 let label_lines = if auto_h {
                     wrap_text(
                         &field.name,
@@ -131,7 +328,7 @@ impl SvgWriter {
                         12.0,
                         fg,
                         "400",
-                        0.74,
+                        0.7,
                         false,
                         "start",
                     );
@@ -141,35 +338,85 @@ impl SvgWriter {
                     val_x, cy, val_w, field, shown, tone, auto_h,
                 );
                 let row_h =
-                    (label_lines.len().max(val_lines_count) as f64 * 19.0).max(23.0);
-                cy += row_h + 6.0;
+                    (label_lines.len().max(val_lines_count) as f64 * 19.0).max(22.0);
+                cy += row_h + 4.0;
             }
+            cy += 6.0;
         }
 
-        if let Some(master) = &item.master {
-            let my = (rect.bottom() - 14.0).max(cy + 14.0);
-            if my <= rect.bottom() - 6.0 {
-                let lbl = format!(
-                    "Original · v{}",
-                    master.version
-                );
-                self.draw_text(
-                    inner_x, my, &lbl, 12.0, fg, "500", 0.76, false, "start",
-                );
-            }
-        }
-
+        let mut footer_chips: Vec<String> = footer_links
+            .iter()
+            .map(|f| {
+                if f.short_value.is_empty() {
+                    f.name.clone()
+                } else {
+                    f.short_value.clone()
+                }
+            })
+            .collect();
         if let Some(src) = primary_source_label(&item.content) {
-            let sy = if item.master.is_some() {
-                (rect.bottom() - 32.0).max(cy + 12.0)
+            footer_chips.push(src);
+        }
+
+        if !footer_chips.is_empty() || item.master.is_some() {
+            let footer_h = if !footer_chips.is_empty() { 24.0 } else { 18.0 };
+            let mut fy = if auto_h {
+                cy
             } else {
-                (rect.bottom() - 14.0).max(cy + 12.0)
+                (rect.bottom() - 15.0 - footer_h).max(cy)
             };
-            if sy <= rect.bottom() - 6.0 {
-                let s = truncate_line(&src, inner_w, 12.0);
-                self.draw_text(
-                    inner_x, sy, &s, 12.0, subtle, "500", subtle_op, false, "start",
-                );
+            if fy <= rect.bottom() - 12.0 {
+                if has_body {
+                    let _ = writeln!(
+                        self.buf,
+                        r#"<line x1="{inner_x:.1}" y1="{fy:.1}" x2="{:.1}" y2="{fy:.1}" stroke="{fg}" stroke-opacity="0.10" stroke-width="1"/>"#,
+                        inner_x + inner_w,
+                    );
+                    fy += 9.0;
+                }
+                if !footer_chips.is_empty() {
+                    let used = self.draw_chip_flow(
+                        inner_x,
+                        fy,
+                        inner_w,
+                        &footer_chips,
+                        fg,
+                        chip_op,
+                    );
+                    if let Some(master) = &item.master {
+                        let lbl = format!(
+                            "Original · v{}",
+                            master.version
+                        );
+                        self.draw_text(
+                            inner_x + inner_w,
+                            fy + used - 6.0,
+                            &lbl,
+                            12.0,
+                            fg,
+                            "500",
+                            0.74,
+                            false,
+                            "end",
+                        );
+                    }
+                } else if let Some(master) = &item.master {
+                    let lbl = format!(
+                        "Original · v{}",
+                        master.version
+                    );
+                    self.draw_text(
+                        inner_x,
+                        fy + 14.0,
+                        &lbl,
+                        12.0,
+                        fg,
+                        "500",
+                        0.74,
+                        false,
+                        "start",
+                    );
+                }
             }
         }
     }
@@ -220,10 +467,15 @@ impl SvgWriter {
             .copied()
             .filter(|f| f.kind == "status")
             .collect();
+        let compact_links: Vec<&CardField> = visible
+            .iter()
+            .copied()
+            .filter(|f| f.kind == "link")
+            .collect();
         let details: Vec<&CardField> = visible
             .iter()
             .copied()
-            .filter(|f| f.kind != "status")
+            .filter(|f| f.kind != "status" && f.kind != "link")
             .collect();
 
         let summary_text = item
@@ -274,32 +526,49 @@ impl SvgWriter {
             cy += 24.0 + gap;
         }
 
-        let source = primary_source_label(&item.content);
-        if !status.is_empty() || source.is_some() {
-            let footer_y = (rect.bottom() - 32.0).max(cy);
+        let mut footer_chips: Vec<String> = compact_links
+            .iter()
+            .map(|f| {
+                if f.short_value.is_empty() {
+                    f.name.clone()
+                } else {
+                    f.short_value.clone()
+                }
+            })
+            .collect();
+        if let Some(src) = primary_source_label(&item.content) {
+            footer_chips.push(src);
+        }
+
+        if !status.is_empty() || !footer_chips.is_empty() {
+            let footer_y = (rect.bottom() - 34.0).max(cy);
+            let chip_op = if colored_card { 0.88 } else { 0.82 };
             if !status.is_empty() {
                 self.draw_inline_fields(
                     inner_x,
                     footer_y,
-                    inner_w * 0.65,
+                    inner_w * 0.55,
                     &status,
                     fg,
                     colored_card,
                 );
             }
-            if let Some(src) = source {
-                let s = truncate_line(&src, inner_w * 0.45, 12.0);
-                self.draw_text(
-                    rect.right() - 17.0,
-                    footer_y + 13.0,
-                    &s,
-                    12.0,
-                    subtle,
-                    "500",
-                    subtle_op,
-                    false,
-                    "end",
+            let mut rx = rect.right() - 17.0;
+            for lbl in footer_chips.iter().rev() {
+                let avail = (rx - inner_x).max(0.0);
+                if avail < 36.0 {
+                    break;
+                }
+                let drawn = self.draw_source_chip(
+                    rx,
+                    footer_y,
+                    avail.min(inner_w * 0.6),
+                    lbl,
+                    fg,
+                    chip_op,
+                    true,
                 );
+                rx -= drawn + 6.0;
             }
         }
     }
@@ -383,10 +652,19 @@ impl SvgWriter {
                     cx += 12.0 + measure_text_px(&lbl, 13.0) + 10.0;
                 }
                 "code" => {
-                    let lbl = truncate_line(shown, remaining, 12.0);
+                    let lbl = truncate_line(
+                        shown,
+                        (remaining - 12.0).max(16.0),
+                        12.0,
+                    );
+                    let bw = (measure_text_px(&lbl, 12.0) + 12.0).min(remaining);
+                    let _ = writeln!(
+                        self.buf,
+                        r#"<rect x="{cx:.1}" y="{y:.1}" width="{bw:.1}" height="20" rx="5" fill="{tone}" fill-opacity="0.06"/>"#
+                    );
                     self.draw_text(
-                        cx,
-                        y + 13.5,
+                        cx + 6.0,
+                        y + 14.0,
                         &lbl,
                         12.0,
                         tone,
@@ -395,7 +673,7 @@ impl SvgWriter {
                         true,
                         "start",
                     );
-                    cx += measure_text_px(&lbl, 12.0) + 9.0;
+                    cx += bw + 8.0;
                 }
                 _ => {
                     let lbl = truncate_line(shown, remaining, 13.0);
@@ -511,14 +789,34 @@ impl SvgWriter {
             }
             "code" => {
                 let lines = if auto_h {
-                    wrap_text(shown, max_w, 12.0, Some(8))
+                    wrap_text(
+                        shown,
+                        (max_w - 12.0).max(24.0),
+                        12.0,
+                        Some(8),
+                    )
                 } else {
-                    vec![truncate_line(shown, max_w, 12.0)]
+                    vec![truncate_line(
+                        shown,
+                        (max_w - 12.0).max(24.0),
+                        12.0,
+                    )]
                 };
+                let max_line_w = lines
+                    .iter()
+                    .map(|l| measure_text_px(l, 12.0))
+                    .fold(0.0_f64, f64::max);
+                let box_w = (max_line_w + 12.0).min(max_w);
+                let box_h = (lines.len().max(1) as f64 * 18.0) + 4.0;
+                let _ = writeln!(
+                    self.buf,
+                    r#"<rect x="{x:.1}" y="{:.1}" width="{box_w:.1}" height="{box_h:.1}" rx="5" fill="{tone}" fill-opacity="0.06"/>"#,
+                    y + 1.0,
+                );
                 for (idx, l) in lines.iter().enumerate() {
                     self.draw_text(
-                        x,
-                        y + 14.5 + idx as f64 * 18.0,
+                        x + 6.0,
+                        y + 15.0 + idx as f64 * 18.0,
                         l,
                         12.0,
                         tone,
@@ -529,6 +827,17 @@ impl SvgWriter {
                     );
                 }
                 lines.len().max(1)
+            }
+            "link" => {
+                let label = if field.short_value.is_empty() {
+                    &field.name
+                } else {
+                    &field.short_value
+                };
+                self.draw_source_chip(
+                    x, y, max_w, label, tone, 0.85, false,
+                );
+                1
             }
             _ => {
                 let lines = if auto_h {
