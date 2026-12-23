@@ -1,3 +1,4 @@
+mod admin;
 mod boards;
 mod connections;
 mod convert;
@@ -15,6 +16,9 @@ mod proto {
 
 pub fn routes(app: App) -> axum::Router {
     let router = connectrpc::Router::new()
+        .add_service(Arc::new(admin::Admin(
+            app.clone(),
+        )))
         .add_service(Arc::new(
             connections::Connections(app.clone()),
         ))

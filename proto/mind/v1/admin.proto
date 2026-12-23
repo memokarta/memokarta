@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package mind.v1;
+
+service AdminService {
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
+  rpc SetWorkspaceQuotas(SetWorkspaceQuotasRequest) returns (SetWorkspaceQuotasResponse);
+  rpc SetOperator(SetOperatorRequest) returns (SetOperatorResponse);
+}
+
+message WorkspaceQuotas {
+  optional int64 storage_bytes = 1;
+  optional uint32 member_limit = 2;
+  optional uint32 item_limit = 3;
+}
+
+message WorkspaceSummary {
+  string id = 1;
+  string name = 2;
+  bool personal = 3;
+  string owner_name = 4;
+  string owner_email = 5;
+  double created_at = 6;
+  int64 storage_used_bytes = 7;
+  uint32 member_count = 8;
+  uint32 item_count = 9;
+  WorkspaceQuotas quotas = 10;
+}
+
+message AdminUser {
+  string id = 1;
+  string name = 2;
+  string email = 3;
+  bool operator = 4;
+  double created_at = 5;
+  uint32 workspace_count = 6;
+}
+
+message GetOverviewRequest {}
+
+message GetOverviewResponse {
+  uint32 total_users = 1;
+  int64 default_storage_quota_bytes = 2;
+  repeated WorkspaceSummary workspaces = 3;
+  repeated AdminUser users = 4;
+}
+
+message SetWorkspaceQuotasRequest {
+  string workspace_id = 1;
+  WorkspaceQuotas quotas = 2;
+}
+
+message SetWorkspaceQuotasResponse {
+  WorkspaceSummary workspace = 1;
+}
+
+message SetOperatorRequest {
+  string user_id = 1;
+  bool operator = 2;
+}
+
+message SetOperatorResponse {
+  AdminUser user = 1;
+}

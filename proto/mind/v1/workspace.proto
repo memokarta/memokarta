@@ -38,6 +38,7 @@ message GetSessionResponse {
   bool google_login = 4;
   bool open_registration = 5;
   string origin = 6;
+  bool operator = 7;
 }
 
 message CreateOrganizationRequest {

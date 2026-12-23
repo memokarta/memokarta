@@ -8,6 +8,7 @@ fn main() -> anyhow::Result<()> {
         "mind/v1/workspace.proto",
         "mind/v1/board.proto",
         "mind/v1/mcp.proto",
+        "mind/v1/admin.proto",
     ];
 
     println!(

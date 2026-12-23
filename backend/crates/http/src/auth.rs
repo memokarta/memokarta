@@ -76,6 +76,10 @@ impl SignIn {
             }
         }
 
+        if path == "/admin" {
+            return "/admin".into();
+        }
+
         if path.starts_with("/connect/authorize?")
             && path.is_ascii()
             && !path.chars().any(|c| c.is_control() || c == ' ')
@@ -299,6 +303,7 @@ mod tests {
         };
 
         assert_eq!(login(&target), target);
+        assert_eq!(login("/admin"), "/admin");
         assert_eq!(
             login("/connect/authorize?x=1"),
             "/connect/authorize?x=1"

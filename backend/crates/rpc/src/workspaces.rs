@@ -23,6 +23,7 @@ impl WorkspaceService for Workspaces {
         };
 
         if let Ok(session) = session(&ctx) {
+            response.operator = self.0.is_operator(&session.user);
             response.user = User::from(session.user.clone()).into();
             response.workspaces = self
                 .0
