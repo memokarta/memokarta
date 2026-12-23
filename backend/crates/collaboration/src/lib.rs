@@ -4,7 +4,7 @@ mod text;
 
 pub use layout::{layout, save_layout};
 pub use report::{document_sources, from_markdown};
-pub use text::{apply_text, document_links, initial_text};
+pub use text::{apply_text, document_assets, document_links, initial_text};
 
 use mind_domain::{Error, Result};
 use yrs::{

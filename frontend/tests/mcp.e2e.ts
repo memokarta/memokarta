@@ -513,7 +513,6 @@ test('Markdown imports open as native documents and metadata edits preserve cita
   for (const markdown of [
     '[bad](javascript:alert)',
     '[missing](mind://item/' + randomUUID() + ')',
-    '<script>bad</script>',
   ]) {
     await rejected('update_item', { id, version: 2, markdown })
   }
@@ -1236,6 +1235,102 @@ test('document code and diff blocks use language aliases, preserve source and al
   await code.click()
   await expect(language).toHaveValue('ts')
   expect(await code.textContent()).toBe(source)
+})
+
+test('documents render GFM tables, interactive task lists, footnotes and embedded asset images', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const { tool, boardId } = await connect(page, [
+    'knowledge:read',
+    'knowledge:write',
+    'assets:write',
+  ])
+  const png = await page.screenshot({ clip: { x: 0, y: 0, width: 48, height: 48 } })
+  const { asset_id } = await tool('upload_asset', {
+    name: 'diagram.png',
+    base64: png.toString('base64'),
+  })
+  const { item_id: id } = await tool('create_item', {
+    board_id: boardId,
+    kind: 'document',
+    content: { title: 'Rich GFM' },
+    markdown: [
+      '| Feature | State |',
+      '| :--- | ---: |',
+      '| Tables | **Live** |',
+      '',
+      '- [x] Ship tables',
+      '- [ ] Check off item',
+      '',
+      'See diagram[^1]:',
+      '',
+      `![System diagram](mind://asset/${asset_id})`,
+      '',
+      'Press <kbd>⌘K</kbd> for H<sub>2</sub>O, 2<sup>8</sup>, <mark>key</mark>, and <u>note</u>.',
+      '',
+      '<details>',
+      '<summary>More details</summary>',
+      '',
+      'Collapsed **body** inside details.',
+      '',
+      '</details>',
+      '',
+      '<script>alert("literal")</script>',
+      '',
+      '[^1]: Uploaded through MCP asset storage.',
+    ].join('\n'),
+  })
+
+  await page.goto('/b/' + boardId + '?item=' + id)
+
+  const body = page.getByLabel('Document text')
+
+  await expect(body.locator('table th')).toHaveText(['Feature', 'State'])
+  await expect(body.locator('table td strong')).toHaveText('Live')
+  await expect(body.locator('table td').nth(1)).toHaveCSS('text-align', 'right')
+  await expect(body.locator('kbd')).toHaveText('⌘K')
+  await expect(body.locator('sub')).toHaveText('2')
+  await expect(body.locator('mark')).toHaveText('key')
+  await expect(body.locator('u')).toHaveText('note')
+  await expect(body).toContainText('<script>alert("literal")</script>')
+  await expect(body.locator('script')).toHaveCount(0)
+
+  const detailsToggle = body.getByRole('button', { name: 'More details' })
+
+  await expect(detailsToggle).toHaveAttribute('aria-expanded', 'false')
+  await detailsToggle.click()
+  await expect(detailsToggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(body.locator('.doc-details-body strong')).toHaveText('body')
+
+  const checks = body.locator('.doc-task-item input[type="checkbox"]')
+
+  await expect(checks).toHaveCount(2)
+  await expect(checks.nth(0)).toBeChecked()
+  await expect(checks.nth(1)).not.toBeChecked()
+  await checks.nth(1).click()
+  await expect(checks.nth(1)).toBeChecked()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+
+  await expect(body.locator('.doc-footnote-ref')).toContainText('[1]')
+  await expect(body.locator('.doc-footnote-def')).toContainText(
+    'Uploaded through MCP asset storage.',
+  )
+
+  const img = body.locator('.doc-image img')
+
+  await expect(img).toBeVisible()
+  await expect(img).toHaveAttribute('src', '/files/' + asset_id + '/content')
+  await expect
+    .poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
+    .toBe(true)
+
+  await page.reload()
+  await expect(
+    page.getByLabel('Document text').locator('.doc-task-item input[type="checkbox"]').nth(1),
+  ).toBeChecked()
 })
 
 test('MCP notes keep their source lines, counts and citations through patches', async ({

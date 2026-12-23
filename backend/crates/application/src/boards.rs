@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use mind_collaboration::{apply_text, document_links, from_markdown, initial_text, layout};
+use mind_collaboration::{
+    apply_text, document_assets, document_links, from_markdown, initial_text, layout,
+};
 use mind_domain::{
     Actor, Board, CollectionPreview, Content, ContentPatch, Error, Item, Layout, Result,
     Revision, Search, now,
@@ -136,7 +138,21 @@ pub(crate) async fn update_links(
 
     store
         .index_item_links(item, &actor.user().id, &links)
-        .await
+        .await?;
+
+    if item.kind == "document" {
+        let assets = document_assets(&item.state)?;
+
+        store
+            .index_document_assets(
+                item,
+                &actor.user().id,
+                &assets,
+            )
+            .await?;
+    }
+
+    Ok(())
 }
 
 impl App {

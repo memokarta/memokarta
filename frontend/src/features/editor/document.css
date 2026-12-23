@@ -263,3 +263,217 @@
 .ProseMirror-selectednode .card-reference {
   outline: 1px solid var(--blue);
 }
+
+.prose-body .doc-table-wrap {
+  margin: 1em 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.prose-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.prose-body :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+  min-width: 80px;
+}
+.prose-body :is(th, td):last-child {
+  border-right: 0;
+}
+.prose-body tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.prose-body th {
+  background: var(--soft);
+  font-weight: 620;
+}
+.prose-body :is(th, td) p {
+  margin: 0;
+}
+
+.prose-body ul.doc-task-list {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.75em 0;
+}
+.prose-body .doc-task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0.25em 0;
+}
+.prose-body .doc-task-box {
+  display: flex;
+  align-items: center;
+  height: 1.72em;
+  flex: none;
+}
+.prose-body .doc-task-box input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.prose-body .doc-task-content {
+  flex: 1;
+  min-width: 0;
+}
+.prose-body .doc-task-item[data-checked='true'] > .doc-task-content > p {
+  color: var(--subtle);
+  text-decoration: line-through;
+}
+
+.prose-body .doc-image {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  margin: 6px 0;
+  vertical-align: middle;
+}
+.prose-body .doc-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  object-fit: contain;
+}
+.prose-body .doc-image-caption {
+  font-size: 13px;
+  color: var(--subtle);
+  line-height: 1.4;
+}
+.prose-body .doc-image-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--subtle);
+  font-size: 13px;
+}
+
+.prose-body .doc-footnote-ref {
+  font-size: 0.78em;
+  line-height: 0;
+  margin-inline: 1px;
+}
+.prose-body .doc-footnote-ref button {
+  color: var(--blue);
+  font-weight: 560;
+  cursor: pointer;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+.prose-body .doc-footnote-ref button:hover {
+  background: var(--wash);
+}
+.prose-body .doc-footnote-def {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0.5em 0;
+  padding-top: 0.5em;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--subtle);
+}
+.prose-body .doc-footnote-def + .doc-footnote-def {
+  border-top: 0;
+  padding-top: 0;
+}
+.prose-body .doc-footnote-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 2ch;
+}
+.prose-body .doc-footnote-body {
+  flex: 1;
+  min-width: 0;
+}
+.prose-body .doc-footnote-body p {
+  margin: 0 0 0.35em;
+}
+.prose-body .doc-footnote-body p:last-child {
+  margin-bottom: 0;
+}
+.prose-body hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 1.5em 0;
+}
+
+.prose-body kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font: 600 0.82em/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--ink);
+  background: var(--soft);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  vertical-align: baseline;
+}
+.prose-body mark {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #f5c542 32%, transparent);
+  color: inherit;
+}
+.dark .prose-body mark {
+  background: color-mix(in srgb, #f5c542 24%, transparent);
+}
+.prose-body u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.prose-body .doc-details {
+  margin: 0.9em 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--soft) 45%, transparent);
+  overflow: hidden;
+}
+.prose-body .doc-details-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 15px;
+  font-weight: 580;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.prose-body .doc-details-summary:hover {
+  background: var(--soft);
+}
+.prose-body .doc-details-summary svg {
+  flex: none;
+  color: var(--subtle);
+  transition: transform 0.14s ease;
+}
+.prose-body .doc-details[data-open='true'] > .doc-details-summary svg {
+  transform: rotate(90deg);
+}
+.prose-body .doc-details-body {
+  padding: 8px 14px 12px;
+  border-top: 1px solid var(--line);
+}
+.prose-body .doc-details-body > div > :last-child {
+  margin-bottom: 0;
+}

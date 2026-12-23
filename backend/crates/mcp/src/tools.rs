@@ -33,7 +33,7 @@ struct Create {
     content: Content,
     /// Required for kind derivative. Copy this exact card version. Only color and composition can differ. Notes belong to the snapshot.
     master: Option<mind_domain::CardMaster>,
-    /// Document Markdown with headings, emphasis, lists, [web citations](https://example.org) and [cards](mind://item/UUID). Omit content.text.
+    /// Document Markdown with headings, emphasis, lists, task lists, GFM tables, footnotes, code/diff fences, [web citations](https://example.org), [cards](mind://item/UUID), and ![images](mind://asset/UUID). Omit content.text.
     markdown: Option<String>,
     asset_id: Option<String>,
     /// Existing items to include when creating a collection.
@@ -64,7 +64,7 @@ struct Update {
     /// Only supplied fields change. Arrays and maps replace their previous values.
     #[serde(default)]
     content: ContentPatch,
-    /// Explicitly replace the document body with formatted Markdown. Use [card](mind://item/UUID) for a card reference. Omit content.text.
+    /// Explicitly replace the document body with formatted Markdown (tables, task lists, footnotes, code/diff fences, [card](mind://item/UUID), ![image](mind://asset/UUID)). Omit content.text.
     markdown: Option<String>,
 }
 

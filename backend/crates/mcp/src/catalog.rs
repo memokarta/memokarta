@@ -88,7 +88,7 @@ pub(crate) fn list(request: Catalog) -> Value {
         }),
         json!({
             "kind":"document",
-            "use":"Native rich text with an optional summary layout, typed fields, citations and linked cards. Omit content.text for Markdown. Use a fenced code block (```lang) for syntax highlighting or ```diff / ```diff lang for an interactive inline diff view.",
+            "use":"Native rich text with an optional summary layout, typed fields, citations and linked cards. Omit content.text for Markdown. Supports headings, marks, lists, task lists (- [x]), GFM tables, blockquotes, footnotes ([^1]), fenced code blocks (```lang), inline diffs (```diff or ```diff lang), card links ([card](mind://item/UUID)) and uploaded images (![alt](mind://asset/UUID) or mind://item/UUID).",
             "content":{"title":"Findings","properties":{"display":"summary","summary":"A concise conclusion"}},
             "markdown":"## Finding\n\n[Source](https://example.org) and [card](mind://item/<item UUID>)"
         }),

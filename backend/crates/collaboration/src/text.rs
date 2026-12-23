@@ -43,22 +43,55 @@ pub fn document_links(state: &[u8]) -> Result<BTreeSet<String>> {
     let mut links = BTreeSet::new();
 
     for node in root.successors(&txn) {
-        if let XmlOut::Element(element) = node
-            && element.tag().as_ref() == "cardReference"
-        {
-            let Some(Out::Any(Any::String(id))) = element.get_attribute(&txn, "itemId")
-            else {
-                return Err(Error::Invalid(
-                    "Invalid card reference",
-                ));
-            };
+        if let XmlOut::Element(element) = node {
+            match element.tag().as_ref() {
+                "cardReference" => {
+                    let Some(Out::Any(Any::String(id))) =
+                        element.get_attribute(&txn, "itemId")
+                    else {
+                        return Err(Error::Invalid(
+                            "Invalid card reference",
+                        ));
+                    };
 
-            check_id(&id)?;
-            links.insert(id.to_string());
+                    check_id(&id)?;
+                    links.insert(id.to_string());
+                }
+                "documentImage" => {
+                    if let Some(Out::Any(Any::String(id))) =
+                        element.get_attribute(&txn, "itemId")
+                        && !id.is_empty()
+                    {
+                        check_id(&id)?;
+                        links.insert(id.to_string());
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
     Ok(links)
+}
+
+pub fn document_assets(state: &[u8]) -> Result<BTreeSet<String>> {
+    let doc = open(state)?;
+    let root = doc.get_or_insert_xml_fragment("default");
+    let txn = doc.transact();
+    let mut assets = BTreeSet::new();
+
+    for node in root.successors(&txn) {
+        if let XmlOut::Element(element) = node
+            && element.tag().as_ref() == "documentImage"
+            && let Some(Out::Any(Any::String(id))) = element.get_attribute(&txn, "assetId")
+            && !id.is_empty()
+        {
+            check_id(&id)?;
+            assets.insert(id.to_string());
+        }
+    }
+
+    Ok(assets)
 }
 
 pub(crate) fn plain_text(doc: &Doc) -> String {
@@ -100,6 +133,33 @@ fn validate_document_links(doc: &Doc) -> Result<()> {
     let txn = doc.transact();
 
     for node in root.successors(&txn) {
+        if let XmlOut::Element(ref element) = node
+            && element.tag().as_ref() == "documentImage"
+        {
+            let asset_id = match element.get_attribute(&txn, "assetId") {
+                Some(Out::Any(Any::String(id))) if !id.is_empty() => Some(id),
+                _ => None,
+            };
+            let item_id = match element.get_attribute(&txn, "itemId") {
+                Some(Out::Any(Any::String(id))) if !id.is_empty() => Some(id),
+                _ => None,
+            };
+
+            if asset_id.is_none() && item_id.is_none() {
+                return Err(Error::Invalid(
+                    "Use mind://asset/<id> or mind://item/<id> for document images",
+                ));
+            }
+            if let Some(id) = asset_id {
+                check_id(&id)?;
+            }
+            if let Some(id) = item_id {
+                check_id(&id)?;
+            }
+
+            continue;
+        }
+
         let XmlOut::Text(text) = node else { continue };
 
         for part in text.diff(&txn, |_| ()) {

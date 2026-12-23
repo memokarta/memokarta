@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import {
   EditorContent,
   ReactNodeViewRenderer,
@@ -18,13 +18,16 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  ImagePlus,
   Italic,
   Link2,
   List,
   ListOrdered,
+  ListTodo,
   Quote,
   Redo2,
   Strikethrough,
+  Table2,
   Type,
   Undo2,
 } from 'lucide-react'
@@ -38,10 +41,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { uploadFile } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { report, warn } from '@/lib/notice'
 import { Search } from '../search/Search'
 import { CardReference } from './CardReference'
 import { DocumentCodeBlock } from './DocumentCodeBlock'
+import {
+  DocumentImage,
+  DocumentMarkdownExtensions,
+  insertTable,
+} from './DocumentExtensions'
 import { DocumentMarkers } from './DocumentMarkers'
 import { CodeBlocks } from './codeBlocks'
 import { parseDiffLanguage } from './fences'
@@ -72,6 +82,7 @@ export function useRichEditor(doc: Y.Doc, editable: boolean) {
         }),
         Collaboration.configure({ document: doc }),
         CardReference,
+        ...DocumentMarkdownExtensions,
         CodeBlocks,
       ],
       autofocus: editable ? 'start' : false,
@@ -108,7 +119,15 @@ export function useRichEditor(doc: Y.Doc, editable: boolean) {
   )
 }
 
-function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
+function FormatBar({
+  editor,
+  link,
+  image,
+}: {
+  editor: Editor
+  link: () => void
+  image: () => void
+}) {
   const t = useText()
   const active = useEditorState({
     editor,
@@ -119,6 +138,7 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
       strike: editor.isActive('strike'),
       bullet: editor.isActive('bulletList'),
       ordered: editor.isActive('orderedList'),
+      tasks: editor.isActive('taskList'),
       quote: editor.isActive('blockquote'),
       code: editor.isActive('codeBlock'),
       language: editor.getAttributes('codeBlock').language as string | null,
@@ -196,11 +216,25 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
       run: () => editor.chain().focus().toggleOrderedList().run(),
     },
     {
+      label: t('Task list', 'Список задач'),
+      icon: ListTodo,
+      wide: true,
+      active: active.tasks,
+      run: () => editor.chain().focus().toggleList('taskList', 'taskItem').run(),
+    },
+    {
       label: t('Quote', 'Цитата'),
       icon: Quote,
       wide: true,
       active: active.quote,
       run: () => editor.chain().focus().toggleBlockquote().run(),
+    },
+    {
+      label: t('Table', 'Таблица'),
+      icon: Table2,
+      wide: true,
+      active: false,
+      run: () => insertTable(editor),
     },
   ]
 
@@ -285,6 +319,12 @@ function FormatBar({ editor, link }: { editor: Editor; link: () => void }) {
           )}
           <span className="format-divider" />
           <IconButton
+            label={t('Insert image', 'Вставить изображение')}
+            onClick={image}
+          >
+            <ImagePlus />
+          </IconButton>
+          <IconButton
             label={t('Link a card', 'Ссылка на карточку')}
             onClick={link}
           >
@@ -321,16 +361,58 @@ type Props = {
 }
 
 export function RichText({ editor, workspaceId, itemId }: Props) {
+  const t = useText()
   const [linking, setLinking] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   const empty = useEditorState({
     editor,
     selector: ({ editor }) => editor.isEmpty,
   })
 
+  async function pickImage(file: File) {
+    try {
+      const uploaded = await uploadFile(workspaceId, file)
+
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: DocumentImage.name,
+          attrs: { assetId: uploaded.id, alt: file.name },
+        })
+        .run()
+    } catch (error) {
+      if (error instanceof Error && error.message === 'upload') {
+        warn(t('Choose a file up to 16 MB.', 'Выберите файл до 16 МБ.'))
+      } else {
+        report(error)
+      }
+    }
+  }
+
   return (
     <>
       {editor.isEditable && (
-        <FormatBar editor={editor} link={() => setLinking(true)} />
+        <>
+          <FormatBar
+            editor={editor}
+            link={() => setLinking(true)}
+            image={() => fileInput.current?.click()}
+          />
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+
+              event.currentTarget.value = ''
+
+              if (file) void pickImage(file)
+            }}
+          />
+        </>
       )}
       <div className="document-body">
         <DocumentMarkers editor={editor} />

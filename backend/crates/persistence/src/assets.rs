@@ -45,11 +45,86 @@ impl Store {
     }
 
     pub async fn asset_items(&mut self, id: &str) -> Result<Vec<String>> {
-        sqlx::query_scalar("SELECT id FROM items WHERE asset_id = $1")
+        sqlx::query_scalar(
+            "SELECT id FROM items WHERE asset_id = $1
+             UNION
+             SELECT document_id FROM document_assets WHERE asset_id = $1",
+        )
+        .bind(id)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()
+    }
+
+    pub async fn index_document_assets(
+        &mut self,
+        document: &Item,
+        user: &str,
+        assets: &std::collections::BTreeSet<String>,
+    ) -> Result<()> {
+        let existing: std::collections::BTreeSet<String> = sqlx::query_scalar(
+            "SELECT asset_id FROM document_assets WHERE document_id = $1",
+        )
+        .bind(&document.id)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .into_iter()
+        .collect();
+
+        for id in assets.difference(&existing) {
+            let asset = self.asset(id).await?;
+
+            if asset.workspace_id != document.workspace_id {
+                return Err(Error::NotFound);
+            }
+
+            if asset.uploader != user {
+                let mut visible = false;
+
+                for item_id in self.asset_items(id).await? {
+                    if self
+                        .visible_item(
+                            &document.workspace_id,
+                            user,
+                            &item_id,
+                        )
+                        .await
+                        .is_ok()
+                    {
+                        visible = true;
+                        break;
+                    }
+                }
+
+                if !visible {
+                    return Err(Error::NotFound);
+                }
+            }
+
+            sqlx::query(
+                "INSERT INTO document_assets (document_id, asset_id) VALUES ($1, $2)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(&document.id)
             .bind(id)
-            .fetch_all(&mut *self.tx)
+            .execute(&mut *self.tx)
             .await
-            .db()
+            .db()?;
+        }
+
+        for id in existing.difference(assets) {
+            sqlx::query(
+                "DELETE FROM document_assets WHERE document_id = $1 AND asset_id = $2",
+            )
+            .bind(&document.id)
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await
+            .db()?;
+        }
+
+        Ok(())
     }
 
     pub async fn workspace_asset_ids(&mut self, workspace: &str) -> Result<Vec<String>> {
@@ -73,7 +148,8 @@ impl Store {
     pub async fn remove_unused_asset(&mut self, item: &Item) -> Result<bool> {
         let result = sqlx::query(
             "DELETE FROM assets WHERE id = $1 AND workspace_id = $2 AND uploader = $3
-             AND NOT EXISTS (SELECT 1 FROM items WHERE asset_id = $1)",
+             AND NOT EXISTS (SELECT 1 FROM items WHERE asset_id = $1)
+             AND NOT EXISTS (SELECT 1 FROM document_assets WHERE asset_id = $1)",
         )
         .bind(&item.asset_id)
         .bind(&item.workspace_id)
