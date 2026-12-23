@@ -57,6 +57,22 @@ body:has(.board-root) > .snackbars,
   bottom: max(92px, env(safe-area-inset-bottom));
 }
 
+body:has(.selection-bar) > .snackbars {
+  bottom: max(156px, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 1090px) {
+  body:has(.selection-bar) > .snackbars {
+    bottom: max(216px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 700px) {
+  body:has(.selection-bar) > .snackbars {
+    bottom: calc(192px + env(safe-area-inset-bottom));
+  }
+}
+
 .snackbar {
   display: flex;
   align-items: center;

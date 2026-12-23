@@ -1971,6 +1971,7 @@ dependencies = [
  "jsonwebtoken",
  "mind-application",
  "mind-domain",
+ "mind-render",
  "oauth2",
  "reqwest 0.12.28",
  "serde",

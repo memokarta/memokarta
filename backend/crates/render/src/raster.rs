@@ -32,6 +32,7 @@ pub const MAX_RENDER_CONNECTIONS: usize = 1000;
 pub const MAX_EMBEDDED_IMAGES: usize = 24;
 pub const MAX_EMBEDDED_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const VIEWPORT_PADDING: f64 = 48.0;
+const SELECTION_PADDING: f64 = 32.0;
 
 static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
     FontdbResolver::new(|| {
@@ -56,6 +57,7 @@ pub struct BoardRenderInput {
     pub previews: BTreeMap<String, CollectionPreview>,
     pub images: HashMap<String, EmbeddedImage>,
     pub frame_id: Option<String>,
+    pub selection: Option<Vec<String>>,
     pub tab_selections: HashMap<String, String>,
     pub width: Option<u32>,
     pub theme: Theme,
@@ -268,12 +270,98 @@ fn compute_board_viewport<'a>(
     ))
 }
 
+fn expand_selection<'a>(
+    visible_places: &[&'a Placement],
+    items: &HashMap<&str, &Item>,
+    rects: &HashMap<&str, Rect>,
+    targets: &[String],
+) -> Result<(Vec<&'a Placement>, Rect)> {
+    let mut included: HashSet<&'a str> = visible_places
+        .iter()
+        .copied()
+        .filter(|place| {
+            targets
+                .iter()
+                .any(|id| place.id == *id || place.item_id == *id)
+        })
+        .map(|place| place.id.as_str())
+        .collect();
+
+    if included.is_empty() {
+        return Err(Error::NotFound);
+    }
+
+    loop {
+        let mut added = Vec::new();
+        for &place in visible_places {
+            if included.contains(place.id.as_str()) {
+                continue;
+            }
+            if !place.group_id.is_empty() && included.contains(place.group_id.as_str()) {
+                added.push(place.id.as_str());
+                continue;
+            }
+            let item = items[place.item_id.as_str()];
+            if is_container(&item.kind) {
+                continue;
+            }
+            let r = rects[place.id.as_str()];
+            let inside_selected_frame = visible_places.iter().any(|&container| {
+                if !included.contains(container.id.as_str()) {
+                    return false;
+                }
+                let kind = items[container.item_id.as_str()].kind.as_str();
+                if !matches!(kind, "frame" | "column") {
+                    return false;
+                }
+                let (ox, oy) = rects[container.id.as_str()].intersection_dims(r);
+                ox > 4.0 && oy > 4.0
+            });
+            if inside_selected_frame {
+                added.push(place.id.as_str());
+            }
+        }
+        if added.is_empty() {
+            break;
+        }
+        included.extend(added);
+    }
+
+    let selected_places: Vec<&'a Placement> = visible_places
+        .iter()
+        .copied()
+        .filter(|place| included.contains(place.id.as_str()))
+        .collect();
+
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for place in &selected_places {
+        let r = rects[place.id.as_str()];
+        min_x = min_x.min(r.x);
+        min_y = min_y.min(r.y);
+        max_x = max_x.max(r.right());
+        max_y = max_y.max(r.bottom());
+    }
+
+    let viewport = Rect {
+        x: min_x - SELECTION_PADDING,
+        y: min_y - SELECTION_PADDING,
+        width: (max_x - min_x + SELECTION_PADDING * 2.0).max(96.0),
+        height: (max_y - min_y + SELECTION_PADDING * 2.0).max(96.0),
+    };
+
+    Ok((selected_places, viewport))
+}
+
 pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
     let BoardRenderInput {
         board,
         previews,
         images,
         frame_id,
+        selection,
         tab_selections,
         width,
         theme,
@@ -336,18 +424,34 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
         })
         .collect();
 
-    let (viewport, focused_frame) = compute_board_viewport(
-        &visible_places,
-        &items,
-        &rects,
-        frame_id.as_deref(),
-    )?;
-
-    visible_places.retain(|place| {
-        let r = rects[place.id.as_str()];
-        let (ox, oy) = viewport.intersection_dims(r);
-        ox > 0.0 && oy > 0.0
-    });
+    let selection_mode = selection
+        .as_ref()
+        .is_some_and(|ids| !ids.is_empty());
+    let (viewport, focused_frame) = if let Some(ref targets) = selection
+        && !targets.is_empty()
+    {
+        let (picked, box_rect) = expand_selection(
+            &visible_places,
+            &items,
+            &rects,
+            targets,
+        )?;
+        visible_places = picked;
+        (box_rect, None)
+    } else {
+        let (box_rect, focused) = compute_board_viewport(
+            &visible_places,
+            &items,
+            &rects,
+            frame_id.as_deref(),
+        )?;
+        visible_places.retain(|place| {
+            let r = rects[place.id.as_str()];
+            let (ox, oy) = box_rect.intersection_dims(r);
+            ox > 0.0 && oy > 0.0
+        });
+        (box_rect, focused)
+    };
 
     visible_places.sort_by(|a, b| {
         let la = if a.layer != 0 {
@@ -375,10 +479,16 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
         .connections
         .values()
         .filter(|edge| {
+            let endpoints = if selection_mode {
+                rendered_ids.contains(edge.source.as_str())
+                    && rendered_ids.contains(edge.target.as_str())
+            } else {
+                rendered_ids.contains(edge.source.as_str())
+                    || rendered_ids.contains(edge.target.as_str())
+            };
             !hidden.contains(edge.source.as_str())
                 && !hidden.contains(edge.target.as_str())
-                && (rendered_ids.contains(edge.source.as_str())
-                    || rendered_ids.contains(edge.target.as_str()))
+                && endpoints
                 && rects.contains_key(edge.source.as_str())
                 && rects.contains_key(edge.target.as_str())
         })
@@ -392,7 +502,12 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
         &visible_edges,
     );
 
-    let (pixel_w, pixel_h, scale) = compute_pixel_size(viewport, width, 2.0);
+    let effective_width = width.or_else(|| {
+        selection_mode.then(|| {
+            ((viewport.width * 2.0).round() as u32).clamp(MIN_RENDER_DIM, MAX_RENDER_DIM)
+        })
+    });
+    let (pixel_w, pixel_h, scale) = compute_pixel_size(viewport, effective_width, 2.0);
     let mut writer = SvgWriter::new(palette);
 
     if visible_places.is_empty() {
@@ -792,6 +907,7 @@ mod tests {
             previews: BTreeMap::new(),
             images: HashMap::new(),
             frame_id: Some("f1".into()),
+            selection: None,
             tab_selections: HashMap::new(),
             width: Some(1024),
             theme: Theme::Light,
@@ -911,6 +1027,263 @@ mod tests {
         assert!(out.png.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(out.metadata["card_height"].as_f64().unwrap() >= 180.0);
         assert_eq!(out.metadata["clipped"], false);
+        Ok(())
+    }
+
+    #[test]
+    fn renders_selected_subset_with_internal_edges_and_theme_background() -> Result<()> {
+        let make_board = || {
+            let frame = sample_item(
+                "f1",
+                "frame",
+                Content {
+                    title: "Group".into(),
+                    ..Default::default()
+                },
+            );
+            let card1 = sample_item(
+                "c1",
+                "note",
+                Content {
+                    title: "First".into(),
+                    text: "Alpha".into(),
+                    ..Default::default()
+                },
+            );
+            let card2 = sample_item(
+                "c2",
+                "note",
+                Content {
+                    title: "Second".into(),
+                    text: "Beta".into(),
+                    ..Default::default()
+                },
+            );
+            let card3 = sample_item(
+                "c3",
+                "note",
+                Content {
+                    title: "Outside".into(),
+                    text: "Gamma".into(),
+                    ..Default::default()
+                },
+            );
+
+            let mut layout = Layout::default();
+            layout.placements.insert(
+                "pf1".into(),
+                Placement {
+                    id: "pf1".into(),
+                    item_id: "f1".into(),
+                    x: 0.0,
+                    y: 0.0,
+                    width: 680.0,
+                    height: 300.0,
+                    auto_height: false,
+                    group_id: String::new(),
+                    tabs: Vec::new(),
+                    tab_id: String::new(),
+                    layer: -1,
+                },
+            );
+            layout.placements.insert(
+                "pc1".into(),
+                Placement {
+                    id: "pc1".into(),
+                    item_id: "c1".into(),
+                    x: 40.0,
+                    y: 60.0,
+                    width: 240.0,
+                    height: 160.0,
+                    auto_height: false,
+                    group_id: "pf1".into(),
+                    tabs: Vec::new(),
+                    tab_id: String::new(),
+                    layer: 0,
+                },
+            );
+            layout.placements.insert(
+                "pc2".into(),
+                Placement {
+                    id: "pc2".into(),
+                    item_id: "c2".into(),
+                    x: 380.0,
+                    y: 60.0,
+                    width: 240.0,
+                    height: 160.0,
+                    auto_height: false,
+                    group_id: "pf1".into(),
+                    tabs: Vec::new(),
+                    tab_id: String::new(),
+                    layer: 0,
+                },
+            );
+            layout.placements.insert(
+                "pc3".into(),
+                Placement {
+                    id: "pc3".into(),
+                    item_id: "c3".into(),
+                    x: 900.0,
+                    y: 60.0,
+                    width: 240.0,
+                    height: 160.0,
+                    auto_height: false,
+                    group_id: String::new(),
+                    tabs: Vec::new(),
+                    tab_id: String::new(),
+                    layer: 0,
+                },
+            );
+            layout.connections.insert(
+                "e1".into(),
+                Connection {
+                    id: "e1".into(),
+                    source: "pc1".into(),
+                    target: "pc2".into(),
+                    label: "inside".into(),
+                    semantic: true,
+                    source_offset: None,
+                    target_offset: None,
+                },
+            );
+            layout.connections.insert(
+                "e2".into(),
+                Connection {
+                    id: "e2".into(),
+                    source: "pc2".into(),
+                    target: "pc3".into(),
+                    label: "outside".into(),
+                    semantic: true,
+                    source_offset: None,
+                    target_offset: None,
+                },
+            );
+
+            Board {
+                board: sample_item(
+                    "b1",
+                    "board",
+                    Content {
+                        title: "Board".into(),
+                        ..Default::default()
+                    },
+                ),
+                items: vec![frame, card1, card2, card3],
+                ancestors: Vec::new(),
+                layout,
+                can_edit: true,
+            }
+        };
+
+        let light = render_board(BoardRenderInput {
+            board: make_board(),
+            previews: BTreeMap::new(),
+            images: HashMap::new(),
+            frame_id: None,
+            selection: Some(vec![
+                "pc1".into(),
+                "pc2".into(),
+            ]),
+            tab_selections: HashMap::new(),
+            width: None,
+            theme: Theme::Light,
+            show_diagnostics: false,
+            include_warnings: false,
+        })?;
+        assert_eq!(
+            light.metadata["rendered_placements"],
+            2
+        );
+        assert_eq!(
+            light.metadata["rendered_connections"],
+            1
+        );
+        let light_px = Pixmap::decode_png(&light.png).unwrap();
+        let corner_light = light_px.pixel(0, 0).unwrap();
+        assert_eq!(
+            (
+                corner_light.red(),
+                corner_light.green(),
+                corner_light.blue(),
+                corner_light.alpha(),
+            ),
+            (0xf7, 0xf7, 0xf5, 0xff),
+        );
+
+        let dark = render_board(BoardRenderInput {
+            board: make_board(),
+            previews: BTreeMap::new(),
+            images: HashMap::new(),
+            frame_id: None,
+            selection: Some(vec![
+                "pc1".into(),
+                "pc2".into(),
+            ]),
+            tab_selections: HashMap::new(),
+            width: None,
+            theme: Theme::Dark,
+            show_diagnostics: false,
+            include_warnings: false,
+        })?;
+        assert_eq!(
+            dark.metadata["rendered_placements"],
+            2
+        );
+        assert_eq!(
+            dark.metadata["rendered_connections"],
+            1
+        );
+        let dark_px = Pixmap::decode_png(&dark.png).unwrap();
+        let corner_dark = dark_px.pixel(0, 0).unwrap();
+        assert_eq!(
+            (
+                corner_dark.red(),
+                corner_dark.green(),
+                corner_dark.blue(),
+                corner_dark.alpha(),
+            ),
+            (0x19, 0x19, 0x1b, 0xff),
+        );
+
+        // Selecting a frame includes its children and internal edges, but excludes outside cards.
+        let frame_out = render_board(BoardRenderInput {
+            board: make_board(),
+            previews: BTreeMap::new(),
+            images: HashMap::new(),
+            frame_id: None,
+            selection: Some(vec!["pf1".into()]),
+            tab_selections: HashMap::new(),
+            width: None,
+            theme: Theme::Light,
+            show_diagnostics: false,
+            include_warnings: false,
+        })?;
+        assert_eq!(
+            frame_out.metadata["rendered_placements"],
+            3
+        );
+        assert_eq!(
+            frame_out.metadata["rendered_connections"],
+            1
+        );
+
+        let missing = render_board(BoardRenderInput {
+            board: make_board(),
+            previews: BTreeMap::new(),
+            images: HashMap::new(),
+            frame_id: None,
+            selection: Some(vec!["does-not-exist".into()]),
+            tab_selections: HashMap::new(),
+            width: None,
+            theme: Theme::Light,
+            show_diagnostics: false,
+            include_warnings: false,
+        });
+        assert!(matches!(
+            missing,
+            Err(Error::NotFound)
+        ));
+
         Ok(())
     }
 }

@@ -1,4 +1,5 @@
-.tool-menu[data-state='closed'] {
+.tool-menu[data-state='closed'],
+.selection-menu[data-state='closed'] {
   animation: none;
   pointer-events: none;
 }
@@ -178,6 +179,33 @@
 }
 .selection-bar button {
   flex-shrink: 0;
+}
+.selection-color-menu {
+  padding: 8px;
+  border-radius: 12px;
+}
+.selection-swatches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.selection-swatch {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  width: 24px;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  border-radius: 50%;
+  color: var(--writing, var(--ink));
+  background: var(--paper, var(--surface));
+  cursor: pointer;
+}
+.selection-swatch[aria-pressed='true'] {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
+}
+.selection-swatch:focus-visible {
+  outline: 2px solid var(--blue);
 }
 .sketch {
   position: absolute;
