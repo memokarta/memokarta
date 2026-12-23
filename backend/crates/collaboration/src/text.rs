@@ -95,6 +95,40 @@ pub(crate) fn plain_text(doc: &Doc) -> String {
     result
 }
 
+fn validate_document_links(doc: &Doc) -> Result<()> {
+    let root = doc.get_or_insert_xml_fragment("default");
+    let txn = doc.transact();
+
+    for node in root.successors(&txn) {
+        let XmlOut::Text(text) = node else { continue };
+
+        for part in text.diff(&txn, |_| ()) {
+            if let Some(Any::Map(link)) = part
+                .attributes
+                .as_ref()
+                .and_then(|attrs| attrs.get("link"))
+                && let Some(Any::String(href)) = link.get("href")
+            {
+                let parsed = url::Url::parse(href)
+                    .map_err(|_| Error::Invalid("Invalid citation URL"))?;
+
+                if !matches!(
+                    parsed.scheme(),
+                    "http" | "https"
+                ) || !parsed.has_host()
+                    || href.len() > 4096
+                {
+                    return Err(Error::Invalid(
+                        "Use web links or mind://item/<id>",
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
 pub fn apply_text(kind: &str, state: &[u8], update: &[u8]) -> Result<(Vec<u8>, String)> {
     if !matches!(
         kind,
@@ -110,6 +144,7 @@ pub fn apply_text(kind: &str, state: &[u8], update: &[u8]) -> Result<(Vec<u8>, S
     merge(&doc, update)?;
 
     let value = if kind == "document" {
+        validate_document_links(&doc)?;
         plain_text(&doc)
     } else {
         doc.get_or_insert_text("text")
@@ -166,6 +201,62 @@ mod tests {
                 "note",
                 &[],
                 &vec![0; MAX_STATE + 1]
+            )
+            .is_err()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_unsafe_link_schemes_in_document_updates() -> Result<()> {
+        use yrs::{any, types::Attrs};
+
+        let make_update = |href: &str| -> Result<Vec<u8>> {
+            let doc = open(&[])?;
+            let root = doc.get_or_insert_xml_fragment("default");
+            let mut txn = doc.transact_mut();
+            let paragraph = root.push_back(
+                &mut txn,
+                XmlElementPrelim::empty("paragraph"),
+            );
+            let text = paragraph.push_back(
+                &mut txn,
+                XmlTextPrelim::new(""),
+            );
+            let mut attrs = Attrs::new();
+
+            attrs.insert(
+                "link".into(),
+                any!({ "href": href }),
+            );
+            text.insert_with_attributes(&mut txn, 0, "click", attrs);
+            drop(txn);
+
+            save(&doc)
+        };
+
+        assert!(
+            apply_text(
+                "document",
+                &[],
+                &make_update("https://example.org")?
+            )
+            .is_ok()
+        );
+        assert!(
+            apply_text(
+                "document",
+                &[],
+                &make_update("javascript:alert(1)")?
+            )
+            .is_err()
+        );
+        assert!(
+            apply_text(
+                "document",
+                &[],
+                &make_update("data:text/html,<script>")?
             )
             .is_err()
         );
