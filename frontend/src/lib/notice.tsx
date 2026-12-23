@@ -69,6 +69,43 @@ export function describe(error: unknown, t: Translate) {
     )
   }
 
+  if (error instanceof ConnectError && error.code === Code.InvalidArgument) {
+    if (error.rawMessage === 'Workspace storage limit reached') {
+      return t(
+        'Workspace storage quota reached. Ask an admin to increase the limit.',
+        'Достигнут лимит хранилища пространства. Попросите администратора увеличить квоту.',
+      )
+    }
+
+    if (error.rawMessage === 'Workspace member limit reached') {
+      return t(
+        'Workspace member limit reached. Ask an admin to increase the limit.',
+        'Достигнут лимит участников пространства. Попросите администратора увеличить квоту.',
+      )
+    }
+
+    if (error.rawMessage === 'Workspace item limit reached') {
+      return t(
+        'Workspace item limit reached. Ask an admin to increase the limit.',
+        'Достигнут лимит карточек пространства. Попросите администратора увеличить квоту.',
+      )
+    }
+
+    if (error.rawMessage === 'You cannot remove your own operator access') {
+      return t(
+        'You cannot remove your own operator access.',
+        'Нельзя снять права оператора с собственного аккаунта.',
+      )
+    }
+
+    if (error.rawMessage === 'At least one operator is required') {
+      return t(
+        'At least one operator must remain.',
+        'В системе должен оставаться хотя бы один оператор.',
+      )
+    }
+  }
+
   if (error instanceof Error && error.message === 'upload') {
     return t(
       'Upload failed. Choose a file up to 16 MB.',

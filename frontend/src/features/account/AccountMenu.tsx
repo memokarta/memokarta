@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   Languages,
   LogOut,
   Settings2,
+  Shield,
   Smartphone,
   Tablet,
   SunMoon,
@@ -193,8 +195,15 @@ function Sessions({ user, close }: { user: User; close: () => void }) {
   )
 }
 
-export function AccountMenu({ user }: { user: User }) {
+export function AccountMenu({
+  user,
+  operator = false,
+}: {
+  user: User
+  operator?: boolean
+}) {
   const t = useText()
+  const navigate = useNavigate()
   const [view, show] = useState<'account' | 'settings'>()
   const account = t('Account', 'Аккаунт')
 
@@ -226,6 +235,20 @@ export function AccountMenu({ user }: { user: User }) {
               {t('Account settings', 'Настройки аккаунта')}
               <ChevronRight className="ml-auto" />
             </button>
+            {operator && (
+              <button
+                type="button"
+                className="account-action row"
+                onClick={() => {
+                  show(undefined)
+                  navigate('/admin')
+                }}
+              >
+                <Shield />
+                {t('Admin dashboard', 'Панель администратора')}
+                <ChevronRight className="ml-auto" />
+              </button>
+            )}
             <Preferences />
             <hr className="rule" />
             <form action="/auth/logout" method="post">

@@ -1,6 +1,7 @@
 import { createClient } from '@connectrpc/connect'
 import { createConnectTransport } from '@connectrpc/connect-web'
 import { QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
+import { AdminService } from '@/gen/mind/v1/admin_pb'
 import { McpService } from '@/gen/mind/v1/mcp_pb'
 import {
   BoardService,
@@ -20,6 +21,7 @@ const transport = createConnectTransport({ baseUrl: '/rpc' })
 export const workspaceApi = createClient(WorkspaceService, transport)
 export const boardApi = createClient(BoardService, transport)
 export const mcpApi = createClient(McpService, transport)
+export const adminApi = createClient(AdminService, transport)
 const failures = new WeakMap<object, number>()
 
 function clearFailure(query: object) {

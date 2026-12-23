@@ -20,8 +20,19 @@ const Consent = lazy(() =>
     default: module.Consent,
   })),
 )
+const AdminPage = lazy(() =>
+  import('@/features/admin/AdminPage').then((module) => ({
+    default: module.AdminPage,
+  })),
+)
 
-function PrivatePage({ consent = false }: { consent?: boolean }) {
+function PrivatePage({
+  consent = false,
+  admin = false,
+}: {
+  consent?: boolean
+  admin?: boolean
+}) {
   const { id, invitation } = useParams()
   const { data, error, refetch } = useSession()
 
@@ -32,12 +43,19 @@ function PrivatePage({ consent = false }: { consent?: boolean }) {
       <SignIn
         session={data}
         invitation={invitation}
-        returnTo={consent || id ? location.pathname + location.search : ''}
+        returnTo={consent || admin || id ? location.pathname + location.search : ''}
       />
     )
   }
 
   if (consent) return <Consent session={data} />
+  if (admin) {
+    return data.operator ? (
+      <AdminPage session={data} />
+    ) : (
+      <FailurePage status={403} />
+    )
+  }
 
   const home = data.workspaces[0]?.home
 
@@ -65,6 +83,7 @@ export function App() {
       >
         <Routes>
           <Route path="/connect/authorize" element={<PrivatePage consent />} />
+          <Route path="/admin" element={<PrivatePage admin />} />
           <Route path="/" element={<PrivatePage />} />
           <Route path="/b/:id" element={<PrivatePage />} />
           <Route path="/invite/:invitation" element={<PrivatePage />} />

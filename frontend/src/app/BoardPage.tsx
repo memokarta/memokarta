@@ -155,7 +155,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
               <span className="share-text">{t('Share', 'Поделиться')}</span>
             </Button>
           )}
-          <AccountMenu user={session.user!} />
+          <AccountMenu user={session.user!} operator={session.operator} />
         </div>
       </Canvas>
       {dialog === 'search' && (
