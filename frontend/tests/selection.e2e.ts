@@ -185,19 +185,29 @@ test('bulk recolor, duplicate, align, distribute, select connected and ungroup f
 
   await button(page, 'Align and distribute').click()
   await page.getByRole('menuitem', { name: 'Distribute horizontally' }).click()
+  await expect(button(page, 'Undo')).toBeEnabled()
 
   // Duplicate single selected card with Ctrl+D and undo
   await page.keyboard.press('Escape')
   await page.getByText('Three', { exact: true }).click()
   await page.keyboard.press('Control+d')
   await expect(page.locator('.kind-note')).toHaveCount(4)
+  await expect
+    .poll(async () => {
+      const { board } = await rpc(page, 'BoardService/GetBoard', { id: boardId })
+      return board.placements.length
+    })
+    .toBe(4)
+  await expect(button(page, 'Undo')).toBeEnabled()
   await page.keyboard.press('Control+z')
   await expect(page.locator('.kind-note')).toHaveCount(3)
+  await expect(button(page, 'Undo')).toBeEnabled()
 
   // Group in a frame, then ungroup frame
   await page.keyboard.press('Control+a')
   await button(page, 'Group in a frame').click()
   await expect(page.locator('.kind-frame')).toHaveCount(1)
+  await expect(button(page, 'Undo')).toBeEnabled()
   await button(page, 'More actions').click()
   await page.getByRole('menuitem', { name: 'Ungroup frame' }).click()
   await expect(page.locator('.kind-frame')).toHaveCount(0)
