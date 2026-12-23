@@ -170,3 +170,28 @@ export async function uploadFile(workspaceId: string, file: File) {
     size: number
   }
 }
+
+export async function renderBoardPng(
+  boardId: string,
+  options: {
+    placements: string[]
+    tabSelections?: Record<string, string>
+    theme: 'light' | 'dark'
+    width?: number
+  },
+) {
+  const response = await fetch('/files/render/' + encodeURIComponent(boardId), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      placements: options.placements,
+      tab_selections: options.tabSelections ?? {},
+      theme: options.theme,
+      width: options.width,
+    }),
+  })
+
+  if (!response.ok) throw response
+
+  return response.blob()
+}

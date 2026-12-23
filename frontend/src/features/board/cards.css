@@ -45,32 +45,32 @@
   outline-offset: 2px;
 }
 .card-face[data-color='lemon'],
-:is(.swatch, .collection-mark)[data-color='lemon'] {
+:is(.swatch, .selection-swatch, .collection-mark)[data-color='lemon'] {
   --paper: #fff294;
   --writing: #332e18;
 }
 .card-face[data-color='sky'],
-:is(.swatch, .collection-mark)[data-color='sky'] {
+:is(.swatch, .selection-swatch, .collection-mark)[data-color='sky'] {
   --paper: #c9dcff;
   --writing: #22304c;
 }
 .card-face[data-color='lime'],
-:is(.swatch, .collection-mark)[data-color='lime'] {
+:is(.swatch, .selection-swatch, .collection-mark)[data-color='lime'] {
   --paper: #d9ee9a;
   --writing: #29320e;
 }
 .card-face[data-color='coral'],
-:is(.swatch, .collection-mark)[data-color='coral'] {
+:is(.swatch, .selection-swatch, .collection-mark)[data-color='coral'] {
   --paper: #ffb29f;
   --writing: #472821;
 }
 .card-face[data-color='rose'],
-:is(.swatch, .collection-mark)[data-color='rose'] {
+:is(.swatch, .selection-swatch, .collection-mark)[data-color='rose'] {
   --paper: #ffd3e0;
   --writing: #49212d;
 }
 .card-face[data-color='ink'],
-:is(.swatch, .collection-mark)[data-color='ink'] {
+:is(.swatch, .selection-swatch, .collection-mark)[data-color='ink'] {
   --paper: #292a2c;
   --writing: #fcfcfc;
 }

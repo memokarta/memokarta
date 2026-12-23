@@ -1,0 +1,448 @@
+import { useState } from 'react'
+import { useReactFlow } from '@xyflow/react'
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
+  Archive,
+  BringToFront,
+  Check,
+  ChevronRight,
+  Copy,
+  CopyPlus,
+  Ellipsis,
+  ExternalLink,
+  FileText,
+  FoldVertical,
+  Frame,
+  Hash,
+  Image,
+  ImageDown,
+  Maximize2,
+  Network,
+  Palette,
+  PencilLine,
+  SendToBack,
+  SlidersHorizontal,
+  Table2,
+  Trash2,
+  Ungroup,
+  Waypoints,
+} from 'lucide-react'
+import type { Board, Connection, Item } from '@/gen/mind/v1/board_pb'
+import { IconButton, shortcutLabel } from '@/components/kit'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Separator } from '@/components/ui/separator'
+import { useText } from '@/lib/locale'
+import { displayOf } from './blocks'
+import { boardFit, colors, inlineField, kinds, type Kind } from './model'
+import { isColorable, supportsAutoHeight } from './selection'
+import { MoveToTab } from './TabView'
+import type { CanvasNode, useCanvas } from './useCanvas'
+
+type Props = {
+  board: Board
+  canvas: ReturnType<typeof useCanvas>
+  legend: boolean
+  open: (item: Item) => void
+  inspect: (id: string) => void
+  editEdge: (edge: Connection) => void
+}
+
+export function SelectionBar({
+  board,
+  canvas,
+  legend,
+  open,
+  inspect,
+  editEdge,
+}: Props) {
+  const t = useText()
+  const flow = useReactFlow<CanvasNode>()
+  const [colorOpen, setColorOpen] = useState(false)
+  const { selected, items, lines } = canvas
+  const editable = board.canEdit
+  const first =
+    selected.length === 1 ? items.get(selected[0].itemId) : undefined
+  const container =
+    selected[0]?.tabId &&
+    selected.every((place) => place.groupId === selected[0].groupId)
+      ? canvas.places.get(selected[0].groupId)
+      : undefined
+  const colorable = selected
+    .map((place) => items.get(place.itemId))
+    .filter((item): item is Item => isColorable(item))
+  const activeColors = new Set(
+    colorable.map(
+      (item) =>
+        item.content?.color ||
+        (displayOf(item) ? 'paper' : kinds[item.kind as Kind].color),
+    ),
+  )
+  const uniformColor = activeColors.size === 1 ? [...activeColors][0] : undefined
+  const autoHeightTargets = selected.filter((place) =>
+    supportsAutoHeight(items.get(place.itemId)),
+  )
+  const allAutoHeight =
+    autoHeightTargets.length > 0 &&
+    autoHeightTargets.every((place) => place.autoHeight)
+  const hasUnsaved = selected.some((place) => !items.get(place.itemId)?.version)
+  const canReorder = editable && canvas.view.placements.length > selected.length
+  const swatchNames = {
+    paper: t('Paper', 'Бумага'),
+    lemon: t('Lemon', 'Лимонный'),
+    sky: t('Sky', 'Голубой'),
+    lime: t('Lime', 'Салатовый'),
+    coral: t('Coral', 'Коралловый'),
+    rose: t('Rose', 'Розовый'),
+    ink: t('Ink', 'Чернильный'),
+  }
+
+  return (
+    <div
+      className="selection-bar float"
+      role="toolbar"
+      aria-label={t('Selection actions', 'Действия с выбранным')}
+    >
+      {selected.length > 1 && (
+        <span className="px-2 tabular-nums">{selected.length}</span>
+      )}
+      {first && first.version > 0 && (
+        <>
+          {first.kind === 'board' && (
+            <Button variant="ghost" onClick={() => open(first)}>
+              <Archive />
+              {t('Open', 'Открыть')}
+              <ChevronRight />
+            </Button>
+          )}
+          {editable && !displayOf(first) && inlineField(first.kind) && (
+            <IconButton
+              label={t('Edit on canvas', 'Изменить на доске')}
+              shortcut="F2"
+              onClick={() => canvas.edit(selected[0].id)}
+            >
+              <PencilLine />
+            </IconButton>
+          )}
+          <IconButton
+            label={t('Details', 'Сведения')}
+            onClick={() => inspect(first.id)}
+          >
+            <SlidersHorizontal />
+          </IconButton>
+          {editable && supportsAutoHeight(first) && (
+            <IconButton
+              label={t('Fit content', 'Высота по содержимому')}
+              aria-pressed={selected[0].autoHeight}
+              onClick={canvas.toggleAutoHeight}
+            >
+              <FoldVertical />
+            </IconButton>
+          )}
+          {editable && ['note', 'record'].includes(first.kind) && (
+            <IconButton
+              label={t('Create snapshot', 'Создать снимок карточки')}
+              onClick={() => canvas.snapshot(selected[0])}
+            >
+              <CopyPlus />
+            </IconButton>
+          )}
+          {first.content?.url && (
+            <IconButton
+              label={t('Open source', 'Открыть источник')}
+              onClick={() =>
+                window.open(
+                  first.content!.url,
+                  '_blank',
+                  'noopener,noreferrer',
+                )
+              }
+            >
+              <ExternalLink />
+            </IconButton>
+          )}
+        </>
+      )}
+      {editable && container && (
+        <MoveToTab
+          panel={container}
+          current={selected[0].tabId}
+          move={(id) => canvas.moveToTab(container, id)}
+        />
+      )}
+      {editable && colorable.length > 0 && (
+        <DropdownMenu open={colorOpen} onOpenChange={setColorOpen} modal={false}>
+          <DropdownMenuTrigger asChild>
+            <IconButton label={t('Card color', 'Цвет карточки')}>
+              <Palette />
+            </IconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="selection-menu selection-color-menu"
+            side="top"
+            sideOffset={10}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+          >
+            <div
+              className="selection-swatches"
+              role="group"
+              aria-label={t('Card color', 'Цвет карточки')}
+            >
+              {colors.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  data-color={color}
+                  className="selection-swatch"
+                  aria-label={swatchNames[color]}
+                  aria-pressed={uniformColor === color}
+                  onClick={() => {
+                    canvas.recolor(color)
+                    setColorOpen(false)
+                  }}
+                >
+                  {uniformColor === color && (
+                    <Check size={14} strokeWidth={2.6} />
+                  )}
+                </button>
+              ))}
+            </div>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {editable && selected.length > 1 && (
+        <>
+          <IconButton
+            label={t('Group in a frame', 'Объединить в рамку')}
+            onClick={canvas.group}
+          >
+            <Frame />
+          </IconButton>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <IconButton
+                label={t('Align and distribute', 'Выровнять и распределить')}
+              >
+                <AlignStartVertical />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              className="selection-menu"
+              side="top"
+              sideOffset={10}
+              onCloseAutoFocus={(event) => event.preventDefault()}
+            >
+              <DropdownMenuItem onSelect={() => canvas.align('left')}>
+                <AlignStartVertical />
+                {t('Align left', 'Выровнять слева')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => canvas.align('center')}>
+                <AlignCenterVertical />
+                {t('Align center', 'Выровнять по центру')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => canvas.align('right')}>
+                <AlignEndVertical />
+                {t('Align right', 'Выровнять справа')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => canvas.align('top')}>
+                <AlignStartHorizontal />
+                {t('Align top', 'Выровнять сверху')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => canvas.align('middle')}>
+                <AlignCenterHorizontal />
+                {t('Align middle', 'Выровнять по вертикали')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => canvas.align('bottom')}>
+                <AlignEndHorizontal />
+                {t('Align bottom', 'Выровнять снизу')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={selected.length < 3}
+                onSelect={() => canvas.distribute('horizontal')}
+              >
+                <AlignHorizontalSpaceAround />
+                {t('Distribute horizontally', 'Распределить по горизонтали')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={selected.length < 3}
+                onSelect={() => canvas.distribute('vertical')}
+              >
+                <AlignVerticalSpaceAround />
+                {t('Distribute vertically', 'Распределить по вертикали')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <IconButton
+            label={t('Auto layout selection', 'Упорядочить выбранное')}
+            onClick={canvas.layout}
+          >
+            <Network />
+          </IconButton>
+        </>
+      )}
+      {lines.length === 1 && editable && (
+        <IconButton
+          label={t('Edit connection', 'Изменить связь')}
+          onClick={() => {
+            const match = board.connections.find(
+              (line) => line.id === lines[0],
+            )
+
+            if (match) editEdge(match)
+          }}
+        >
+          <PencilLine />
+        </IconButton>
+      )}
+      {selected.length > 0 && (
+        <>
+          <Separator orientation="vertical" />
+          <IconButton
+            label={
+              selected.length === 1
+                ? t('Copy ID', 'Скопировать ID')
+                : t('Copy IDs', 'Скопировать ID')
+            }
+            onClick={() => void canvas.copyIds()}
+          >
+            <Hash />
+          </IconButton>
+          <IconButton
+            label={t('Copy as PNG', 'Скопировать как PNG')}
+            shortcut="⇧ ⌘ C"
+            disabled={canvas.exporting || hasUnsaved}
+            aria-busy={canvas.exporting}
+            onClick={() => void canvas.copyPng()}
+          >
+            <Image />
+          </IconButton>
+          <IconButton
+            label={t('Save as PNG', 'Сохранить как PNG')}
+            disabled={canvas.exporting || hasUnsaved}
+            aria-busy={canvas.exporting}
+            onClick={() => void canvas.savePng()}
+          >
+            <ImageDown />
+          </IconButton>
+          <Separator orientation="vertical" />
+        </>
+      )}
+      {editable && canvas.canCollect && (
+        <IconButton
+          label={t(
+            'Create collection from selection',
+            'Создать коллекцию из выбранного',
+          )}
+          onClick={canvas.collect}
+        >
+          <Table2 />
+        </IconButton>
+      )}
+      {selected.length > 0 && (
+        <>
+          <IconButton
+            label={t('Zoom to selection', 'Приблизить выбранное')}
+            onClick={() =>
+              void flow.fitView({
+                nodes: selected,
+                includeHiddenNodes: true,
+                padding: { ...boardFit(legend).padding, bottom: 160 },
+                maxZoom: 1.6,
+                duration: 260,
+              })
+            }
+          >
+            <Maximize2 />
+          </IconButton>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <IconButton label={t('More actions', 'Ещё действия')}>
+                <Ellipsis />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              className="selection-menu"
+              side="top"
+              align="end"
+              sideOffset={10}
+              onCloseAutoFocus={(event) => event.preventDefault()}
+            >
+              <DropdownMenuItem onSelect={() => void canvas.copyMarkdown()}>
+                <FileText />
+                {t('Copy as Markdown', 'Скопировать как Markdown')}
+              </DropdownMenuItem>
+              {canvas.hasConnected && (
+                <DropdownMenuItem onSelect={canvas.selectConnected}>
+                  <Waypoints />
+                  {t('Select connected', 'Выбрать связанные')}
+                </DropdownMenuItem>
+              )}
+              {editable && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={canvas.duplicate}>
+                    <Copy />
+                    {t('Duplicate', 'Дублировать')}
+                    <kbd className="ml-auto">{shortcutLabel('⌘ D')}</kbd>
+                  </DropdownMenuItem>
+                  {selected.length > 1 && autoHeightTargets.length > 0 && (
+                    <DropdownMenuItem onSelect={canvas.toggleAutoHeight}>
+                      <FoldVertical />
+                      {allAutoHeight
+                        ? t('Fixed height', 'Фиксированная высота')
+                        : t('Fit content', 'Высота по содержимому')}
+                    </DropdownMenuItem>
+                  )}
+                  {canReorder && (
+                    <>
+                      <DropdownMenuItem onSelect={() => canvas.order('front')}>
+                        <BringToFront />
+                        {t('Bring to front', 'На передний план')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => canvas.order('back')}>
+                        <SendToBack />
+                        {t('Send to back', 'На задний план')}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {canvas.canDetach && (
+                    <DropdownMenuItem onSelect={canvas.detach}>
+                      <Ungroup />
+                      {canvas.detachesFrame
+                        ? t('Ungroup frame', 'Разгруппировать рамку')
+                        : t('Remove from frame', 'Вынести из рамки')}
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
+      {editable && (
+        <IconButton
+          className="text-destructive"
+          label={t('Remove from board', 'Убрать с доски')}
+          onClick={canvas.remove}
+        >
+          <Trash2 />
+        </IconButton>
+      )}
+    </div>
+  )
+}

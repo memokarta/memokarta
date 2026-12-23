@@ -55,6 +55,8 @@ function KeyboardHelp({ close }: { close: () => void }) {
   const actions = [
     [t('Search workspace', 'Поиск в пространстве'), '⌘ K'],
     [t('Select all cards', 'Выбрать все карточки'), '⌘ A'],
+    [t('Duplicate selection', 'Дублировать выбранное'), '⌘ D'],
+    [t('Copy selection as PNG', 'Скопировать выбранное как PNG'), '⇧ ⌘ C'],
     [t('Edit on canvas', 'Изменить на доске'), 'F2'],
     [
       t('Select multiple cards', 'Выбрать несколько карточек'),

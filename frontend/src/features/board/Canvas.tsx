@@ -11,24 +11,9 @@ import {
   type OnNodesChange,
   type Viewport,
 } from '@xyflow/react'
-import {
-  AlignStartVertical,
-  Archive,
-  CopyPlus,
-  ChevronRight,
-  ExternalLink,
-  Frame,
-  FoldVertical,
-  Maximize2,
-  MousePointer2,
-  Network,
-  PencilLine,
-  SlidersHorizontal,
-  Table2,
-  Trash2,
-} from 'lucide-react'
+import { MousePointer2 } from 'lucide-react'
 import type { Board, Connection, Item } from '@/gen/mind/v1/board_pb'
-import { IconButton, Modal } from '@/components/kit'
+import { Modal } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
@@ -38,19 +23,18 @@ import { BoardEdge, EdgeMarkers, useActiveNode, type CanvasEdge } from './BoardE
 import { CanvasDots, intersectsRect, useVisibleRegion, type WorldRect } from './CanvasDots'
 import { frameFit } from './BoardLegend'
 import { ItemLocationProvider } from './itemLocation'
-import { MoveToTab } from './TabView'
 import { ViewNavigation } from './NavigationBlocks'
 import {
-  displayOf,
   connectionAutoPorts,
   connectionPorts,
   type AutoPort,
   type Port,
 } from './blocks'
-import { boardFit, bounds, defaultLayer, inlineField } from './model'
+import { boardFit, bounds, defaultLayer } from './model'
 import { useCardNodes } from './useCardNodes'
 import { useCanvas, type CanvasNode } from './useCanvas'
 import { UploadTile } from './UploadTile'
+import { SelectionBar } from './SelectionBar'
 import { Toolbar, Zoom } from './Toolbar'
 import { Sketch } from './Sketch'
 import '@xyflow/react/dist/style.css'
@@ -357,13 +341,6 @@ function Surface({
   const { tool, selected, items, ids, history } = canvas
   const editable = board.canEdit
   const hand = tool === 'hand'
-  const first =
-    selected.length === 1 ? items.get(selected[0].itemId) : undefined
-
-  const container = selected[0]?.tabId &&
-    selected.every((place) => place.groupId === selected[0].groupId)
-    ? canvas.places.get(selected[0].groupId)
-    : undefined
   const highlights = useMemo(() => {
     const byPlace = new Map<string, string>()
 
@@ -681,145 +658,14 @@ function Surface({
         />
       )}
       {!share && (selected.length > 0 || canvas.lines.length > 0) && (
-        <div className="selection-bar float">
-          {first && first.version > 0 && (
-            <>
-              {first.kind === 'board' && (
-                <Button variant="ghost" onClick={() => open(first)}>
-                  <Archive />
-                  {t('Open', 'Открыть')}
-                  <ChevronRight />
-                </Button>
-              )}
-              {editable && !displayOf(first) && inlineField(first.kind) && (
-                <IconButton
-                  label={t('Edit on canvas', 'Изменить на доске')}
-                  shortcut="F2"
-                  onClick={() => canvas.edit(selected[0].id)}
-                >
-                  <PencilLine />
-                </IconButton>
-              )}
-              <IconButton
-                label={t('Details', 'Сведения')}
-                onClick={() => inspect(first.id)}
-              >
-                <SlidersHorizontal />
-              </IconButton>
-              {editable && ['record', 'note', 'derivative'].includes(first.kind) && (
-                <IconButton
-                  label={t('Fit content', 'Высота по содержимому')}
-                  aria-pressed={selected[0].autoHeight}
-                  onClick={() => canvas.commit({
-                    place: [{ ...selected[0], autoHeight: !selected[0].autoHeight }],
-                  })}
-                >
-                  <FoldVertical />
-                </IconButton>
-              )}
-              {editable && ['note', 'record'].includes(first.kind) && (
-                <IconButton
-                  label={t('Create snapshot', 'Создать снимок карточки')}
-                  onClick={() => canvas.snapshot(selected[0])}
-                >
-                  <CopyPlus />
-                </IconButton>
-              )}
-              {first.content?.url && (
-                <IconButton
-                  label={t('Open source', 'Открыть источник')}
-                  onClick={() =>
-                    window.open(
-                      first.content!.url,
-                      '_blank',
-                      'noopener,noreferrer',
-                    )
-                  }
-                >
-                  <ExternalLink />
-                </IconButton>
-              )}
-            </>
-          )}
-          {editable && container && (
-            <MoveToTab
-              panel={container}
-              current={selected[0].tabId}
-              move={(id) => canvas.moveToTab(container, id)}
-            />
-          )}
-          {editable && selected.length > 1 && (
-            <>
-              <span className="px-2 tabular-nums">{selected.length}</span>
-              <IconButton
-                label={t('Group in a frame', 'Объединить в рамку')}
-                onClick={canvas.group}
-              >
-                <Frame />
-              </IconButton>
-              <IconButton
-                label={t('Align left', 'Выровнять слева')}
-                onClick={canvas.align}
-              >
-                <AlignStartVertical />
-              </IconButton>
-              <IconButton
-                label={t('Auto layout selection', 'Упорядочить выбранное')}
-                onClick={canvas.layout}
-              >
-                <Network />
-              </IconButton>
-            </>
-          )}
-          {canvas.lines.length === 1 && editable && (
-            <IconButton
-              label={t('Edit connection', 'Изменить связь')}
-              onClick={() =>
-                setEdge(
-                  board.connections.find((line) => line.id === canvas.lines[0]),
-                )
-              }
-            >
-              <PencilLine />
-            </IconButton>
-          )}
-          {editable && canvas.canCollect && (
-            <IconButton
-              label={t(
-                'Create collection from selection',
-                'Создать коллекцию из выбранного',
-              )}
-              onClick={canvas.collect}
-            >
-              <Table2 />
-            </IconButton>
-          )}
-          {selected.length > 0 && (
-            <IconButton
-              label={t('Zoom to selection', 'Приблизить выбранное')}
-              onClick={() =>
-                void flow.fitView({
-                  nodes: selected,
-                  includeHiddenNodes: true,
-                  padding: { ...boardFit(legend).padding, bottom: 160 },
-                  maxZoom: 1.6,
-                  duration: 260,
-                })
-              }
-            >
-              <Maximize2 />
-            </IconButton>
-          )}
-          {editable && (
-            <IconButton
-              className="text-destructive"
-              label={t('Remove from board', 'Убрать с доски')}
-              onClick={canvas.remove}
-            >
-              <Trash2 />
-            </IconButton>
-          )}
-        </div>
+        <SelectionBar
+          board={board}
+          canvas={canvas}
+          legend={legend}
+          open={open}
+          inspect={inspect}
+          editEdge={setEdge}
+        />
       )}
       {edge && (
         <Modal

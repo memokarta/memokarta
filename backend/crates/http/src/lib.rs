@@ -6,6 +6,7 @@ pub use live::Rooms;
 mod auth;
 mod files;
 mod google;
+mod render;
 
 use axum::{
     Json, Router,
@@ -35,6 +36,7 @@ pub struct Web {
 pub fn routes(web: Web, rpc: Router) -> Router {
     let auth_limit = RateLimit::new(30, 30);
     let download_limit = RateLimit::new(120, 120);
+    let render_limit = RateLimit::new(60, 60);
 
     Router::new()
         .route("/health", get(health))
@@ -51,6 +53,14 @@ pub fn routes(web: Web, rpc: Router) -> Router {
             post(files::upload).layer(DefaultBodyLimit::max(
                 mind_application::MAX_UPLOAD,
             )),
+        )
+        .route(
+            "/files/render/{id}",
+            post(render::board)
+                .layer(DefaultBodyLimit::max(
+                    64 * 1024,
+                ))
+                .layer(middleware::from_fn_with_state(render_limit, limit::enforce)),
         )
         .route(
             "/files/{id}/content",

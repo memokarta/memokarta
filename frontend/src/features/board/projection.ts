@@ -157,7 +157,7 @@ export type CardEdit = {
   id: string
   before: string
   after: string
-} & ({ field: 'title' | 'url' } | { field: 'text'; index: number })
+} & ({ field: 'title' | 'url' | 'color' } | { field: 'text'; index: number })
 
 export function projectCard(item: Item, edit: CardEdit): Item {
   if (item.id !== edit.id) return item

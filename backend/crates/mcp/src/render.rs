@@ -132,6 +132,7 @@ impl Mind {
             previews,
             images,
             frame_id: request.frame_id,
+            selection: None,
             tab_selections: request.tab_selections,
             width: request.width,
             theme,

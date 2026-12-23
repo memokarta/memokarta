@@ -6,8 +6,9 @@ import {
   type XYPosition,
 } from '@xyflow/react'
 import type { Board, Placement } from '@/gen/mind/v1/board_pb'
+import { renderBoardPng } from '@/lib/api'
 import { useText } from '@/lib/locale'
-import { warn, report } from '@/lib/notice'
+import { notify, warn, report } from '@/lib/notice'
 import {
   boardFit,
   bounds,
@@ -24,6 +25,23 @@ import {
 } from './model'
 import { displayOf } from './blocks'
 import { arrange } from './layout'
+import {
+  activeTheme,
+  alignPlacements,
+  connectedPlacementIds,
+  distributePlacements,
+  duplicateSelection,
+  formatSelectionIds,
+  formatSelectionMarkdown,
+  isColorable,
+  isContainerKind,
+  pngFilename,
+  reorderLayer,
+  selectedItemIds,
+  supportsAutoHeight,
+  type AlignMode,
+  type DistributeAxis,
+} from './selection'
 import {
   inPanel,
   initialTabs,
@@ -102,6 +120,7 @@ export function useCanvas(source: Board, actions: Owner) {
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
   const [editing, edit] = useState<string>()
   const [tabs, setTabs] = useState<TabSelection>({})
+  const [exporting, setExporting] = useState(false)
   const view = useMemo(() => visibleTabs(board, tabs), [board, tabs])
   const panels = useMemo(
     () => board.placements.filter((place) => place.tabs.length),
@@ -139,6 +158,22 @@ export function useCanvas(source: Board, actions: Owner) {
     selected.length > 0 &&
     selected.length <= 100 &&
     selected.every((p) => items.get(p.itemId)?.kind !== 'collection')
+  const visibleIds = useMemo(
+    () => new Set(view.placements.map((place) => place.id)),
+    [view.placements],
+  )
+  const connected = useMemo(
+    () =>
+      selected.length > 0
+        ? connectedPlacementIds(
+            selected.map((place) => place.id),
+            view.connections,
+            visibleIds,
+          )
+        : [],
+    [selected, view.connections, visibleIds],
+  )
+  const hasConnected = connected.length > selected.length
 
   function commit(change: Change, done?: () => void) {
     if (!editable) return
@@ -419,6 +454,267 @@ export function useCanvas(source: Board, actions: Owner) {
     )
   }
 
+  function detach() {
+    if (!editable || !selected.length) return
+
+    const grouped = selected.filter((place) => place.groupId)
+
+    if (grouped.length) {
+      commit({
+        place: grouped.map((place) => ({ ...place, groupId: '', tabId: '' })),
+      })
+
+      return
+    }
+
+    if (
+      selected.length === 1 &&
+      ['frame', 'column'].includes(items.get(selected[0].itemId)?.kind ?? '')
+    ) {
+      const frame = selected[0]
+      const children = board.placements.filter(
+        (place) => place.groupId === frame.id,
+      )
+
+      if (!children.length) return
+
+      commit(
+        {
+          remove: [frame.id],
+          place: children.map((child) => ({ ...child, groupId: '', tabId: '' })),
+        },
+        () => select(children.map((child) => child.id)),
+      )
+    }
+  }
+
+  function duplicate() {
+    if (!editable || !selected.length) return
+
+    const next = duplicateSelection(selected, board, items, tabs, groupAt)
+
+    if (!next) return
+
+    commit(next.change, () => {
+      select(next.selectIds)
+      chooseLines([])
+      edit(undefined)
+    })
+  }
+
+  function recolor(color: string) {
+    if (!editable || !selected.length) return
+
+    const seen = new Set<string>()
+
+    for (const place of selected) {
+      if (seen.has(place.itemId)) continue
+
+      seen.add(place.itemId)
+      const item = items.get(place.itemId)
+
+      if (!isColorable(item) || !item?.content) continue
+      if (item.content.color === color) continue
+
+      update({
+        id: item.id,
+        field: 'color',
+        before: item.content.color,
+        after: color,
+      })
+    }
+  }
+
+  function align(mode: AlignMode = 'left') {
+    if (!editable || selected.length < 2) return
+
+    const place = alignPlacements(selected, board.placements, items, mode)
+
+    if (place.length) commit({ place })
+  }
+
+  function distribute(axis: DistributeAxis) {
+    if (!editable || selected.length < 3) return
+
+    const place = distributePlacements(selected, board.placements, items, axis)
+
+    if (place.length) commit({ place })
+  }
+
+  function order(direction: 'front' | 'back') {
+    if (!editable || !selected.length) return
+
+    const place = reorderLayer(selected, view.placements, items, direction)
+
+    if (place.length) commit({ place })
+  }
+
+  function toggleAutoHeight() {
+    if (!editable || !selected.length) return
+
+    const targets = selected.filter((place) =>
+      supportsAutoHeight(items.get(place.itemId)),
+    )
+
+    if (!targets.length) return
+
+    const next = !targets.every((place) => place.autoHeight)
+
+    commit({
+      place: targets.map((place) => ({ ...place, autoHeight: next })),
+    })
+  }
+
+  function selectConnected() {
+    if (!hasConnected) return
+
+    select(connected)
+    chooseLines([])
+  }
+
+  async function copyIds() {
+    if (!selected.length) return
+
+    const idsText = formatSelectionIds(selected)
+    const count = selectedItemIds(selected).length
+
+    try {
+      await navigator.clipboard.writeText(idsText)
+      notify(
+        count === 1
+          ? t('ID copied', 'ID скопирован')
+          : t(`${count} IDs copied`, `Скопировано ID: ${count}`),
+      )
+    } catch {
+      warn(
+        t(
+          'Could not copy to clipboard.',
+          'Не удалось скопировать в буфер обмена.',
+        ),
+      )
+    }
+  }
+
+  async function copyMarkdown() {
+    if (!selected.length) return
+
+    const markdown = formatSelectionMarkdown(selected, items, t)
+
+    if (!markdown) return
+
+    try {
+      await navigator.clipboard.writeText(markdown)
+      notify(t('Copied as Markdown', 'Скопировано как Markdown'))
+    } catch {
+      warn(
+        t(
+          'Could not copy to clipboard.',
+          'Не удалось скопировать в буфер обмена.',
+        ),
+      )
+    }
+  }
+
+  function renderSelectedPng() {
+    const tabSelections: Record<string, string> = {}
+
+    for (const panel of panels) {
+      const current = tabs[panel.id]
+
+      if (current) tabSelections[panel.id] = current
+    }
+
+    return renderBoardPng(board.board!.id, {
+      placements: selected.map((place) => place.id),
+      tabSelections,
+      theme: activeTheme(),
+    })
+  }
+
+  async function copyPng() {
+    if (!selected.length || exporting) return
+    if (selected.some((place) => !items.get(place.itemId)?.version)) return
+
+    if (
+      typeof ClipboardItem === 'undefined' ||
+      !navigator.clipboard?.write
+    ) {
+      warn(
+        t(
+          'Image clipboard is unavailable in this browser. Use Save as PNG instead.',
+          'Копирование изображений недоступно в этом браузере. Используйте «Сохранить как PNG».',
+        ),
+      )
+
+      return
+    }
+
+    setExporting(true)
+    let renderError: unknown
+
+    try {
+      const blob = renderSelectedPng().catch((error) => {
+        renderError = error
+        throw error
+      })
+
+      await navigator.clipboard.write([
+        new ClipboardItem({ 'image/png': blob }),
+      ])
+      notify(t('PNG copied', 'PNG скопирован'))
+    } catch {
+      if (renderError) {
+        report(renderError)
+      } else {
+        warn(
+          t(
+            'Could not copy PNG. Try Save as PNG instead.',
+            'Не удалось скопировать PNG. Попробуйте «Сохранить как PNG».',
+          ),
+        )
+      }
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  async function savePng() {
+    if (!selected.length || exporting) return
+    if (selected.some((place) => !items.get(place.itemId)?.version)) return
+
+    setExporting(true)
+
+    try {
+      const blob = await renderSelectedPng()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+
+      link.href = url
+      link.download = pngFilename(board, selected, items, t)
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      notify(t('PNG saved', 'PNG сохранён'))
+    } catch (error) {
+      report(error)
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const canDetach =
+    editable &&
+    (selected.some((place) => Boolean(place.groupId)) ||
+      (selected.length === 1 &&
+        ['frame', 'column'].includes(items.get(selected[0].itemId)?.kind ?? '') &&
+        board.placements.some((place) => place.groupId === selected[0].id)))
+  const detachesFrame =
+    canDetach &&
+    !selected.some((place) => Boolean(place.groupId)) &&
+    selected.length === 1 &&
+    isContainerKind(items.get(selected[0].itemId)?.kind)
+
   function moveFinished(nodes: Pick<CardNode, 'id' | 'position'>[]) {
     if (!editable || !nodes.length) return
 
@@ -588,7 +884,7 @@ export function useCanvas(source: Board, actions: Owner) {
   useLayoutEffect(() => {
     function blocked() {
       return document.querySelector(
-        '[role=dialog], [role=menu], input:focus, textarea:focus, [contenteditable=true]:focus',
+        '[role=dialog]:not([data-state=closed]), [role=menu]:not([data-state=closed]), input:focus, textarea:focus, [contenteditable=true]:focus',
       )
     }
 
@@ -607,7 +903,19 @@ export function useCanvas(source: Board, actions: Owner) {
           return
         }
 
+        if (modifier && event.shiftKey && key === 'c' && selected.length > 0) {
+          event.preventDefault()
+          void copyPng()
+          return
+        }
+
         if (!editable) return
+
+        if (modifier && key === 'd' && selected.length > 0) {
+          event.preventDefault()
+          duplicate()
+          return
+        }
 
         if (modifier && (key === 'z' || key === 'y')) {
           event.preventDefault()
@@ -733,14 +1041,28 @@ export function useCanvas(source: Board, actions: Owner) {
     branch,
     snapshot,
     group,
+    detach,
+    canDetach,
+    detachesFrame,
+    duplicate,
+    recolor,
+    align,
+    distribute,
+    order,
+    toggleAutoHeight,
+    selectConnected,
+    hasConnected,
+    copyIds,
+    copyMarkdown,
+    copyPng,
+    savePng,
+    exporting,
     snap,
     setSnap,
     link,
     uploads: uploads.nodes,
     upload: uploads.upload,
     resize,
-    align: () =>
-      commit({ place: selected.map((p) => ({ ...p, x: bounds(selected).x })) }),
     layout: () =>
       void arrange(selected, board.connections)
         .then((place) => commit({ place }))
