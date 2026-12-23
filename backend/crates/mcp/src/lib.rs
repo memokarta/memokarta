@@ -60,10 +60,16 @@ async fn serve(State(app): State<App>, request: Request) -> Response {
 
         return (
             StatusCode::UNAUTHORIZED,
-            [(
-                header::WWW_AUTHENTICATE,
-                metadata,
-            )],
+            [
+                (
+                    header::WWW_AUTHENTICATE,
+                    metadata,
+                ),
+                (
+                    header::CACHE_CONTROL,
+                    "no-store".into(),
+                ),
+            ],
         )
             .into_response();
     };
@@ -87,7 +93,16 @@ async fn serve(State(app): State<App>, request: Request) -> Response {
     );
 
     match service.oneshot(request).await {
-        Ok(response) => response.into_response(),
+        Ok(response) => {
+            let mut response = response.into_response();
+
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                header::HeaderValue::from_static("no-store"),
+            );
+
+            response
+        }
         Err(never) => match never {},
     }
 }

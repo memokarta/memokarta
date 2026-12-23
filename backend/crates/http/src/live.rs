@@ -19,7 +19,7 @@ use tokio::{
     time::{Instant, interval},
 };
 
-use crate::{HttpError, SESSION, Web};
+use crate::{HttpError, Web, session_token};
 
 #[derive(Clone)]
 struct Presence {
@@ -61,11 +61,7 @@ pub(crate) async fn upgrade(
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, HttpError> {
     let Extension(session) = session.ok_or(Error::Unauthenticated)?;
-    let token = jar
-        .get(SESSION)
-        .ok_or(Error::Unauthenticated)?
-        .value()
-        .to_owned();
+    let token = session_token(&web, &jar).ok_or(Error::Unauthenticated)?;
     let actor = Actor::Human(session.user);
 
     web.app.inspect(&actor, &room).await?;

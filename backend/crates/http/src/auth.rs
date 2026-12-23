@@ -14,7 +14,32 @@ use serde::Deserialize;
 use crate::{HttpError, Web};
 
 pub(crate) const SESSION: &str = "mind_session";
+const HOST_SESSION: &str = "__Host-mind_session";
 const STATE: &str = "mind_oauth_state";
+const HOST_STATE: &str = "__Host-mind_oauth_state";
+
+fn secure(web: &Web) -> bool {
+    web.app.settings.origin.starts_with("https://")
+}
+
+fn session_name(web: &Web) -> &'static str {
+    if secure(web) { HOST_SESSION } else { SESSION }
+}
+
+fn state_name(web: &Web) -> &'static str {
+    if secure(web) { HOST_STATE } else { STATE }
+}
+
+pub(crate) fn session_token(web: &Web, jar: &CookieJar) -> Option<String> {
+    if secure(web)
+        && let Some(cookie) = jar.get(HOST_SESSION)
+    {
+        return Some(cookie.value().to_owned());
+    }
+
+    jar.get(SESSION)
+        .map(|cookie| cookie.value().to_owned())
+}
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -71,7 +96,7 @@ pub(crate) struct Callback {
 fn cookie(web: &Web, name: &'static str, token: String) -> Cookie<'static> {
     Cookie::build((name, token))
         .http_only(true)
-        .secure(web.app.settings.origin.starts_with("https://"))
+        .secure(secure(web))
         .same_site(SameSite::Lax)
         .path("/")
         .build()
@@ -113,7 +138,11 @@ async fn finish(
         || return_to.to_owned(),
         |id| format!("/b/{id}"),
     );
-    let jar = jar.add(cookie(web, SESSION, token));
+    let jar = jar.add(cookie(
+        web,
+        session_name(web),
+        token,
+    ));
 
     Ok((
         jar,
@@ -144,7 +173,7 @@ pub(crate) async fn google(
 
     let jar = jar.add(cookie(
         &web,
-        STATE,
+        state_name(&web),
         challenge.state,
     ));
 
@@ -159,7 +188,9 @@ pub(crate) async fn callback(
 ) -> Result<Response, HttpError> {
     let google = web.google.as_ref().ok_or(Error::NotFound)?;
 
-    if jar.get(STATE).map(Cookie::value) != Some(&input.state) {
+    let state_cookie = state_name(&web);
+
+    if jar.get(state_cookie).map(Cookie::value) != Some(&input.state) {
         return Ok(failed("expired"));
     }
 
@@ -181,7 +212,7 @@ pub(crate) async fn callback(
         &web,
         jar.remove(cookie(
             &web,
-            STATE,
+            state_cookie,
             String::new(),
         )),
         identity,
@@ -233,11 +264,19 @@ pub(crate) async fn logout(
             .await?;
     }
 
-    let jar = jar.remove(cookie(
+    let mut jar = jar.remove(cookie(
         &web,
         SESSION,
         String::new(),
     ));
+
+    if secure(&web) {
+        jar = jar.remove(cookie(
+            &web,
+            HOST_SESSION,
+            String::new(),
+        ));
+    }
 
     Ok((jar, Redirect::to("/")).into_response())
 }

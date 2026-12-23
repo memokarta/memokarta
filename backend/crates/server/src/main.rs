@@ -3,7 +3,7 @@ mod config;
 use anyhow::Result;
 use axum::{
     Router,
-    extract::Request,
+    extract::{Request, State},
     http::{HeaderValue, header},
     middleware::{self, Next},
     response::Response,
@@ -45,6 +45,7 @@ async fn main() -> Result<()> {
     let assets = ServeDir::new(&config.web_root).fallback(ServeFile::new(
         config.web_root.join("index.html"),
     ));
+    let https = app.settings.origin.starts_with("https://");
     let routes = Router::new()
         .merge(mind_http::routes(
             web,
@@ -55,9 +56,7 @@ async fn main() -> Result<()> {
         ))
         .merge(mind_mcp::routes(app.clone()))
         .fallback_service(assets)
-        .layer(middleware::from_fn(
-            security_headers,
-        ));
+        .layer(middleware::from_fn_with_state(https, security_headers));
     let listener = TcpListener::bind(config.bind).await?;
 
     tracing::info!(address = %config.bind, origin = %app.settings.origin, "MemoKarta listening");
@@ -69,7 +68,11 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn security_headers(request: Request, next: Next) -> Response {
+async fn security_headers(
+    State(https): State<bool>,
+    request: Request,
+    next: Next,
+) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
 
@@ -78,7 +81,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
         HeaderValue::from_static(
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; \
              font-src 'self' data:; worker-src 'self' blob:; frame-ancestors 'none'; \
-             base-uri 'self'; object-src 'none'",
+             base-uri 'self'; form-action 'self'; object-src 'none'",
         ),
     );
     headers.insert(
@@ -89,6 +92,13 @@ async fn security_headers(request: Request, next: Next) -> Response {
         header::REFERRER_POLICY,
         HeaderValue::from_static("same-origin"),
     );
+
+    if https {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
 
     response
 }

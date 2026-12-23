@@ -21,7 +21,7 @@ use serde_json::json;
 
 pub use google::Google;
 
-use auth::SESSION;
+use auth::session_token;
 
 #[derive(Clone)]
 pub struct Web {
@@ -127,7 +127,7 @@ async fn browser(
         return Err(Error::Forbidden.into());
     }
 
-    if web.app.settings.local {
+    if request.uri().path() != "/health" {
         let host = headers
             .get(header::HOST)
             .and_then(|v| v.to_str().ok());
@@ -137,8 +137,8 @@ async fn browser(
         }
     }
 
-    if let Some(token) = jar.get(SESSION) {
-        match web.app.session(token.value()).await {
+    if let Some(token) = session_token(&web, &jar) {
+        match web.app.session(&token).await {
             Ok(session) => {
                 request.extensions_mut().insert(session);
             }
