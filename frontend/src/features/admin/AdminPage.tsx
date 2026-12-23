@@ -28,6 +28,7 @@ import { AccountMenu } from '@/features/account/AccountMenu'
 import { adminApi, cache, refreshSession } from '@/lib/api'
 import { useText, type Translate } from '@/lib/locale'
 import { notify, report, warn } from '@/lib/notice'
+import { usePageTitle } from '@/lib/title'
 import './admin.css'
 
 const MIB = 1024 * 1024
@@ -624,14 +625,18 @@ export function AdminPage({ session }: { session: GetSessionResponse }) {
     [workspaces],
   )
   const editing = workspaces.find((space) => space.id === editingId)
+  const failed = !data && overview.error
 
-  if (!data && overview.error) {
+  usePageTitle(
+    failed ? undefined : t('Admin dashboard', 'Панель администратора'),
+  )
+
+  if (failed) {
     return <FailurePage error={overview.error} retry={overview.refetch} />
   }
 
   return (
     <main className="admin-page">
-      <title>{t('Admin dashboard', 'Панель администратора')} · MemoKarta</title>
       <header className="admin-header">
         <div className="row gap-3">
           <Link to="/" className="brand row">

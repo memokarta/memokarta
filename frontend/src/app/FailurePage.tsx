@@ -12,6 +12,7 @@ import { Mark } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { canRetry, failureStatus } from '@/lib/failure'
 import { LanguageSwitch, useText, type Translate } from '@/lib/locale'
+import { usePageTitle } from '@/lib/title'
 import { ThemeSwitch } from './ThemeSwitch'
 import './failure.css'
 
@@ -119,9 +120,10 @@ export function FailurePage({ error, status, subject, retry }: Props) {
   )
   const retryable = !!retry && canRetry(error)
 
+  usePageTitle(title)
+
   return (
     <main className="failure dots">
-      <title>{title} · MemoKarta</title>
       <header className="between">
         <a href="/" className="brand row">
           <Mark />

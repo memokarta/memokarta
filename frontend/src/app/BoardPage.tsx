@@ -11,6 +11,7 @@ import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { boardApi, refreshBoard } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { usePageTitle } from '@/lib/title'
 import { AccountMenu } from '@/features/account/AccountMenu'
 import { WorkspaceMenu } from '@/features/account/WorkspaceMenu'
 import { itemParams } from '@/features/board/itemLocation'
@@ -41,6 +42,12 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
     staleTime: 0,
   })
   const board = useProjectedBoard(boardId, query.data)
+  const workspace = board
+    ? session.workspaces.find((space) => space.id === board.workspaceId)
+    : undefined
+  const current = board?.board
+
+  usePageTitle(workspace && current ? title(current, t) : undefined)
 
   function inspect(id: string) {
     show(undefined)
@@ -69,12 +76,9 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
 
   if (!board) return <PageShimmer board />
 
-  const workspace = session.workspaces.find(
-    (space) => space.id === board.workspaceId,
-  )
-  const current = board.board!
-
-  if (!workspace) return <FailurePage status={404} subject="board" />
+  if (!workspace || !current) {
+    return <FailurePage status={404} subject="board" />
+  }
 
   const settings = current.content!.properties
   const mobile = window.matchMedia('(max-width: 719px)').matches
@@ -101,7 +105,6 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
 
   return (
     <>
-      <title>{title(current, t)} · MemoKarta</title>
       <Canvas
         board={board}
         legend={legend}

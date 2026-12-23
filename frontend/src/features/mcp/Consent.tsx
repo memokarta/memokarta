@@ -8,6 +8,7 @@ import { FailurePage } from '@/app/FailurePage'
 import { LanguageSwitch, useText } from '@/lib/locale'
 import { workspaceName } from '@/features/account/WorkspaceMenu'
 import { report } from '@/lib/notice'
+import { usePageTitle } from '@/lib/title'
 import { Permissions } from './Permissions'
 
 const url = '/auth/consent' + location.search
@@ -36,6 +37,10 @@ export function Consent({ session }: { session: GetSessionResponse }) {
   const [selected, choose] = useState<string[]>(['knowledge:read'])
   const [busy, setBusy] = useState(false)
   const data = query.data
+
+  usePageTitle(
+    data ? `${t('Connect', 'Подключить')} ${data.name}` : undefined,
+  )
 
   async function submit(approve: boolean) {
     setBusy(true)

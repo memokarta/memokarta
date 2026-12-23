@@ -10,6 +10,7 @@ import { PageShimmer } from '@/components/Shimmer'
 import { FailurePage } from '@/app/FailurePage'
 import { title } from '@/features/board/model'
 import { LanguageSwitch, useText } from '@/lib/locale'
+import { usePageTitle } from '@/lib/title'
 import { ThemeSwitch } from '@/app/ThemeSwitch'
 import { boardApi, fileUrl } from '@/lib/api'
 
@@ -26,6 +27,9 @@ export function PublicPage() {
     refetchInterval: 30_000,
     gcTime: 0,
   })
+  const subject = data?.document ?? data?.board?.board
+
+  usePageTitle(subject ? title(subject, t) : undefined)
 
   function open(item: Item) {
     if (item.kind === 'document' || item.kind === 'board') {

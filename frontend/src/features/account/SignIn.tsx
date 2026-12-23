@@ -6,6 +6,7 @@ import { Mark } from '@/components/kit'
 import { Button } from '@/components/ui/button'
 import { LanguageSwitch, useText } from '@/lib/locale'
 import { dismiss, report, warn } from '@/lib/notice'
+import { usePageTitle } from '@/lib/title'
 import { workspaceApi } from '@/lib/api'
 import { ThemeSwitch } from '@/app/ThemeSwitch'
 
@@ -226,6 +227,12 @@ export function SignIn({ session, invitation = '', returnTo = '' }: Props) {
           'Sign-in failed. Please try again.',
           'Не удалось войти. Попробуйте снова.',
         ))
+
+  usePageTitle(
+    invitation
+      ? t('Join a workspace', 'Присоединиться к команде')
+      : t('Sign in', 'Вход'),
+  )
 
   useEffect(() => {
     if (!warning) return
