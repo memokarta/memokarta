@@ -9,7 +9,9 @@ const binary = resolve(target, 'debug/mind-server')
 export default defineConfig({
   testDir: 'tests',
   testMatch: '**/*.e2e.ts',
-  workers: 1,
+  fullyParallel: true,
+  workers: process.env.CI ? 4 : undefined,
+  globalSetup: './tests/setup.ts',
   outputDir: output,
   use: { baseURL: origin, viewport: { width: 1366, height: 840 } },
   webServer: {

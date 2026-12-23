@@ -10,12 +10,20 @@ printf '%s\n' "$DEPLOY_SSH_KEY" > "$dir/key"
 printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$dir/hosts"
 unset DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS
 
-docker image save "memokarta-server:$GITHUB_SHA" \
-    | gzip -1 \
-    | ssh -T -i "$dir/key" \
-        -o BatchMode=yes \
-        -o IdentitiesOnly=yes \
-        -o StrictHostKeyChecking=yes \
-        -o UserKnownHostsFile="$dir/hosts" \
-        -o ConnectTimeout=15 \
-        "root@$DEPLOY_HOST" "$GITHUB_SHA"
+ssh_cmd=(
+    ssh -T -i "$dir/key"
+    -o BatchMode=yes
+    -o IdentitiesOnly=yes
+    -o StrictHostKeyChecking=yes
+    -o UserKnownHostsFile="$dir/hosts"
+    -o ConnectTimeout=15
+    "root@$DEPLOY_HOST" "$GITHUB_SHA"
+)
+
+if [[ -n "${DEPLOY_ARCHIVE:-}" ]]; then
+    "${ssh_cmd[@]}" < "$DEPLOY_ARCHIVE"
+elif command -v pigz >/dev/null 2>&1; then
+    docker image save "memokarta-server:$GITHUB_SHA" | pigz -1 | "${ssh_cmd[@]}"
+else
+    docker image save "memokarta-server:$GITHUB_SHA" | gzip -1 | "${ssh_cmd[@]}"
+fi

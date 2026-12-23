@@ -20,47 +20,76 @@ jobs:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/check.yml
 
-  package:
+  package-web:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
-          package-manager-cache: false
+          cache: pnpm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: wrangler-cache
+        with:
+          path: ${{ runner.temp }}/tools
+          key: ${{ runner.os }}-wrangler-4.177.0
       - name: Build Cloudflare static assets
         run: |
-          npm install --global pnpm@10.28.0
           pnpm install --frozen-lockfile
           pnpm build
           cp deploy/cloudflare/_headers frontend/dist/
-          npx --yes wrangler@4.177.0 deploy --dry-run --config deploy/cloudflare/wrangler.jsonc
+          if [[ "${{ steps.wrangler-cache.outputs.cache-hit }}" != 'true' ]]; then
+            npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts wrangler@4.177.0
+          fi
+          "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" deploy --dry-run --config deploy/cloudflare/wrangler.jsonc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.publish
+        with:
+          name: release-web
+          retention-days: 1
+          compression-level: 1
+          if-no-files-found: error
+          path: frontend/dist/
+
+  package-server:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the backend without the web bundle
-        run: |
-          docker build --target server \
-            --file deploy/docker/Dockerfile \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "memokarta-server:$GITHUB_SHA" .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          target: server
+          load: true
+          tags: memokarta-server:${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
       - name: Check production startup with isolated PostgreSQL
         run: deploy/vps/smoke
       - name: Save tested release
         if: inputs.publish
-        run: docker image save "memokarta-server:$GITHUB_SHA" -o server.tar
+        run: docker image save "memokarta-server:$GITHUB_SHA" | pigz -1 > server.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: inputs.publish
         with:
-          name: release
+          name: release-server
           retention-days: 1
+          compression-level: 0
           if-no-files-found: error
-          path: |
-            server.tar
-            frontend/dist/
+          path: server.tar.gz
 
   production:
-    needs: [verify, package]
+    needs: [verify, package-web, package-server]
     if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
@@ -72,11 +101,20 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: release
+          name: release-web
+          path: frontend/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-server
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: wrangler-cache
+        with:
+          path: ${{ runner.temp }}/tools
+          key: ${{ runner.os }}-wrangler-4.177.0
       - name: Check deployment settings
         env:
           ENABLED: ${{ vars.DEPLOY_ENABLED }}
@@ -88,10 +126,13 @@ jobs:
 
           test -s frontend/dist/index.html
           test -s frontend/dist/_headers
-          docker image load --input server.tar
-          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts wrangler@4.177.0
+          test -s server.tar.gz
+          if [[ "${{ steps.wrangler-cache.outputs.cache-hit }}" != 'true' ]]; then
+            npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts wrangler@4.177.0
+          fi
       - name: Update backend and wait for health checks
         env:
+          DEPLOY_ARCHIVE: server.tar.gz
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

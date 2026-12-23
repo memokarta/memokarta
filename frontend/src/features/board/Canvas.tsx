@@ -122,13 +122,15 @@ function Surface({
   // Capture the actual view before navigation, even mid-zoom. A frame's
   // focused view must never replace the board's independent viewport.
   useLayoutEffect(() => {
-    if (share || frameId || !flow.viewportInitialized) return
+    if (share || frameId) return
 
     return () => {
-      cache.setQueryData(
-        ['viewport', workspaceId, boardId],
-        flow.getViewport(),
-      )
+      if (flow.viewportInitialized) {
+        cache.setQueryData(
+          ['viewport', workspaceId, boardId],
+          flow.getViewport(),
+        )
+      }
     }
   }, [share, frameId, flow, workspaceId, boardId])
 
