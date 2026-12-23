@@ -461,7 +461,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
               <span className="truncate">{heading}</span>
             </h3>
           )}
-          {content.text && <CanvasText text={content.text} />}
+          {content.text && <CanvasText text={content.text} share={share} />}
           {Object.entries(content.properties)
             .slice(0, 3)
             .map(([field, value]) => (

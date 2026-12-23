@@ -465,7 +465,11 @@ test('render inline and block markdown on canvas cards and in the inspector', as
           title: 'Search Index',
           text: [
             '- **Source:** table `viewed_courses` ([PRD-110](https://example.org/PRD-110))',
-            '- Up to **5 parallel `GET`** requests',
+            '- Up to **5 parallel `GET`** requests with <kbd>Esc</kbd>',
+            '',
+            '| Metric | Target |',
+            '| --- | --- |',
+            '| p95 | 120ms |',
           ].join('\n'),
           fields: [
             {
@@ -495,7 +499,7 @@ test('render inline and block markdown on canvas cards and in the inspector', as
 
   const card = page.locator('.kind-record')
 
-  await expect(card.locator('ul.md-list li')).toHaveCount(2)
+  await expect(card.locator('.md-content ul li')).toHaveCount(2)
   await expect(card.locator('strong')).toHaveText([
     'Source:',
     '5 parallel GET',
@@ -509,6 +513,9 @@ test('render inline and block markdown on canvas cards and in the inspector', as
     'href',
     'https://example.org/PRD-110',
   )
+  await expect(card.locator('kbd')).toHaveText('Esc')
+  await expect(card.locator('table th')).toHaveText(['Metric', 'Target'])
+  await expect(card.locator('table td')).toHaveText(['p95', '120ms'])
   await expect(card).not.toContainText('**Source:**')
 
   await card.locator('.block-title').click()

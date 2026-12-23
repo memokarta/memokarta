@@ -104,7 +104,7 @@ export function PublicPage() {
             />
           )}
           {hasCardMarkdown(preview.content!.text) ? (
-            <CardText value={preview.content!.text} />
+            <CardText value={preview.content!.text} share={token} />
           ) : (
             <p className="whitespace-pre-wrap">{preview.content!.text}</p>
           )}

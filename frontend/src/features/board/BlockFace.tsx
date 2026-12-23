@@ -162,7 +162,11 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
             </h3>
           )}
           {content.text && (
-            <CanvasText text={content.text} className="line-clamp-3" />
+            <CanvasText
+              text={content.text}
+              className="line-clamp-3"
+              share={share}
+            />
           )}
           {body.length > 0 && <FieldValues content={content} fields={body} />}
           {hasFooter && (
@@ -244,6 +248,7 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
               <CanvasText
                 text={fields.summary || content.text}
                 className="block-summary line-clamp-2"
+                share={share}
               />
             )}
           <InlineFields fields={compactDetails} />

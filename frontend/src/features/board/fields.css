@@ -367,6 +367,10 @@
   -webkit-line-clamp: unset;
 }
 
+.card-face[data-auto-height] .md-content {
+  white-space: normal;
+}
+
 .card-face[data-auto-height] .block-source > span {
   display: inline;
   white-space: nowrap;
