@@ -2,6 +2,7 @@ use axum::{
     Extension, Form, Json, Router,
     extract::{DefaultBodyLimit, Query, State},
     http::{StatusCode, header},
+    middleware,
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -16,9 +17,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use url::{Host, Url};
 
-use crate::{HttpError, Web};
+use crate::{HttpError, Web, limit};
 
 pub fn public_routes(app: App) -> Router {
+    let register_limit = limit::RateLimit::new(20, 10);
+    let token_limit = limit::RateLimit::new(40, 40);
+
     Router::new()
         .route(
             "/.well-known/oauth-protected-resource/mcp",
@@ -34,9 +38,14 @@ pub fn public_routes(app: App) -> Router {
         )
         .route(
             "/oauth/register",
-            post(register),
+            post(register)
+                .layer(middleware::from_fn_with_state(register_limit, limit::enforce)),
         )
-        .route("/oauth/token", post(exchange))
+        .route(
+            "/oauth/token",
+            post(exchange)
+                .layer(middleware::from_fn_with_state(token_limit, limit::enforce)),
+        )
         .layer(DefaultBodyLimit::max(
             32 * 1024,
         ))

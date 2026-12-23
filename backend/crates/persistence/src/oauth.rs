@@ -3,8 +3,32 @@ use sqlx::Row;
 
 use crate::{DbResult, Store, accounts::user, decode, encode};
 
+const MAX_OAUTH_CLIENTS: i64 = 10_000;
+
 impl Store {
     pub async fn register_client(&mut self, client: &OAuthClient) -> Result<()> {
+        sqlx::query(
+            "DELETE FROM oauth_clients
+             WHERE created_at < $1
+               AND NOT EXISTS (SELECT 1 FROM agents WHERE client_id = oauth_clients.id)
+               AND NOT EXISTS (SELECT 1 FROM oauth_codes WHERE client_id = oauth_clients.id)",
+        )
+        .bind(now() - 7 * mind_domain::DAY)
+        .execute(&mut *self.tx)
+        .await
+        .db()?;
+
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM oauth_clients")
+            .fetch_one(&mut *self.tx)
+            .await
+            .db()?;
+
+        if count >= MAX_OAUTH_CLIENTS {
+            return Err(Error::Conflict(
+                "Client registration limit reached",
+            ));
+        }
+
         sqlx::query("INSERT INTO oauth_clients (id, name, redirects, created_at) VALUES ($1,$2,$3,$4)")
             .bind(&client.id)
             .bind(&client.name)

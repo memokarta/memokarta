@@ -1,4 +1,8 @@
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use axum::{
     Extension,
@@ -21,6 +25,8 @@ use tokio::{
 
 use crate::{HttpError, Web, session_token};
 
+const MAX_SOCKETS_PER_USER: usize = 32;
+
 #[derive(Clone)]
 struct Presence {
     room: String,
@@ -29,11 +35,62 @@ struct Presence {
 }
 
 #[derive(Clone)]
-pub struct Rooms(broadcast::Sender<Presence>);
+pub struct Rooms {
+    tx: broadcast::Sender<Presence>,
+    active: Arc<Mutex<HashMap<String, usize>>>,
+}
 
 impl Default for Rooms {
     fn default() -> Self {
-        Self(broadcast::channel(512).0)
+        Self {
+            tx: broadcast::channel(512).0,
+            active: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+}
+
+struct SocketSlot {
+    active: Arc<Mutex<HashMap<String, usize>>>,
+    user: String,
+}
+
+impl Rooms {
+    fn acquire(&self, user: &str) -> Result<SocketSlot, Error> {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let count = active.entry(user.to_owned()).or_insert(0);
+
+        if *count >= MAX_SOCKETS_PER_USER {
+            return Err(Error::Conflict(
+                "Too many open live connections",
+            ));
+        }
+
+        *count += 1;
+
+        Ok(SocketSlot {
+            active: self.active.clone(),
+            user: user.to_owned(),
+        })
+    }
+}
+
+impl Drop for SocketSlot {
+    fn drop(&mut self) {
+        let mut active = self
+            .active
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        if let Some(count) = active.get_mut(&self.user) {
+            *count = count.saturating_sub(1);
+
+            if *count == 0 {
+                active.remove(&self.user);
+            }
+        }
     }
 }
 
@@ -66,6 +123,7 @@ pub(crate) async fn upgrade(
 
     web.app.inspect(&actor, &room).await?;
 
+    let slot = web.rooms.acquire(&actor.user().id)?;
     let connection = Connection {
         app: web.app,
         rooms: web.rooms,
@@ -75,6 +133,7 @@ pub(crate) async fn upgrade(
         peer: id(),
         children: HashSet::new(),
         placements: HashSet::new(),
+        _slot: slot,
     };
 
     Ok(upgrade
@@ -91,11 +150,12 @@ struct Connection {
     peer: String,
     children: HashSet<String>,
     placements: HashSet<String>,
+    _slot: SocketSlot,
 }
 
 impl Connection {
     fn presence(&self, message: Value) {
-        let _ = self.rooms.0.send(Presence {
+        let _ = self.rooms.tx.send(Presence {
             room: self.room.clone(),
             peer: self.peer.clone(),
             message,
@@ -222,7 +282,7 @@ impl Connection {
 
     async fn listen(&mut self, socket: &mut WebSocket) -> anyhow::Result<()> {
         let mut events = self.app.subscribe();
-        let mut presence = self.rooms.0.subscribe();
+        let mut presence = self.rooms.tx.subscribe();
         let mut heartbeat = interval(Duration::from_secs(30));
         let mut last_cursor = Instant::now() - Duration::from_secs(1);
 

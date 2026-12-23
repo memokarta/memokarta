@@ -1,3 +1,4 @@
+mod limit;
 mod oauth;
 pub use oauth::public_routes;
 mod live;
@@ -8,7 +9,7 @@ mod google;
 
 use axum::{
     Json, Router,
-    extract::{Request, State},
+    extract::{DefaultBodyLimit, Request, State},
     http::{Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -22,6 +23,7 @@ use serde_json::json;
 pub use google::Google;
 
 use auth::session_token;
+use limit::RateLimit;
 
 #[derive(Clone)]
 pub struct Web {
@@ -31,6 +33,9 @@ pub struct Web {
 }
 
 pub fn routes(web: Web, rpc: Router) -> Router {
+    let auth_limit = RateLimit::new(30, 30);
+    let download_limit = RateLimit::new(120, 120);
+
     Router::new()
         .route("/health", get(health))
         .route(
@@ -43,20 +48,28 @@ pub fn routes(web: Web, rpc: Router) -> Router {
         )
         .route(
             "/files/{id}",
-            post(files::upload)
-                .layer(axum::extract::DefaultBodyLimit::max(mind_application::MAX_UPLOAD)),
+            post(files::upload).layer(DefaultBodyLimit::max(
+                mind_application::MAX_UPLOAD,
+            )),
         )
         .route(
             "/files/{id}/content",
-            get(files::download),
+            get(files::download)
+                .layer(middleware::from_fn_with_state(download_limit, limit::enforce)),
         )
         .route(
             "/auth/google",
-            get(auth::google),
+            get(auth::google).layer(
+                middleware::from_fn_with_state(
+                    auth_limit.clone(),
+                    limit::enforce,
+                ),
+            ),
         )
         .route(
             "/auth/google/callback",
-            get(auth::callback),
+            get(auth::callback)
+                .layer(middleware::from_fn_with_state(auth_limit, limit::enforce)),
         )
         .route(
             "/auth/local",
@@ -67,7 +80,12 @@ pub fn routes(web: Web, rpc: Router) -> Router {
             post(auth::logout),
         )
         .with_state(web.clone())
-        .nest("/rpc", rpc)
+        .nest(
+            "/rpc",
+            rpc.layer(DefaultBodyLimit::max(
+                4 * 1024 * 1024,
+            )),
+        )
         .layer(middleware::from_fn_with_state(web, browser))
 }
 

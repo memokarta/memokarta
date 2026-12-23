@@ -1,5 +1,7 @@
 mod config;
 
+use std::net::SocketAddr;
+
 use anyhow::Result;
 use axum::{
     Router,
@@ -61,9 +63,12 @@ async fn main() -> Result<()> {
 
     tracing::info!(address = %config.bind, origin = %app.settings.origin, "MemoKarta listening");
 
-    axum::serve(listener, routes)
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    axum::serve(
+        listener,
+        routes.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown())
+    .await?;
 
     Ok(())
 }
