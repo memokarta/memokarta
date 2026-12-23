@@ -21,6 +21,10 @@ if [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainer
     exit 1
 fi
 
+if [[ -x /opt/memokarta/deploy/vps/backup ]] && [[ -n $("${compose[@]}" ps -q --status running database) ]]; then
+    /opt/memokarta/deploy/vps/backup "pre-deploy-${revision:0:12}"
+fi
+
 if ! MEMOKARTA_IMAGE="$image" "${compose[@]}" up --no-build -d --wait --wait-timeout 120; then
     if docker image inspect memokarta-server:current >/dev/null 2>&1; then
         "${compose[@]}" up --no-build -d --wait --wait-timeout 120
