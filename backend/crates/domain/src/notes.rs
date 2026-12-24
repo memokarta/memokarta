@@ -38,6 +38,7 @@ pub struct CardNote {
     /// An informational note or an action that can be resolved and reopened.
     #[schemars(schema_with = "kind_schema")]
     pub kind: String,
+    /// Note body text. Use real line breaks (JSON \n), never double-escaped literal \\n.
     pub text: String,
     /// Optional attribution for quoted or imported material.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -46,8 +47,10 @@ pub struct CardNote {
     pub source_url: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_label: String,
+    /// Action resolution state (for kind "action" only). Unresolved actions count toward the card badge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resolved: bool,
+    /// Optional line anchor within content.text. Omit for a whole-card note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<NoteAnchor>,
 }

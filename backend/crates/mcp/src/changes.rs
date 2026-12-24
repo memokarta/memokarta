@@ -20,7 +20,7 @@ pub(crate) struct McpNewItem {
     #[schemars(schema_with = "mind_domain::kind_schema")]
     pub kind: String,
     pub content: Content,
-    /// Document body with Markdown formatting, web citations and [card](mind://item/UUID) (or mind://item/$ref) links. Omit content.text.
+    /// Document body with Markdown formatting, web citations and [card](mind://item/UUID) (or mind://item/$ref) links. Use real line breaks (JSON \n), never double-escaped literal \\n. Omit content.text.
     #[serde(default)]
     pub markdown: Option<String>,
     #[serde(default)]
@@ -56,6 +56,7 @@ pub(crate) struct McpPlacement {
     /// For a card inside a tab_view, set group_id to the container placement ID (or $ref) and tab_id to a tab key.
     #[serde(default)]
     pub tab_id: String,
+    /// Stacking order: 0 for cards (default), -1 for frames and columns.
     #[serde(default)]
     pub layer: i32,
 }
@@ -70,8 +71,10 @@ pub(crate) struct McpConnection {
     pub source: String,
     /// Target placement UUID or local $ref defined in place[].id within this batch.
     pub target: String,
+    /// Optional text label shown near the midpoint of the edge.
     #[serde(default)]
     pub label: String,
+    /// True draws a solid accent edge and records a backlink between items; false (default) draws a dashed visual-only edge.
     #[serde(default)]
     pub semantic: bool,
     /// Optional source port height, from 0 (top) to 1 (bottom). Omit for automatic placement.
@@ -85,13 +88,19 @@ pub(crate) struct McpConnection {
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct McpChanges {
+    /// Target board item UUID.
     pub board_id: String,
     /// Optional idempotency UUID. Omit to let the server generate one; supply a stable UUID to make retries idempotent (symbolic $refs and omitted IDs resolve deterministically from operation_id).
     pub operation_id: Option<String>,
+    /// New items to create in this batch.
     pub create: Vec<McpNewItem>,
+    /// Placements to add, move, or resize on the board.
     pub place: Vec<McpPlacement>,
+    /// Placement UUIDs to remove from the board (underlying items are kept).
     pub remove: Vec<String>,
+    /// Connections (edges) to add or update between placements.
     pub connect: Vec<McpConnection>,
+    /// Connection (edge) UUIDs to remove from the board.
     pub disconnect: Vec<String>,
 }
 

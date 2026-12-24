@@ -30,6 +30,7 @@ struct Empty {}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Target {
+    /// Target item, board, or collection UUID.
     id: String,
 }
 
@@ -45,7 +46,7 @@ struct Create {
     content: Content,
     /// Required for kind derivative. Copy this exact card version. Only color and composition can differ. Notes belong to the snapshot.
     master: Option<mind_domain::CardMaster>,
-    /// Document Markdown with headings, emphasis, lists, task lists, GFM tables, footnotes, code/diff fences, [web citations](https://example.org), [cards](mind://item/UUID), and ![images](mind://asset/UUID). Omit content.text.
+    /// Document Markdown with headings, emphasis, lists, task lists, GFM tables, footnotes, code/diff fences, [web citations](https://example.org), [cards](mind://item/UUID), and ![images](mind://asset/UUID). Use real line breaks (JSON \n), never double-escaped literal \\n. Omit content.text.
     markdown: Option<String>,
     asset_id: Option<String>,
     /// Existing items to include when creating a collection.
@@ -71,12 +72,14 @@ struct Create {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Update {
+    /// Item UUID to patch.
     id: String,
+    /// Exact current item version from get_item (optimistic concurrency check).
     version: u32,
     /// Only supplied fields change. Arrays and maps replace their previous values.
     #[serde(default)]
     content: ContentPatch,
-    /// Explicitly replace the document body with formatted Markdown (tables, task lists, footnotes, code/diff fences, [card](mind://item/UUID), ![image](mind://asset/UUID)). Omit content.text.
+    /// Explicitly replace the document body with formatted Markdown (tables, task lists, footnotes, code/diff fences, [card](mind://item/UUID), ![image](mind://asset/UUID)). Use real line breaks (JSON \n), never double-escaped literal \\n. Omit content.text.
     markdown: Option<String>,
 }
 
@@ -134,9 +137,12 @@ struct Upload {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CollectionChange {
+    /// Collection item UUID.
     id: String,
+    /// Existing item UUIDs to add to the collection.
     #[serde(default)]
     add: Vec<String>,
+    /// Existing item UUIDs to remove from the collection.
     #[serde(default)]
     remove: Vec<String>,
 }

@@ -35,9 +35,13 @@ pub const KINDS: &[&str] = &[
 #[serde(default, deny_unknown_fields)]
 pub struct Content {
     pub title: String,
+    /// Card body text. Supports GFM Markdown, fenced code blocks (```lang) and unified diffs (```diff or ```diff lang) on records and notes; checklists use one task per line. Use real line breaks (JSON \n), never double-escaped literal \\n. Omit on documents when supplying markdown.
     pub text: String,
+    /// Primary HTTP(S) source or bookmark URL.
     pub url: String,
+    /// Card color: "paper", "lemon", "sky", "lime", "coral", "rose", or "ink". Omit for the kind default.
     pub color: String,
+    /// Up to 64 short tags (used by search and collection filtering).
     pub tags: Vec<String>,
     /// Optional layout settings. See list_blocks for display, source icons, image crop and link targets.
     pub properties: HashMap<String, String>,
@@ -62,9 +66,13 @@ pub struct Content {
 #[serde(default, deny_unknown_fields)]
 pub struct ContentPatch {
     pub title: Option<String>,
+    /// Replace card body text. Supports GFM Markdown, fenced code blocks (```lang) and unified diffs (```diff or ```diff lang); use real line breaks (JSON \n), never double-escaped literal \\n. Omit on documents when supplying markdown.
     pub text: Option<String>,
+    /// Primary HTTP(S) source or bookmark URL.
     pub url: Option<String>,
+    /// Card color: "paper", "lemon", "sky", "lime", "coral", "rose", or "ink".
     pub color: Option<String>,
+    /// Replace all tags (up to 64).
     pub tags: Option<Vec<String>>,
     pub properties: Option<HashMap<String, String>>,
     pub rows: Option<Vec<BlockRow>>,
@@ -450,9 +458,13 @@ pub struct Share {
 #[derive(schemars::JsonSchema, Default, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Search {
+    /// Substring query matched against item titles and text. Omit or leave empty to list all matching items.
     pub query: String,
+    /// Optional item kind filter (e.g. "board", "record", "document", "note").
     pub kind: String,
+    /// Optional exact tag filter.
     pub tag: String,
+    /// Zero-based pagination offset.
     pub offset: u32,
 }
 

@@ -30,6 +30,7 @@ pub struct CardField {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[schemars(schema_with = "kind_schema")]
     pub kind: String,
+    /// Accent color for status, badge, and line swatch fields on paper cards.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[schemars(schema_with = "tone_schema")]
     pub tone: String,
