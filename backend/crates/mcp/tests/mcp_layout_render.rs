@@ -131,6 +131,12 @@ async fn layout_diagnostics_catalog_and_rendering_work_end_to_end() -> Result<()
     assert_eq!(catalog["isError"], false);
     let guide = &catalog["structuredContent"]["layout_guide"];
     assert!(
+        guide["canvas"]
+            .as_str()
+            .unwrap()
+            .contains("infinite 2D canvases")
+    );
+    assert!(
         guide["connectors"]
             .as_str()
             .unwrap()

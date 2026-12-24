@@ -103,6 +103,11 @@ available to the current connection and their input schemas.
 | `assets:write` | `create_asset_upload` | Create a short-lived, single-use HTTP `PUT` upload URL for local files up to 16 MiB so file bytes do not pass through the model. |
 | `assets:write` | `upload_asset` | Upload a file up to 16 MiB from a public HTTPS `url`, or fallback inline `base64` for small payloads. |
 
+- Boards are infinite 2D canvases with unbounded positive and negative
+  coordinates—users pan, zoom, and jump between frames. Leave generous spacing
+  between cards and sections, and freely move, expand, or reorganize placements
+  into open space via `apply_changes.place` rather than crowding items into a
+  tight viewport.
 - To create a nested board, call `create_item` with `kind` set to `board`
   and the parent board's ID as `board_id`.
 - Build larger boards incrementally with small `apply_changes` batches (~10–15

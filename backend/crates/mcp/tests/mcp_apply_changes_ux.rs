@@ -516,6 +516,14 @@ async fn mcp_instructions_and_tool_descriptions_document_batching_and_uploads() 
         instructions.contains("create_asset_upload"),
         "got: {instructions}"
     );
+    assert!(
+        instructions.contains("infinite 2D canvas"),
+        "got: {instructions}"
+    );
+    assert!(
+        instructions.contains("reorganize"),
+        "got: {instructions}"
+    );
 
     let (status, tools_res) = mcp_call(
         &router,
@@ -541,6 +549,14 @@ async fn mcp_instructions_and_tool_descriptions_document_batching_and_uploads() 
     );
     assert!(
         apply_desc.contains("frame_id"),
+        "got: {apply_desc}"
+    );
+    assert!(
+        apply_desc.contains("infinite 2D board"),
+        "got: {apply_desc}"
+    );
+    assert!(
+        apply_desc.contains("reorganize"),
         "got: {apply_desc}"
     );
 

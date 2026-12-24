@@ -51,7 +51,7 @@ struct Create {
     /// Existing items to include when creating a collection.
     #[serde(default)]
     collection_item_ids: Vec<String>,
-    /// Both coordinates are needed to opt out of automatic placement.
+    /// Both coordinates are needed to opt out of automatic placement. Coordinates are unbounded on an infinite 2D canvas (negative or positive).
     x: Option<f64>,
     y: Option<f64>,
     width: Option<f64>,
@@ -233,11 +233,11 @@ impl Mind {
                 ),
                 tool::<Create>(
                     "create_item",
-                    "Place a new item. See list_blocks for layouts, sizing, and connector rules. Omit coordinates to place beside existing items (or inside group_id). Omit height for a content-aware estimate. Returns placement geometry and any layout_warnings.",
+                    "Place a new item on an infinite 2D canvas. See list_blocks for layouts, sizing, and connector rules. Omit coordinates to place beside existing items (or inside group_id), or pass any unbounded canvas x/y. Omit height for a content-aware estimate. Returns placement geometry and any layout_warnings.",
                 ),
                 tool::<crate::changes::McpChanges>(
                     "apply_changes",
-                    "Atomically create, place, move, remove, and connect cards on a board. Prefer small incremental batches (~10-15 items or one frame/section per call) so work stays fast and easy to retry. You can omit operation_id, place[].id, and connect[].id (server-generated) or use short local symbolic refs like \"$frame_ux\" / \"$card_1\" across create[], place[], connect[], and navigation rows; resolved UUIDs are returned in id_map. Target frames/items referenced by frame_id, item_id, or board_id must already exist or be created in the same batch (create frames first before navigation blocks). Edges connect placement IDs (left-to-right by default; cover/offset ports stay Right->Left). Removing placements keeps items. Returns version, operation_id, id_map (when $refs are used), and any layout_warnings.",
+                    "Atomically create, place, move, resize, remove, and connect cards on an infinite 2D board. Boards have unbounded space in all directions (negative and positive coordinates)—give sections generous breathing room and freely move, expand, or reorganize existing placements via place[] instead of crowding. Prefer small incremental batches (~10-15 items or one frame/section per call) so work stays fast and easy to retry. You can omit operation_id, place[].id, and connect[].id (server-generated) or use short local symbolic refs like \"$frame_ux\" / \"$card_1\" across create[], place[], connect[], and navigation rows; resolved UUIDs are returned in id_map. Target frames/items referenced by frame_id, item_id, or board_id must already exist or be created in the same batch (create frames first before navigation blocks). Edges connect placement IDs (left-to-right by default; cover/offset ports stay Right->Left). Removing placements keeps items. Returns version, operation_id, id_map (when $refs are used), and any layout_warnings.",
                 ),
                 tool::<Update>(
                     "update_item",

@@ -38,7 +38,9 @@ pub(crate) struct McpPlacement {
     pub id: Option<String>,
     /// Existing item UUID or a local $ref defined in create[].id within this batch.
     pub item_id: String,
+    /// Unbounded canvas X coordinate (negative or positive; boards are infinite 2D canvases).
     pub x: f64,
+    /// Unbounded canvas Y coordinate (negative or positive; boards are infinite 2D canvases).
     pub y: f64,
     pub width: f64,
     pub height: f64,
