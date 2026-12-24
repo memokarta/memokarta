@@ -33,6 +33,16 @@ export function shareBoard(before: unknown, updated: unknown): Board {
 
   if (!prior || prior.board?.id !== next.board?.id) return next
 
+  // Never regress a confirmed board layout to an older in-flight GetBoard response.
+  if (
+    prior.board &&
+    next.board &&
+    prior.board.version > next.board.version &&
+    prior.canEdit === next.canEdit
+  ) {
+    return prior
+  }
+
   const board = replaceEqualDeep(prior.board, next.board)
   const items = shareRows(prior.items, next.items)
   const placements = shareRows(prior.placements, next.placements)

@@ -106,6 +106,8 @@ test('undo a branch, arrange the mind map and lasso a sketch', async ({
   await expect(page.locator('.kind-frame')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await button(page, 'Draw').click()
+  const drawn = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+
   await page.mouse.move(150, 160)
   await page.mouse.down()
   await page.mouse.move(
@@ -119,6 +121,7 @@ test('undo a branch, arrange the mind map and lasso a sketch', async ({
     { steps: 10 },
   )
   await page.mouse.up()
+  expect((await drawn).ok()).toBe(true)
 
   const path = page.locator('.kind-drawing path')
 

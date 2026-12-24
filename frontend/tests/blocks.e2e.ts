@@ -326,6 +326,8 @@ test('drop a toolbar card into a local tab, rename the tab and drag the card bac
   await button(page, 'Tab options').click()
   await page.getByRole('menuitem', { name: 'Remove tab' }).click()
   await expect(page.getByRole('alert')).toContainText('Move cards out')
+  const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+
   await note.hover()
   await page.mouse.down()
   await page.mouse.move(
@@ -334,6 +336,7 @@ test('drop a toolbar card into a local tab, rename the tab and drag the card bac
     { steps: 9 },
   )
   await page.mouse.up()
+  expect((await moved).ok()).toBe(true)
   await second.click()
   await expect(note).toBeVisible()
   await page.reload()

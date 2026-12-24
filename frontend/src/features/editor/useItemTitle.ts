@@ -46,7 +46,7 @@ export function useItemTitle({
     mutationFn: (next: Draft) => rename(id, next),
     networkMode: 'always',
     retry: (count, reason) =>
-      count === 0 &&
+      count < 3 &&
       reason instanceof ConnectError &&
       reason.code === Code.Aborted,
     retryDelay: 0,

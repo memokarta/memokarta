@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import {
   EditorContent,
   ReactNodeViewRenderer,
@@ -85,7 +85,7 @@ export function useRichEditor(doc: Y.Doc, editable: boolean) {
         ...DocumentMarkdownExtensions,
         CodeBlocks,
       ],
-      autofocus: editable ? 'start' : false,
+      autofocus: false,
       editorProps: {
         handleClick(_, __, event) {
           if (!editable || event.button !== 0) return false
@@ -264,7 +264,7 @@ function FormatBar({
           sideOffset={9}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            editor.commands.focus()
+            if (!editor.isDestroyed) editor.view.focus()
           }}
         >
           {styles.map(({ label, icon: Icon, active, run }) => (
@@ -368,6 +368,24 @@ export function RichText({ editor, workspaceId, itemId }: Props) {
     editor,
     selector: ({ editor }) => editor.isEmpty,
   })
+
+  // Focus synchronously once EditorContent attaches ProseMirror to the DOM.
+  // TipTap's built-in autofocus uses setTimeout + rAF, which can fire after
+  // the user (or a test) has already focused the title input and steal input.
+  useLayoutEffect(() => {
+    if (!editor.isEditable || editor.isDestroyed || !editor.view.dom.isConnected) {
+      return
+    }
+
+    const active = document.activeElement
+    const sheet =
+      active instanceof Element ? active.closest('.item-sheet') : null
+
+    if (sheet && active !== sheet) return
+
+    editor.commands.setTextSelection(0)
+    editor.view.focus()
+  }, [editor])
 
   async function pickImage(file: File) {
     try {

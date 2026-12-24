@@ -148,6 +148,38 @@ export async function openNewDocument(page: Page) {
   await button(page, 'Details').click()
 }
 
+export async function settledViewport(page: Page) {
+  const viewport = page.locator('.react-flow__viewport')
+
+  await expect(viewport).toBeVisible()
+  await viewport.evaluate(
+    (element) =>
+      new Promise<void>((resolve) => {
+        let previous = element.style.transform
+        let stable = 0
+
+        function tick() {
+          const current = element.style.transform
+
+          if (current === previous) {
+            stable++
+            if (stable >= 2) {
+              resolve()
+              return
+            }
+          } else {
+            previous = current
+            stable = 0
+          }
+
+          requestAnimationFrame(tick)
+        }
+
+        requestAnimationFrame(tick)
+      }),
+  )
+}
+
 export async function rpc(
   page: Page,
   method: string,

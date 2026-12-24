@@ -1,5 +1,13 @@
 import type { Locator, Page } from '@playwright/test'
-import { button, expect, login, newSpace, rpc, test } from './helpers'
+import {
+  button,
+  expect,
+  login,
+  newSpace,
+  rpc,
+  settledViewport,
+  test,
+} from './helpers'
 
 async function dragTool(
   page: Page,
@@ -33,6 +41,7 @@ test('place tools on a zoomed board and keep cards inside their frame', async ({
   await newSpace(page)
   await button(page, 'Zoom out').click()
   await expect(button(page, 'Reset zoom')).toHaveText('83%')
+  await settledViewport(page)
   await button(page, 'More tools').click()
 
   const frame = page.getByRole('menuitem', { name: 'Frame', exact: true })

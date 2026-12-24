@@ -4,7 +4,15 @@ import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Readable } from 'node:stream'
 import type { Page } from '@playwright/test'
-import { button, expect, login, newSpace, rpc, test } from './helpers'
+import {
+  button,
+  expect,
+  login,
+  newSpace,
+  rpc,
+  settledViewport,
+  test,
+} from './helpers'
 
 const permissions = ['knowledge:read', 'knowledge:write', 'assets:write']
 
@@ -662,6 +670,8 @@ test('discover lists and columns, protect linked items and switch between board 
   const zoom = button(page, 'Reset zoom')
 
   await expect(rail.locator('[aria-current]')).toHaveText('Overview')
+  await expect(zoom).toHaveText('57%')
+  await settledViewport(page)
   await button(page, 'Zoom in').click()
   await expect(zoom).toHaveText('69%')
 
@@ -789,8 +799,11 @@ test('cited fields stay traceable and snapshot values stay locked across clients
   await button(page, 'Close').click()
   await expect(card).not.toContainText('Alex')
   await page.locator('.kind-record').click()
+  const snapshotSaved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+
   await button(page, 'Create snapshot').click()
   await expect(card).toHaveCount(2)
+  expect((await snapshotSaved).ok()).toBe(true)
   await page.reload()
   await expect(card.filter({ hasText: 'Alex' })).toHaveCount(1)
 })

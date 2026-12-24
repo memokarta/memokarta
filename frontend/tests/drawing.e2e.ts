@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { button, expect, login, newSpace, rpc, test } from './helpers'
+import {
+  button,
+  expect,
+  login,
+  newSpace,
+  rpc,
+  settledViewport,
+  test,
+} from './helpers'
 
 test('finishing a stroke does not detach or animate existing cards', async ({
   page,
@@ -81,6 +89,7 @@ test('every frame shows the stroke through a slow commit', async ({ page }) => {
   await newSpace(page)
   await button(page, 'Zoom out').click()
   await expect(button(page, 'Reset zoom')).toHaveText('83%')
+  await settledViewport(page)
   await button(page, 'Draw').click()
 
   let release!: () => void

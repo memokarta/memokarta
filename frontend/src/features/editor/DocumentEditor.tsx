@@ -45,7 +45,12 @@ export default function DocumentEditor(props: EditorProps) {
     <ItemSheet
       {...props}
       live={live}
-      focusBody={() => editor?.commands.focus('start')}
+      focusBody={() => {
+        if (!editor || editor.isDestroyed) return
+
+        editor.commands.setTextSelection(0)
+        editor.view.focus()
+      }}
       counter={editor && <WordCount editor={editor} />}
     >
       {editor ? (

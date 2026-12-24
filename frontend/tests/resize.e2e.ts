@@ -1,4 +1,12 @@
-import { button, expect, login, newSpace, rpc, test } from './helpers'
+import {
+  button,
+  expect,
+  login,
+  newSpace,
+  rpc,
+  settledViewport,
+  test,
+} from './helpers'
 
 test('resize from every corner and side at a different zoom', async ({
   page,
@@ -9,6 +17,7 @@ test('resize from every corner and side at a different zoom', async ({
   await page.getByLabel('Card text').press('Escape')
   await button(page, 'Zoom out').click()
   await expect(button(page, 'Reset zoom')).toHaveText('83%')
+  await settledViewport(page)
 
   const node = page.locator('.react-flow__node-card')
   const id = new URL(page.url()).pathname
@@ -60,9 +69,6 @@ test('resize from every corner and side at a different zoom', async ({
     expect((await saved).ok()).toBe(true)
 
     const current = await geometry()
-    const preview = (await node.boundingBox())!
-    const deltaWidth = preview.width - box.width
-    const deltaHeight = preview.height - box.height
 
     expect(current.x + (isLeft ? current.width : 0)).toBe(
       previous.x + (isLeft ? previous.width : 0),
@@ -70,8 +76,20 @@ test('resize from every corner and side at a different zoom', async ({
     expect(current.y + (isTop ? current.height : 0)).toBe(
       previous.y + (isTop ? previous.height : 0),
     )
-    expect(Math.abs(deltaWidth - (isLeft ? -dx : dx))).toBeLessThan(12)
-    expect(Math.abs(deltaHeight - (isTop ? -dy : dy))).toBeLessThan(12)
+    await expect
+      .poll(async () => {
+        const preview = (await node.boundingBox())!
+
+        return Math.abs(preview.width - box.width - (isLeft ? -dx : dx))
+      })
+      .toBeLessThan(12)
+    await expect
+      .poll(async () => {
+        const preview = (await node.boundingBox())!
+
+        return Math.abs(preview.height - box.height - (isTop ? -dy : dy))
+      })
+      .toBeLessThan(12)
     beforeUndo = previous
     previous = current
   }

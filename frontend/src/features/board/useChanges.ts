@@ -6,7 +6,13 @@ import {
   useMutationState,
 } from '@tanstack/react-query'
 import type { Board, Item } from '@/gen/mind/v1/board_pb'
-import { boardApi, cache, scheduleBoardRefresh, rememberItem } from '@/lib/api'
+import {
+  boardApi,
+  cache,
+  cancelBoardRefresh,
+  rememberItem,
+  scheduleBoardRefresh,
+} from '@/lib/api'
 import { report } from '@/lib/notice'
 import { inverse, type Change } from './model'
 import {
@@ -60,6 +66,9 @@ export function useApplyChanges(boardId: string) {
         operationId: crypto.randomUUID(),
         boardId,
       }),
+    onMutate() {
+      cancelBoardRefresh(boardId)
+    },
     onSuccess({ version }, edit) {
       cache.setQueryData<Board>(['board', boardId], (current) =>
         current?.canEdit

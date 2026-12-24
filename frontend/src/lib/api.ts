@@ -139,10 +139,13 @@ export function scheduleBoardRefresh(id: string) {
   pendingRefresh.set(id, timer)
 }
 
-export function refreshBoard(id: string) {
+export function cancelBoardRefresh(id: string) {
   window.clearTimeout(pendingRefresh.get(id))
   pendingRefresh.delete(id)
+}
 
+export function refreshBoard(id: string) {
+  cancelBoardRefresh(id)
 
   return cache.invalidateQueries({ queryKey: ['board', id] })
 }
