@@ -5,7 +5,6 @@ use mind_domain::{CollectionPreview, Item, Placement};
 use super::{MAX_LINES_PER_CARD, SvgWriter};
 use crate::{
     geometry::{Rect, display_of},
-    raster::EmbeddedImage,
     sizing::is_auto_height_active,
     text::{measure_text_px, truncate_line, wrap_text},
     theme::{card_colors, item_title, primary_source_label},
@@ -19,7 +18,7 @@ impl SvgWriter {
         place: &Placement,
         item: &Item,
         preview: Option<&CollectionPreview>,
-        image: Option<&EmbeddedImage>,
+        image_key: Option<&str>,
         active_tab: Option<&str>,
     ) {
         let p = self.palette;
@@ -32,7 +31,7 @@ impl SvgWriter {
         let heading = item_title(item);
 
         if self.draw_frameless_or_container(
-            rect, place, item, display, &heading, bg, fg, color_name, image, active_tab,
+            rect, place, item, display, &heading, bg, fg, color_name, image_key, active_tab,
         ) {
             return;
         }
@@ -112,10 +111,12 @@ impl SvgWriter {
                 self.draw_destination_card(rect, item, &heading, fg);
             }
             ("image", Some("preview")) => {
-                self.draw_image_preview_card(rect, item, &heading, image);
+                self.draw_image_preview_card(
+                    rect, item, &heading, image_key,
+                );
             }
             ("image", _) => {
-                self.draw_image_card(rect, item, image);
+                self.draw_image_card(rect, item, image_key);
             }
             ("tabs", _) => {
                 self.draw_tabs_bar(rect, item);
@@ -193,7 +194,7 @@ impl SvgWriter {
         rect: Rect,
         item: &Item,
         heading: &str,
-        image: Option<&EmbeddedImage>,
+        image_key: Option<&str>,
     ) {
         let p = self.palette;
         let action_h = 42.0;
@@ -221,7 +222,11 @@ impl SvgWriter {
             self.buf,
             r#"<g clip-path="url(#{tclip})">"#
         );
-        self.draw_embedded_image(thumb, image, "xMidYMid slice");
+        self.draw_embedded_image(
+            thumb,
+            image_key,
+            "xMidYMid slice",
+        );
         let _ = writeln!(self.buf, "</g>");
 
         let text_x = thumb.right() + 14.0;
@@ -274,9 +279,13 @@ impl SvgWriter {
         );
     }
 
-    fn draw_image_card(&mut self, rect: Rect, item: &Item, image: Option<&EmbeddedImage>) {
+    fn draw_image_card(&mut self, rect: Rect, item: &Item, image_key: Option<&str>) {
         let p = self.palette;
-        self.draw_embedded_image(rect, image, "xMidYMid meet");
+        self.draw_embedded_image(
+            rect,
+            image_key,
+            "xMidYMid meet",
+        );
         if !item.content.title.is_empty() {
             let lbl = truncate_line(
                 &item.content.title,

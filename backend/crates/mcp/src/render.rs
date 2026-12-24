@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
-use base64::{Engine, engine::general_purpose::STANDARD};
 use mind_domain::{CollectionEntry, CollectionPreview, Error, Placement, Result};
 use mind_render::{
     BoardRenderInput, EmbeddedImage, ItemRenderInput, MAX_EMBEDDED_IMAGE_BYTES,
     MAX_EMBEDDED_IMAGES, MAX_RENDER_DIM, MIN_RENDER_DIM, RenderOutput, Theme,
-    is_supported_raster_mime, render_board, render_item,
+    board_image_asset_ids, is_supported_raster_mime, render_board, render_item,
 };
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
@@ -68,17 +67,39 @@ impl Mind {
         if asset_id.is_empty() || *remaining_bytes == 0 {
             return None;
         }
-        let Ok((asset, data)) = self.app.download(&self.actor(), asset_id).await else {
-            return None;
+        let (asset, data) = match self.app.download(&self.actor(), asset_id).await {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                tracing::warn!(
+                    ?error,
+                    asset_id = %asset_id,
+                    "Failed to download image asset for MCP render"
+                );
+                return None;
+            }
         };
-        if !is_supported_raster_mime(&asset.media_type) || data.len() > *remaining_bytes {
+        if !is_supported_raster_mime(&asset.media_type) {
+            tracing::warn!(
+                asset_id = %asset_id,
+                media_type = %asset.media_type,
+                "Skipping unsupported raster media type during MCP render"
+            );
+            return None;
+        }
+        if data.len() > *remaining_bytes {
+            tracing::warn!(
+                asset_id = %asset_id,
+                size_bytes = data.len(),
+                remaining_bytes = *remaining_bytes,
+                "Skipping image asset that exceeds remaining MCP render byte budget"
+            );
             return None;
         }
         *remaining_bytes -= data.len();
-        Some(EmbeddedImage {
-            media_type: asset.media_type,
-            base64: STANDARD.encode(data),
-        })
+        Some(EmbeddedImage::new(
+            asset.media_type,
+            data.to_vec(),
+        ))
     }
 
     pub(crate) async fn render_board(&self, request: RenderBoard) -> Result<RenderOutput> {
@@ -97,33 +118,33 @@ impl Mind {
             .canvas(&actor, &request.board_id)
             .await?;
 
-        if let Some(ref target_frame) = request.frame_id {
-            let exists =
-                board.layout.placements.values().any(|place| {
-                    place.item_id == *target_frame || place.id == *target_frame
-                });
-            if !exists {
-                return Err(Error::NotFound);
-            }
-        }
+        let asset_ids = board_image_asset_ids(
+            &board,
+            request.frame_id.as_deref(),
+            None,
+            &request.tab_selections,
+        )?;
 
         let mut images = HashMap::new();
         let mut remaining_bytes = MAX_EMBEDDED_IMAGE_BYTES;
-        for item in &board.items {
-            if images.len() >= MAX_EMBEDDED_IMAGES {
+        for asset_id in asset_ids {
+            if images.len() >= MAX_EMBEDDED_IMAGES || remaining_bytes == 0 {
+                tracing::warn!(
+                    board_id = %board.board.id,
+                    loaded = images.len(),
+                    remaining_bytes,
+                    "Embedded image budget reached while rendering board via MCP"
+                );
                 break;
             }
-            if item.kind == "image"
-                && !item.asset_id.is_empty()
-                && !images.contains_key(&item.asset_id)
-                && let Some(img) = self
-                    .load_embedded_image(
-                        &item.asset_id,
-                        &mut remaining_bytes,
-                    )
-                    .await
+            if let Some(img) = self
+                .load_embedded_image(
+                    &asset_id,
+                    &mut remaining_bytes,
+                )
+                .await
             {
-                images.insert(item.asset_id.clone(), img);
+                images.insert(asset_id, img);
             }
         }
 

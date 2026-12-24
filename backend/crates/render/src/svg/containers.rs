@@ -5,7 +5,6 @@ use mind_domain::{Item, Placement};
 use super::{MAX_LINES_PER_CARD, SvgWriter};
 use crate::{
     geometry::{Rect, TAB_VIEW_HEADER_HEIGHT},
-    raster::EmbeddedImage,
     text::{measure_text_px, truncate_line, wrap_text},
     theme::{parse_view_box, valid_svg_path},
 };
@@ -22,7 +21,7 @@ impl SvgWriter {
         bg: &'static str,
         fg: &'static str,
         color_name: &'static str,
-        image: Option<&EmbeddedImage>,
+        image_key: Option<&str>,
         active_tab: Option<&str>,
     ) -> bool {
         let p = self.palette;
@@ -128,7 +127,7 @@ impl SvgWriter {
                 true
             }
             ("image", Some("cover")) => {
-                self.draw_cover_card(rect, item, heading, image);
+                self.draw_cover_card(rect, item, heading, image_key);
                 true
             }
             _ => false,
@@ -271,7 +270,7 @@ impl SvgWriter {
         rect: Rect,
         item: &Item,
         heading: &str,
-        image: Option<&EmbeddedImage>,
+        image_key: Option<&str>,
     ) {
         let p = self.palette;
         let header = 32.0_f64.min(rect.height * 0.4);
@@ -317,7 +316,7 @@ impl SvgWriter {
         );
         self.draw_embedded_image(
             img_rect,
-            image,
+            image_key,
             "xMidYMin slice",
         );
         let _ = writeln!(self.buf, "</g>");

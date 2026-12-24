@@ -9,7 +9,6 @@ use mind_domain::Item;
 
 use crate::{
     geometry::Rect,
-    raster::EmbeddedImage,
     text::measure_text_px,
     theme::{Palette, escape_xml},
 };
@@ -116,14 +115,18 @@ impl SvgWriter {
     pub(super) fn draw_embedded_image(
         &mut self,
         rect: Rect,
-        image: Option<&EmbeddedImage>,
+        image_key: Option<&str>,
         aspect: &str,
     ) {
-        if let Some(img) = image {
+        if let Some(key) = image_key {
             let _ = writeln!(
                 self.buf,
-                r#"<image x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="{aspect}" href="data:{};base64,{}"/>"#,
-                rect.x, rect.y, rect.width, rect.height, img.media_type, img.base64,
+                r#"<image x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" preserveAspectRatio="{aspect}" href="asset:{}"/>"#,
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                escape_xml(key),
             );
         } else {
             let p = self.palette;

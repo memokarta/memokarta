@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
 };
 
 use mind_domain::{Board, CollectionPreview, Connection, Error, Item, Placement, Result};
@@ -29,8 +29,8 @@ pub const MAX_RENDER_DIM: u32 = 2400;
 pub const MAX_RENDER_PIXELS: u64 = 4_000_000;
 pub const MAX_RENDER_PLACEMENTS: usize = 500;
 pub const MAX_RENDER_CONNECTIONS: usize = 1000;
-pub const MAX_EMBEDDED_IMAGES: usize = 24;
-pub const MAX_EMBEDDED_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_EMBEDDED_IMAGES: usize = 128;
+pub const MAX_EMBEDDED_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 const VIEWPORT_PADDING: f64 = 48.0;
 const SELECTION_PADDING: f64 = 32.0;
 
@@ -49,7 +49,16 @@ static FONTS: LazyLock<FontdbResolver> = LazyLock::new(|| {
 #[derive(Clone)]
 pub struct EmbeddedImage {
     pub media_type: String,
-    pub base64: String,
+    pub data: Arc<Vec<u8>>,
+}
+
+impl EmbeddedImage {
+    pub fn new(media_type: impl Into<String>, data: Vec<u8>) -> Self {
+        Self {
+            media_type: media_type.into(),
+            data: Arc::new(data),
+        }
+    }
 }
 
 pub struct BoardRenderInput {
@@ -81,11 +90,37 @@ pub struct RenderOutput {
     pub metadata: Value,
 }
 
+fn normalize_mime(mime: &str) -> String {
+    mime.split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+}
+
 pub fn is_supported_raster_mime(mime: &str) -> bool {
     matches!(
-        mime,
+        normalize_mime(mime).as_str(),
         "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif"
     )
+}
+
+fn image_kind_for(img: &EmbeddedImage) -> Option<ImageKind> {
+    match normalize_mime(&img.media_type).as_str() {
+        "image/png" => Some(ImageKind::PNG(Arc::clone(
+            &img.data,
+        ))),
+        "image/jpeg" | "image/jpg" => Some(ImageKind::JPEG(Arc::clone(
+            &img.data,
+        ))),
+        "image/webp" => Some(ImageKind::WEBP(Arc::clone(
+            &img.data,
+        ))),
+        "image/gif" => Some(ImageKind::GIF(Arc::clone(
+            &img.data,
+        ))),
+        _ => None,
+    }
 }
 
 fn active_tab_for<'a>(
@@ -151,7 +186,12 @@ fn compute_pixel_size(
     )
 }
 
-fn rasterize_svg(svg: &str, width: u32, height: u32) -> Result<Vec<u8>> {
+fn rasterize_svg(
+    svg: &str,
+    width: u32,
+    height: u32,
+    images: HashMap<String, EmbeddedImage>,
+) -> Result<Vec<u8>> {
     let options = Options {
         font_family: "Noto Sans".into(),
         font_size: 14.0,
@@ -160,16 +200,12 @@ fn rasterize_svg(svg: &str, width: u32, height: u32) -> Result<Vec<u8>> {
 
     // Security: strictly forbid filesystem image reads and nested SVG decoding.
     let image_href = ImageHrefResolver {
-        resolve_data: Box::new(
-            |mime, data, _, _| match mime {
-                "image/png" => Some(ImageKind::PNG(data)),
-                "image/jpeg" | "image/jpg" => Some(ImageKind::JPEG(data)),
-                "image/webp" => Some(ImageKind::WEBP(data)),
-                "image/gif" => Some(ImageKind::GIF(data)),
-                _ => None,
-            },
-        ),
-        resolve_string: Box::new(|_, _, _| None),
+        resolve_data: Box::new(|_, _, _, _| None),
+        resolve_string: Box::new(move |href, _, _| {
+            let key = href.strip_prefix("asset:")?;
+            let img = images.get(key)?;
+            image_kind_for(img)
+        }),
     };
     let resolvers = Resolvers { image_href, font: &*FONTS };
 
@@ -355,26 +391,24 @@ fn expand_selection<'a>(
     Ok((selected_places, viewport))
 }
 
-pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
-    let BoardRenderInput {
-        board,
-        previews,
-        images,
-        frame_id,
-        selection,
-        tab_selections,
-        width,
-        theme,
-        show_diagnostics,
-        include_warnings,
-    } = input;
+struct BoardScene<'a> {
+    items: HashMap<&'a str, &'a Item>,
+    active_tabs: HashMap<&'a str, &'a str>,
+    hidden: HashSet<&'a str>,
+    rects: HashMap<&'a str, Rect>,
+    visible_places: Vec<&'a Placement>,
+    viewport: Rect,
+    focused_frame: Option<&'a Placement>,
+    selection_mode: bool,
+    truncated_placements: bool,
+}
 
-    let palette = theme.palette();
-    let diagnostics = if show_diagnostics || include_warnings {
-        Some(analyze_board(&board))
-    } else {
-        None
-    };
+fn resolve_board_scene<'a>(
+    board: &'a Board,
+    frame_id: Option<&str>,
+    selection: Option<&[String]>,
+    tab_selections: &'a HashMap<String, String>,
+) -> Result<BoardScene<'a>> {
     let items: HashMap<&str, &Item> = board
         .items
         .iter()
@@ -386,7 +420,7 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
         if !place.tabs.is_empty() {
             active_tabs.insert(
                 place.id.as_str(),
-                active_tab_for(place, &tab_selections),
+                active_tab_for(place, tab_selections),
             );
         }
     }
@@ -424,10 +458,8 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
         })
         .collect();
 
-    let selection_mode = selection
-        .as_ref()
-        .is_some_and(|ids| !ids.is_empty());
-    let (viewport, focused_frame) = if let Some(ref targets) = selection
+    let selection_mode = selection.is_some_and(|ids| !ids.is_empty());
+    let (viewport, focused_frame) = if let Some(targets) = selection
         && !targets.is_empty()
     {
         let (picked, box_rect) = expand_selection(
@@ -443,7 +475,7 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
             &visible_places,
             &items,
             &rects,
-            frame_id.as_deref(),
+            frame_id,
         )?;
         visible_places.retain(|place| {
             let r = rects[place.id.as_str()];
@@ -469,6 +501,84 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
 
     let truncated_placements = visible_places.len() > MAX_RENDER_PLACEMENTS;
     visible_places.truncate(MAX_RENDER_PLACEMENTS);
+
+    Ok(BoardScene {
+        items,
+        active_tabs,
+        hidden,
+        rects,
+        visible_places,
+        viewport,
+        focused_frame,
+        selection_mode,
+        truncated_placements,
+    })
+}
+
+pub fn board_image_asset_ids(
+    board: &Board,
+    frame_id: Option<&str>,
+    selection: Option<&[String]>,
+    tab_selections: &HashMap<String, String>,
+) -> Result<Vec<String>> {
+    let scene = resolve_board_scene(
+        board,
+        frame_id,
+        selection,
+        tab_selections,
+    )?;
+    let mut seen = HashSet::new();
+    let mut asset_ids = Vec::new();
+    for place in &scene.visible_places {
+        let item = scene.items[place.item_id.as_str()];
+        if item.kind == "image"
+            && !item.asset_id.is_empty()
+            && seen.insert(item.asset_id.as_str())
+        {
+            asset_ids.push(item.asset_id.clone());
+        }
+    }
+    Ok(asset_ids)
+}
+
+pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
+    let BoardRenderInput {
+        board,
+        previews,
+        images,
+        frame_id,
+        selection,
+        tab_selections,
+        width,
+        theme,
+        show_diagnostics,
+        include_warnings,
+    } = input;
+
+    let palette = theme.palette();
+    let diagnostics = if show_diagnostics || include_warnings {
+        Some(analyze_board(&board))
+    } else {
+        None
+    };
+
+    let BoardScene {
+        items,
+        active_tabs,
+        hidden,
+        rects,
+        visible_places,
+        viewport,
+        focused_frame,
+        selection_mode,
+        truncated_placements,
+    } = resolve_board_scene(
+        &board,
+        frame_id.as_deref(),
+        selection.as_deref(),
+        &tab_selections,
+    )?;
+
     let rendered_ids: HashSet<&str> = visible_places
         .iter()
         .map(|p| p.id.as_str())
@@ -532,12 +642,16 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
                 default_layer(&item.kind)
             };
             if layer < 0 {
+                let image_key = images
+                    .get(&item.asset_id)
+                    .filter(|img| image_kind_for(img).is_some())
+                    .map(|_| item.asset_id.as_str());
                 writer.draw_card(
                     rects[place.id.as_str()],
                     place,
                     item,
                     previews.get(&item.id),
-                    images.get(&item.asset_id),
+                    image_key,
                     active_tabs.get(place.id.as_str()).copied(),
                 );
             }
@@ -576,12 +690,16 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
                 default_layer(&item.kind)
             };
             if layer >= 0 {
+                let image_key = images
+                    .get(&item.asset_id)
+                    .filter(|img| image_kind_for(img).is_some())
+                    .map(|_| item.asset_id.as_str());
                 writer.draw_card(
                     rects[place.id.as_str()],
                     place,
                     item,
                     previews.get(&item.id),
-                    images.get(&item.asset_id),
+                    image_key,
                     active_tabs.get(place.id.as_str()).copied(),
                 );
             }
@@ -600,7 +718,7 @@ pub fn render_board(input: BoardRenderInput) -> Result<RenderOutput> {
     let svg = writer.finish(
         viewport, pixel_w, pixel_h, scale,
     );
-    let png = rasterize_svg(&svg, pixel_w, pixel_h)?;
+    let png = rasterize_svg(&svg, pixel_w, pixel_h, images)?;
 
     let mut metadata = json!({
         "board_id": board.board.id,
@@ -724,19 +842,27 @@ pub fn render_item(input: ItemRenderInput) -> Result<RenderOutput> {
         2.5,
     );
 
+    let mut images = HashMap::new();
+    let image_key = image
+        .filter(|img| image_kind_for(img).is_some())
+        .map(|img| {
+            images.insert("item".to_string(), img);
+            "item"
+        });
+
     let mut writer = SvgWriter::new(palette);
     writer.draw_card(
         rect,
         &place,
         &item,
         preview.as_ref(),
-        image.as_ref(),
+        image_key,
         None,
     );
     let svg = writer.finish(
         viewport, pixel_w, pixel_h, scale,
     );
-    let png = rasterize_svg(&svg, pixel_w, pixel_h)?;
+    let png = rasterize_svg(&svg, pixel_w, pixel_h, images)?;
 
     let metadata = json!({
         "item_id": item.id,
@@ -1283,6 +1409,351 @@ mod tests {
             missing,
             Err(Error::NotFound)
         ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn board_image_asset_ids_scopes_to_frame_selection_and_active_tabs() -> Result<()> {
+        use mind_domain::PanelTab;
+
+        let make_image = |id: &str, asset_id: &str| {
+            let mut item = sample_item(
+                id,
+                "image",
+                Content {
+                    title: id.into(),
+                    ..Default::default()
+                },
+            );
+            item.asset_id = asset_id.into();
+            item
+        };
+
+        let f1 = sample_item(
+            "f1",
+            "frame",
+            Content::default(),
+        );
+        let f2 = sample_item(
+            "f2",
+            "frame",
+            Content::default(),
+        );
+        let tv1 = sample_item(
+            "tv1",
+            "tab_view",
+            Content::default(),
+        );
+        let img1 = make_image("img1", "asset-1");
+        let img2 = make_image("img2", "asset-2");
+        let img3 = make_image("img3", "asset-3");
+        let img4 = make_image("img4", "asset-4");
+        let img5 = make_image("img5", "asset-5");
+
+        let mut layout = Layout::default();
+        layout.placements.insert(
+            "pf1".into(),
+            Placement {
+                id: "pf1".into(),
+                item_id: "f1".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 400.0,
+                height: 400.0,
+                auto_height: false,
+                group_id: String::new(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: -1,
+            },
+        );
+        layout.placements.insert(
+            "pimg1".into(),
+            Placement {
+                id: "pimg1".into(),
+                item_id: "img1".into(),
+                x: 20.0,
+                y: 60.0,
+                width: 160.0,
+                height: 240.0,
+                auto_height: false,
+                group_id: "pf1".into(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: 0,
+            },
+        );
+        layout.placements.insert(
+            "pf2".into(),
+            Placement {
+                id: "pf2".into(),
+                item_id: "f2".into(),
+                x: 1000.0,
+                y: 0.0,
+                width: 500.0,
+                height: 400.0,
+                auto_height: false,
+                group_id: String::new(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: -1,
+            },
+        );
+        layout.placements.insert(
+            "pimg2".into(),
+            Placement {
+                id: "pimg2".into(),
+                item_id: "img2".into(),
+                x: 1020.0,
+                y: 60.0,
+                width: 160.0,
+                height: 240.0,
+                auto_height: false,
+                group_id: "pf2".into(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: 0,
+            },
+        );
+        // Ungrouped image spatially inside frame 2
+        layout.placements.insert(
+            "pimg3".into(),
+            Placement {
+                id: "pimg3".into(),
+                item_id: "img3".into(),
+                x: 1220.0,
+                y: 60.0,
+                width: 160.0,
+                height: 240.0,
+                auto_height: false,
+                group_id: String::new(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: 0,
+            },
+        );
+        layout.placements.insert(
+            "ptv1".into(),
+            Placement {
+                id: "ptv1".into(),
+                item_id: "tv1".into(),
+                x: 2000.0,
+                y: 0.0,
+                width: 400.0,
+                height: 400.0,
+                auto_height: false,
+                group_id: String::new(),
+                tabs: vec![
+                    PanelTab {
+                        id: "t1".into(),
+                        label: "First".into(),
+                    },
+                    PanelTab {
+                        id: "t2".into(),
+                        label: "Second".into(),
+                    },
+                ],
+                tab_id: String::new(),
+                layer: -1,
+            },
+        );
+        layout.placements.insert(
+            "pimg4".into(),
+            Placement {
+                id: "pimg4".into(),
+                item_id: "img4".into(),
+                x: 2020.0,
+                y: 80.0,
+                width: 160.0,
+                height: 240.0,
+                auto_height: false,
+                group_id: "ptv1".into(),
+                tabs: Vec::new(),
+                tab_id: "t1".into(),
+                layer: 0,
+            },
+        );
+        layout.placements.insert(
+            "pimg5".into(),
+            Placement {
+                id: "pimg5".into(),
+                item_id: "img5".into(),
+                x: 2020.0,
+                y: 80.0,
+                width: 160.0,
+                height: 240.0,
+                auto_height: false,
+                group_id: "ptv1".into(),
+                tabs: Vec::new(),
+                tab_id: "t2".into(),
+                layer: 0,
+            },
+        );
+
+        let board = Board {
+            board: sample_item(
+                "b1",
+                "board",
+                Content::default(),
+            ),
+            items: vec![f1, f2, tv1, img1, img2, img3, img4, img5],
+            ancestors: Vec::new(),
+            layout,
+            can_edit: true,
+        };
+
+        let frame_assets = board_image_asset_ids(
+            &board,
+            Some("f2"),
+            None,
+            &HashMap::new(),
+        )?;
+        assert_eq!(
+            frame_assets,
+            vec!["asset-2".to_string(), "asset-3".to_string()]
+        );
+
+        let selected_frame_assets = board_image_asset_ids(
+            &board,
+            None,
+            Some(&["pf2".to_string()]),
+            &HashMap::new(),
+        )?;
+        assert_eq!(
+            selected_frame_assets,
+            vec!["asset-2".to_string(), "asset-3".to_string()]
+        );
+
+        let default_tab_assets = board_image_asset_ids(
+            &board,
+            None,
+            None,
+            &HashMap::new(),
+        )?;
+        assert!(default_tab_assets.contains(&"asset-4".to_string()));
+        assert!(!default_tab_assets.contains(&"asset-5".to_string()));
+
+        let second_tab_assets = board_image_asset_ids(
+            &board,
+            None,
+            None,
+            &HashMap::from([(
+                "ptv1".to_string(),
+                "t2".to_string(),
+            )]),
+        )?;
+        assert!(!second_tab_assets.contains(&"asset-4".to_string()));
+        assert!(second_tab_assets.contains(&"asset-5".to_string()));
+
+        Ok(())
+    }
+
+    #[test]
+    fn embedded_raster_image_renders_actual_pixels_in_board_and_item() -> Result<()> {
+        let mut solid = Pixmap::new(16, 16).unwrap();
+        solid.fill(resvg::tiny_skia::Color::from_rgba8(230, 20, 20, 255));
+        let red_png = solid.encode_png().unwrap();
+
+        let mut props = HashMap::new();
+        props.insert(
+            "display".into(),
+            "cover".into(),
+        );
+        let mut cover = sample_item(
+            "img-cover",
+            "image",
+            Content {
+                title: "Phone".into(),
+                properties: props,
+                ..Default::default()
+            },
+        );
+        cover.asset_id = "asset-red".into();
+
+        let mut layout = Layout::default();
+        layout.placements.insert(
+            "p1".into(),
+            Placement {
+                id: "p1".into(),
+                item_id: "img-cover".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 240.0,
+                height: 420.0,
+                auto_height: false,
+                group_id: String::new(),
+                tabs: Vec::new(),
+                tab_id: String::new(),
+                layer: 0,
+            },
+        );
+
+        let board = Board {
+            board: sample_item(
+                "b1",
+                "board",
+                Content::default(),
+            ),
+            items: vec![cover.clone()],
+            ancestors: Vec::new(),
+            layout,
+            can_edit: true,
+        };
+
+        let mut images = HashMap::new();
+        images.insert(
+            "asset-red".to_string(),
+            EmbeddedImage::new(
+                "IMAGE/PNG; charset=binary",
+                red_png.clone(),
+            ),
+        );
+
+        let board_out = render_board(BoardRenderInput {
+            board,
+            previews: BTreeMap::new(),
+            images,
+            frame_id: None,
+            selection: None,
+            tab_selections: HashMap::new(),
+            width: Some(480),
+            theme: Theme::Dark,
+            show_diagnostics: false,
+            include_warnings: false,
+        })?;
+        let board_px = Pixmap::decode_png(&board_out.png).unwrap();
+        let has_red_board = board_px
+            .pixels()
+            .iter()
+            .any(|p| p.red() > 200 && p.green() < 40 && p.blue() < 40);
+        assert!(
+            has_red_board,
+            "Expected embedded red image pixels in board PNG"
+        );
+
+        let item_out = render_item(ItemRenderInput {
+            item: cover,
+            preview: None,
+            image: Some(EmbeddedImage::new(
+                "image/png",
+                red_png,
+            )),
+            width: Some(240.0),
+            height: Some(420.0),
+            auto_height: false,
+            output_width: Some(480),
+            theme: Theme::Dark,
+        })?;
+        let item_px = Pixmap::decode_png(&item_out.png).unwrap();
+        let has_red_item = item_px
+            .pixels()
+            .iter()
+            .any(|p| p.red() > 200 && p.green() < 40 && p.blue() < 40);
+        assert!(
+            has_red_item,
+            "Expected embedded red image pixels in item PNG"
+        );
 
         Ok(())
     }

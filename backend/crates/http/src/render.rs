@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axum::{
     Extension, Json,
@@ -6,12 +6,11 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
 use mind_domain::{Actor, Error, Session};
 use mind_render::{
     BoardRenderInput, EmbeddedImage, MAX_EMBEDDED_IMAGE_BYTES, MAX_EMBEDDED_IMAGES,
-    MAX_RENDER_DIM, MAX_RENDER_PLACEMENTS, MIN_RENDER_DIM, Theme, is_supported_raster_mime,
-    render_board,
+    MAX_RENDER_DIM, MAX_RENDER_PLACEMENTS, MIN_RENDER_DIM, Theme, board_image_asset_ids,
+    is_supported_raster_mime, render_board,
 };
 use serde::Deserialize;
 
@@ -58,104 +57,63 @@ pub(crate) async fn board(
         Some(request.placements)
     };
 
-    let candidate_item_ids: Option<HashSet<&str>> =
-        selection.as_ref().and_then(|targets| {
-            let items_by_id: HashMap<&str, &str> = board
-                .items
-                .iter()
-                .map(|item| {
-                    (
-                        item.id.as_str(),
-                        item.kind.as_str(),
-                    )
-                })
-                .collect();
-            let mut selected_places: HashSet<&str> = board
-                .layout
-                .placements
-                .values()
-                .filter(|place| {
-                    targets
-                        .iter()
-                        .any(|target| place.id == *target || place.item_id == *target)
-                })
-                .map(|place| place.id.as_str())
-                .collect();
-
-            loop {
-                let mut added = Vec::new();
-                for place in board.layout.placements.values() {
-                    if !selected_places.contains(place.id.as_str())
-                        && !place.group_id.is_empty()
-                        && selected_places.contains(place.group_id.as_str())
-                    {
-                        added.push(place.id.as_str());
-                    }
-                }
-                if added.is_empty() {
-                    break;
-                }
-                selected_places.extend(added);
-            }
-
-            // If a frame or column is selected, overlapping ungrouped cards may be included.
-            let has_spatial_container = selected_places.iter().any(|place_id| {
-                board
-                    .layout
-                    .placements
-                    .get(*place_id)
-                    .and_then(|place| items_by_id.get(place.item_id.as_str()))
-                    .is_some_and(|kind| matches!(*kind, "frame" | "column"))
-            });
-
-            if has_spatial_container {
-                None
-            } else {
-                Some(
-                    selected_places
-                        .iter()
-                        .filter_map(|place_id| {
-                            board
-                                .layout
-                                .placements
-                                .get(*place_id)
-                                .map(|place| place.item_id.as_str())
-                        })
-                        .collect(),
-                )
-            }
-        });
+    let asset_ids = board_image_asset_ids(
+        &board,
+        None,
+        selection.as_deref(),
+        &request.tab_selections,
+    )?;
 
     let mut images = HashMap::new();
     let mut remaining_bytes = MAX_EMBEDDED_IMAGE_BYTES;
-    for item in &board.items {
+    for asset_id in asset_ids {
         if images.len() >= MAX_EMBEDDED_IMAGES || remaining_bytes == 0 {
+            tracing::warn!(
+                board_id = %board.board.id,
+                loaded = images.len(),
+                remaining_bytes,
+                "Embedded image budget reached while rendering board"
+            );
             break;
         }
-        if let Some(ref allowed) = candidate_item_ids
-            && !allowed.contains(item.id.as_str())
-        {
-            continue;
-        }
-        if item.kind != "image"
-            || item.asset_id.is_empty()
-            || images.contains_key(&item.asset_id)
-        {
-            continue;
-        }
-        let Ok((asset, data)) = web.app.download(&actor, &item.asset_id).await else {
-            continue;
+        let (asset, data) = match web.app.download(&actor, &asset_id).await {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                tracing::warn!(
+                    ?error,
+                    board_id = %board.board.id,
+                    asset_id = %asset_id,
+                    "Failed to download image asset for board render"
+                );
+                continue;
+            }
         };
-        if !is_supported_raster_mime(&asset.media_type) || data.len() > remaining_bytes {
+        if !is_supported_raster_mime(&asset.media_type) {
+            tracing::warn!(
+                board_id = %board.board.id,
+                asset_id = %asset_id,
+                media_type = %asset.media_type,
+                "Skipping unsupported raster media type during board render"
+            );
+            continue;
+        }
+        if data.len() > remaining_bytes {
+            tracing::warn!(
+                board_id = %board.board.id,
+                asset_id = %asset_id,
+                size_bytes = data.len(),
+                remaining_bytes,
+                "Skipping image asset that exceeds remaining render byte budget"
+            );
             continue;
         }
         remaining_bytes -= data.len();
         images.insert(
-            item.asset_id.clone(),
-            EmbeddedImage {
-                media_type: asset.media_type,
-                base64: STANDARD.encode(data),
-            },
+            asset_id,
+            EmbeddedImage::new(
+                asset.media_type,
+                data.to_vec(),
+            ),
         );
     }
 
