@@ -20,7 +20,7 @@ import { useProjectedBoard } from '@/features/board/useChanges'
 import { BoardLegend, LegendButton } from '@/features/board/BoardLegend'
 import { Canvas } from '@/features/board/Canvas'
 import { title } from '@/features/board/model'
-import { Privacy, Sharing } from '@/features/sharing/Sharing'
+import { ShareAccess } from '@/features/sharing/Sharing'
 import { Search } from '@/features/search/Search'
 import { Inspector } from '@/features/editor/Inspector'
 
@@ -174,14 +174,11 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
           title={t('Share board', 'Поделиться доской')}
           close={() => show(undefined)}
         >
-          {current.canManage && (
-            <Privacy
-              item={current}
-              workspaceId={workspace.id}
-              changed={() => void refreshBoard(boardId)}
-            />
-          )}
-          <Sharing item={current} />
+          <ShareAccess
+            item={current}
+            workspaceId={workspace.id}
+            changed={() => void refreshBoard(boardId)}
+          />
         </Modal>
       )}
       {itemId && (

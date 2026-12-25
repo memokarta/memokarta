@@ -334,6 +334,7 @@ impl BoardService for Boards {
                     id: share.id,
                     nested: share.nested,
                     created_at: share.created_at as f64,
+                    url: share.url,
                     ..Default::default()
                 })
                 .collect(),

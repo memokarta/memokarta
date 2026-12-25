@@ -219,7 +219,10 @@ test('lay out attachments separately and revoke access to the shared bytes', asy
   expect(preview.width / preview.height).toBeCloseTo(2.4)
   expect(attachment.x).toBeGreaterThan(preview.x + preview.width)
   await button(page, 'Share').click()
-  await button(page, 'Create read-only link').click()
+  const publicSwitch = page.getByRole('switch', {
+    name: 'Anyone with the link',
+  })
+  await publicSwitch.click()
 
   const visitor = await browser.newPage()
   const url = await page.getByLabel('Copy value').inputValue()
@@ -233,8 +236,8 @@ test('lay out attachments separately and revoke access to the shared bytes', asy
   const response = await visitor.request.get(endpoint)
 
   expect(await response.body()).toEqual(file)
-  await button(page, 'Revoke link').click()
-  await expect(button(page, 'Revoke link')).toHaveCount(0)
+  await publicSwitch.click()
+  await expect(publicSwitch).not.toBeChecked()
   expect((await visitor.request.get(endpoint)).status()).toBe(404)
   await visitor.close()
 })

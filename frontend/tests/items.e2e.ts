@@ -39,7 +39,9 @@ test('the card sheet keeps the draft, metadata and access controls together', as
   await expect(button(page, 'Full screen')).toBeVisible()
   await button(page, 'Sharing and access').click()
   await expect(page.getByLabel('Who has access')).toBeVisible()
-  await expect(button(page, 'Create read-only link')).toHaveCount(0)
+  await expect(
+    page.getByRole('switch', { name: 'Anyone with the link' }),
+  ).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(sheet).toBeVisible()
   await expect(page.getByLabel('Who has access')).toHaveCount(0)

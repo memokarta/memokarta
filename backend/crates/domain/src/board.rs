@@ -453,6 +453,7 @@ pub struct Share {
     pub id: String,
     pub nested: bool,
     pub created_at: i64,
+    pub url: String,
 }
 
 #[derive(schemars::JsonSchema, Default, Debug, Deserialize)]

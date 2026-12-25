@@ -8,6 +8,7 @@ fn share_row(row: &AnyRow) -> Result<Share> {
         id: row.try_get("id").db()?,
         nested: row.try_get::<i64, _>("nested").db()? == 1,
         created_at: row.try_get("created_at").db()?,
+        url: row.try_get("token").db()?,
     })
 }
 
@@ -164,11 +165,12 @@ impl Store {
         token: &str,
     ) -> Result<()> {
         sqlx::query(
-            "INSERT INTO shares (id, token_hash, item_id, issued_by, nested, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO shares (id, token_hash, token, item_id, issued_by, nested, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(id())
         .bind(digest(token))
+        .bind(token)
         .bind(item_id)
         .bind(&user.id)
         .bind(i64::from(nested))
@@ -182,7 +184,7 @@ impl Store {
 
     pub async fn list_shares(&mut self, user: &User, item: &str) -> Result<Vec<Share>> {
         sqlx::query(
-            "SELECT id, nested, created_at FROM shares
+            "SELECT id, nested, created_at, token FROM shares
              WHERE issued_by = $1 AND item_id = $2 ORDER BY created_at",
         )
         .bind(&user.id)
@@ -197,7 +199,7 @@ impl Store {
 
     pub async fn list_all_shares(&mut self, item: &str) -> Result<Vec<Share>> {
         sqlx::query(
-            "SELECT id, nested, created_at FROM shares
+            "SELECT id, nested, created_at, token FROM shares
              WHERE item_id = $1 ORDER BY created_at",
         )
         .bind(item)

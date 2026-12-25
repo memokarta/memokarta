@@ -131,11 +131,17 @@ impl App {
         .await?;
 
         let can_create = workspace.role.can_edit() && shareable(&mut store, &item).await?;
-        let list = if workspace.role.manages() {
+        let mut list = if workspace.role.manages() {
             store.list_all_shares(id).await?
         } else {
             store.list_shares(user, id).await?
         };
+
+        for share in &mut list {
+            if !share.url.is_empty() {
+                share.url = format!("{}/share/{}", self.settings.origin, share.url);
+            }
+        }
 
         Ok((list, can_create))
     }

@@ -48,7 +48,10 @@ test('write, share and restore a formatted document without losing details', asy
   await expect(button(page, 'Full screen')).toBeVisible()
 
   await button(page, 'Share document').click()
-  await button(page, 'Create read-only link').click()
+  const publicSwitch = page.getByRole('switch', {
+    name: 'Anyone with the link',
+  })
+  await publicSwitch.click()
 
   const guest = await browser.newPage()
 
@@ -56,8 +59,8 @@ test('write, share and restore a formatted document without losing details', asy
   await expect(guest.getByRole('heading', { name: 'Field notes' })).toBeVisible()
   await expect(guest.getByText(/Compare sources/)).toBeVisible()
   await guest.close()
-  await button(page, 'Revoke link').click()
-  await expect(button(page, 'Revoke link')).toHaveCount(0)
+  await publicSwitch.click()
+  await expect(publicSwitch).not.toBeChecked()
   await page.keyboard.press('Escape')
 
   await title.fill('Second title')

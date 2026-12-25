@@ -27,7 +27,7 @@ import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { kindName, kinds, title as itemTitle, type Kind } from '../board/model'
 import { BlockSummary } from '../board/BlockFace'
-import { Privacy, Sharing } from '../sharing/Sharing'
+import { ShareAccess } from '../sharing/Sharing'
 import type { useLiveText } from './Body'
 import { CardText } from './CardText'
 import { Collection } from './Collection'
@@ -368,10 +368,11 @@ export function ItemSheet({
       </footer>
       {sharing && canShare && (
         <Modal title={shareLabel} close={() => share(false)}>
-          {item.canManage && (
-            <Privacy item={item} workspaceId={workspaceId} changed={refresh} />
-          )}
-          {shareable && <Sharing item={item} />}
+          <ShareAccess
+            item={item}
+            workspaceId={workspaceId}
+            changed={refresh}
+          />
         </Modal>
       )}
     </>

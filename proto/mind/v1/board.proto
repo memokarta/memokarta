@@ -275,6 +275,7 @@ message Share {
   string id = 1;
   bool nested = 2;
   double created_at = 3;
+  string url = 4;
 }
 
 message ListSharesRequest {

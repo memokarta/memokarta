@@ -52,14 +52,21 @@ test('invite an editor, collaborate, share a nested board, revoke access', async
   await expect(page.locator('.kind-note')).toHaveText('🪴 Запуск tomorrow')
 
   await button(page, 'Share').click()
-  await button(page, 'Create read-only link').click()
+  const publicSwitch = page.getByRole('switch', {
+    name: 'Anyone with the link',
+  })
+  await publicSwitch.click()
 
   const url = await page.getByLabel('Copy value').inputValue()
   await guest.goto(url)
   await expect(guest.locator('.kind-note')).toHaveText('🪴 Запуск tomorrow')
   await expect(guest.getByRole('toolbar')).toHaveCount(0)
-  await button(page, 'Revoke link').click()
-  await expect(button(page, 'Revoke link')).toHaveCount(0)
+  await button(page, 'Close').click()
+  await button(page, 'Share').click()
+  await expect(publicSwitch).toBeChecked()
+  await expect(page.getByLabel('Copy value')).toHaveValue(url)
+  await publicSwitch.click()
+  await expect(publicSwitch).not.toBeChecked()
   await guest.reload()
   await expect(
     guest.getByText('This link is no longer available.'),

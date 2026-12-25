@@ -100,7 +100,7 @@ export function CopyField({ value }: { value: string }) {
   const t = useText()
 
   return (
-    <div className="flex gap-2">
+    <div className="flex items-stretch gap-2">
       <input
         readOnly
         value={value}
@@ -109,6 +109,7 @@ export function CopyField({ value }: { value: string }) {
       />
       <Button
         type="button"
+        className="h-auto"
         onClick={async (event) => {
           const field = event.currentTarget
             .previousElementSibling as HTMLInputElement

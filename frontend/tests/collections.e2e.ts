@@ -79,7 +79,7 @@ test('show four preview rows and filter a collection locally', async ({
   await button(page, 'Close').click()
 
   await button(page, 'Share').click()
-  await button(page, 'Create read-only link').click()
+  await page.getByRole('switch', { name: 'Anyone with the link' }).click()
 
   const visitor = await browser.newPage()
   const url = await page.getByLabel('Copy value').inputValue()
