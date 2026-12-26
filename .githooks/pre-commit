@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+staged="$(git diff --cached --name-only --diff-filter=ACM)"
+if [[ -z "$staged" ]]; then
+  exit 0
+fi
+
+if printf '%s\n' "$staged" | grep -Eq '^(backend/.*\.rs|backend/rustfmt\.toml)$'; then
+  if ! (cd backend && cargo fmt --all --check); then
+    echo "" >&2
+    echo "pre-commit: Rust formatting failed. Fix with: cd backend && cargo fmt --all" >&2
+    exit 1
+  fi
+fi
+
+if printf '%s\n' "$staged" | grep -Eq '^(proto/.*\.proto|buf\.ya?ml)$'; then
+  pnpm lint:proto
+fi

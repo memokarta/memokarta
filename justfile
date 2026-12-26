@@ -1,8 +1,9 @@
 default:
     @just --list
 
-# Install web dependencies and generate the typed Connect client.
+# Install web dependencies, enable git hooks, and generate the typed Connect client.
 setup:
+    git config core.hooksPath .githooks
     pnpm install --frozen-lockfile
     pnpm generate
 

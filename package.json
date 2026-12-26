@@ -4,6 +4,7 @@
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
+    "prepare": "command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "generate": "buf generate",
     "lint:proto": "buf lint",
     "build": "pnpm generate && pnpm --filter @mind/web build",

@@ -139,7 +139,10 @@ impl App {
 
         for share in &mut list {
             if !share.url.is_empty() {
-                share.url = format!("{}/share/{}", self.settings.origin, share.url);
+                share.url = format!(
+                    "{}/share/{}",
+                    self.settings.origin, share.url
+                );
             }
         }
 
