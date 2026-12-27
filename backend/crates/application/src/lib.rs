@@ -8,6 +8,7 @@ mod collections;
 mod connections;
 mod organizations;
 mod sharing;
+mod transfers;
 
 pub use assets::{BlobCleanup, MAX_UPLOAD, MAX_WORKSPACE_STORAGE, UPLOAD_TICKET_MS};
 pub use connections::{ACCESS_SECONDS, TokenPair};

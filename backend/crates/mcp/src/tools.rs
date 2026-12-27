@@ -44,6 +44,18 @@ struct WorkspaceSearch {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct MoveBoards {
+    /// Top-level board item UUIDs from Personal Home. Include linked folders together.
+    board_ids: Vec<String>,
+    /// Organization UUID from list_workspaces.
+    destination_workspace_id: String,
+    /// Validate and count the move without changing anything.
+    #[serde(default)]
+    dry_run: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Target {
     /// Target item, board, or collection UUID.
     id: String,
@@ -267,6 +279,13 @@ impl Mind {
         ];
 
         if self.allows("knowledge:write") {
+            if self.connection.account_access {
+                available.push(tool::<MoveBoards>(
+                    "move_boards",
+                    "Atomically move Personal Home folders and all descendants to an organization Home. Workspace-visible items become visible to its members. Preserves IDs, layouts and history. Shared or externally referenced items block the move. Files require assets:write.",
+                ).with_annotations(ToolAnnotations::new().destructive(true)));
+            }
+
             available.extend([
                 tool::<DeleteUnused>(
                     "delete_unused_item",
@@ -378,6 +397,25 @@ impl Mind {
                 Ok(ToolOutput::Json(
                     json!({"updated":change.id}),
                 ))
+            }
+            "move_boards" => {
+                let request: MoveBoards = args(input)?;
+                let count = self
+                    .app
+                    .move_boards(
+                        &actor,
+                        &request.board_ids,
+                        &request.destination_workspace_id,
+                        request.dry_run,
+                    )
+                    .await?;
+
+                Ok(ToolOutput::Json(json!({
+                    "board_ids": request.board_ids,
+                    "destination_workspace_id": request.destination_workspace_id,
+                    "item_count": count,
+                    "dry_run": request.dry_run,
+                })))
             }
             "list_workspaces" => {
                 let _: Empty = args(input)?;

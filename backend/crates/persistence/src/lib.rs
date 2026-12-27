@@ -5,6 +5,7 @@ mod grants;
 mod items;
 mod oauth;
 mod organizations;
+mod transfers;
 
 pub use blobs::{Blobs, DEFAULT_CACHE_BYTES};
 

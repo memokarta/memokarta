@@ -19,7 +19,9 @@ fn identity(name: &str) -> VerifiedIdentity {
     }
 }
 
-async fn setup() -> Result<(
+async fn setup(
+    url: &str,
+) -> Result<(
     App,
     Router,
     User,
@@ -28,7 +30,7 @@ async fn setup() -> Result<(
 )> {
     let owner = identity("Owner");
     let app = App::new(
-        Database::connect("sqlite::memory:").await?,
+        Database::connect(url).await?,
         Settings {
             origin: "http://127.0.0.1:8080".into(),
             local: false,
@@ -137,7 +139,7 @@ fn error_text(result: &Value) -> &str {
 
 #[tokio::test]
 async fn apply_changes_supports_symbolic_refs_optional_ids_and_idempotency() -> Result<()> {
-    let (_app, router, _owner, board_id, token) = setup().await?;
+    let (_app, router, _owner, board_id, token) = setup("sqlite::memory:").await?;
 
     // Omit operation_id, some place[].id, and connect[].id while wiring $refs across create/place/connect/columns/markdown.
     let res = call_tool(
@@ -293,7 +295,7 @@ async fn apply_changes_supports_symbolic_refs_optional_ids_and_idempotency() -> 
 
 #[tokio::test]
 async fn apply_changes_returns_actionable_path_errors() -> Result<()> {
-    let (_app, router, _owner, board_id, token) = setup().await?;
+    let (_app, router, _owner, board_id, token) = setup("sqlite::memory:").await?;
 
     // 1. 13-hex-digit malformed UUID in place[0].id reports exact path and offending value.
     let bad_uuid = "11000000-0000-4000-8000-0000000000012";
@@ -489,7 +491,7 @@ async fn apply_changes_returns_actionable_path_errors() -> Result<()> {
 #[tokio::test]
 async fn mcp_instructions_and_tool_descriptions_document_batching_and_uploads() -> Result<()>
 {
-    let (_app, router, _owner, _board_id, token) = setup().await?;
+    let (_app, router, _owner, _board_id, token) = setup("sqlite::memory:").await?;
 
     let (status, init) = mcp_call(
         &router,
@@ -568,6 +570,222 @@ async fn mcp_instructions_and_tool_descriptions_document_batching_and_uploads() 
     assert!(
         upload_desc.contains("create_asset_upload"),
         "got: {upload_desc}"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn account_moves_personal_folders_in_one_transaction() -> Result<()> {
+    account_move("sqlite::memory:").await
+}
+
+#[tokio::test]
+#[ignore = "requires MIND_TEST_POSTGRES"]
+async fn postgres_account_move() -> Result<()> {
+    account_move(&std::env::var("MIND_TEST_POSTGRES").unwrap()).await
+}
+
+async fn account_move(url: &str) -> Result<()> {
+    let (app, router, user, home, legacy) = setup(url).await?;
+    let token = app
+        .create_token(
+            &user,
+            "",
+            "Account",
+            SCOPES.map(String::from).to_vec(),
+        )
+        .await?;
+    let org = app
+        .create_organization(&user, "Introvert")
+        .await?;
+    let actor = app.authenticate(&token).await?;
+
+    for (key, expected) in [(&legacy, 1), (&token, 2)] {
+        let response = call_tool(
+            &router,
+            key,
+            "list_workspaces",
+            json!({}),
+        )
+        .await;
+
+        assert_eq!(
+            response["structuredContent"]["workspaces"]
+                .as_array()
+                .unwrap()
+                .len(),
+            expected
+        );
+    }
+
+    let mut ids = Vec::new();
+
+    for title in ["A", "B", "C"] {
+        let response = call_tool(
+            &router,
+            &token,
+            "create_item",
+            json!({"board_id":home, "kind":"board", "content":{"title":title}}),
+        )
+        .await;
+
+        ids.push(
+            response["structuredContent"]["item_id"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+
+    let nested = call_tool(
+        &router,
+        &token,
+        "create_item",
+        json!({"board_id":ids[0], "kind":"note", "content":{"text":"Nested"}}),
+    )
+    .await;
+    let note = nested["structuredContent"]["item_id"]
+        .as_str()
+        .unwrap();
+
+    let upload = call_tool(
+        &router,
+        &token,
+        "upload_asset",
+        json!({"name":"note.txt","base64":"aGVsbG8="}),
+    )
+    .await;
+    let asset = upload["structuredContent"]["asset_id"]
+        .as_str()
+        .unwrap();
+    let file = call_tool(
+        &router,
+        &token,
+        "create_item",
+        json!({"board_id":ids[1],"kind":"file","asset_id":asset,"content":{"title":"File"}}),
+    ).await;
+
+    assert!(
+        file["structuredContent"]["item_id"].is_string(),
+        "{file}"
+    );
+
+    let limited = app
+        .create_token(
+            &user,
+            "",
+            "Without uploads",
+            vec!["knowledge:read".into(), "knowledge:write".into()],
+        )
+        .await?;
+    let denied = call_tool(
+        &router,
+        &limited,
+        "move_boards",
+        json!({"board_ids":ids, "destination_workspace_id":org.id}),
+    )
+    .await;
+
+    assert!(!error_text(&denied).is_empty());
+    assert!(
+        app.get_board(&actor, &org.home)
+            .await?
+            .items
+            .is_empty()
+    );
+
+    let mut args =
+        json!({"board_ids":ids, "destination_workspace_id":org.id, "dry_run":true});
+    let preview = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        args.clone(),
+    )
+    .await;
+
+    assert_eq!(
+        preview["structuredContent"]["item_count"], 5,
+        "{preview}"
+    );
+    assert_eq!(
+        app.get_board(&actor, &home).await?.items.len(),
+        3
+    );
+
+    args["dry_run"] = json!(false);
+    let moved = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        args.clone(),
+    )
+    .await;
+
+    assert_eq!(
+        moved["structuredContent"]["item_count"], 5,
+        "{moved}"
+    );
+    assert!(
+        app.get_board(&actor, &home)
+            .await?
+            .items
+            .is_empty()
+    );
+    assert_eq!(
+        app.get_board(&actor, &org.home)
+            .await?
+            .items
+            .len(),
+        3
+    );
+    assert_eq!(
+        app.inspect(&actor, note).await?.0.workspace_id,
+        org.id
+    );
+    assert!(
+        app.inspect(
+            &app.authenticate(&legacy).await?,
+            note
+        )
+        .await
+        .is_err()
+    );
+
+    let (metadata, data) = app.download(&actor, asset).await?;
+
+    assert_eq!(metadata.workspace_id, org.id);
+    assert_eq!(data.as_ref(), b"hello");
+    assert!(
+        app.download(
+            &app.authenticate(&legacy).await?,
+            asset
+        )
+        .await
+        .is_err()
+    );
+
+    let repeated = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        args,
+    )
+    .await;
+    assert!(!error_text(&repeated).is_empty());
+
+    let search = call_tool(
+        &router,
+        &token,
+        "search",
+        json!({"workspace_id":org.id, "query":"Nested"}),
+    )
+    .await;
+
+    assert_eq!(
+        search["structuredContent"]["items"][0]["id"], note,
+        "{search}"
     );
 
     Ok(())

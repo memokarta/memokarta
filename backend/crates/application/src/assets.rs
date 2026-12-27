@@ -184,7 +184,7 @@ pub const MAX_UPLOAD: usize = 16 * 1024 * 1024;
 pub const MAX_WORKSPACE_STORAGE: i64 = 1024 * 1024 * 1024;
 pub const UPLOAD_TICKET_MS: i64 = 10 * 60 * 1000;
 
-async fn check_storage_quota(
+pub(crate) async fn check_storage_quota(
     store: &mut Store,
     workspace: &str,
     adding: i64,
