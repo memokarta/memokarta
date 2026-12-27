@@ -695,6 +695,35 @@ async fn account_move(url: &str) -> Result<()> {
             .is_empty()
     );
 
+    let original = app.create_share(&user, &ids[0], true).await?;
+    let public = original.rsplit('/').next().unwrap();
+    app.read_share(public, "").await?;
+
+    app.set_visibility(
+        &user,
+        &ids[2],
+        "restricted",
+        vec![],
+    )
+    .await?;
+    app.create_share(&user, &org.home, true).await?;
+    let blocked = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        json!({"board_ids":ids, "destination_workspace_id":org.id}),
+    )
+    .await;
+
+    assert!(error_text(&blocked).contains("publicly shares nested boards"));
+
+    let (shares, _) = app.shares(&user, &org.home).await?;
+    app.revoke_share(&user, &shares[0].id).await?;
+    let shallow = app
+        .create_share(&user, &org.home, false)
+        .await?;
+    let shallow_token = shallow.rsplit('/').next().unwrap();
+
     let mut args =
         json!({"board_ids":ids, "destination_workspace_id":org.id, "dry_run":true});
     let preview = call_tool(
@@ -764,6 +793,24 @@ async fn account_move(url: &str) -> Result<()> {
         )
         .await
         .is_err()
+    );
+
+    let mind_application::PublicView::Board(view) = app.read_share(public, "").await?
+    else {
+        panic!("Expected a shared board");
+    };
+
+    assert_eq!(view.board.id, ids[0]);
+    assert!(view.items.iter().any(|item| item.id == note));
+    assert!(app.read_share(public, &org.home).await.is_err());
+    assert!(
+        app.read_share(shallow_token, &ids[0])
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        app.inspect(&actor, &ids[2]).await?.0.visibility,
+        "restricted"
     );
 
     let repeated = call_tool(

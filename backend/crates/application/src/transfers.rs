@@ -148,13 +148,10 @@ impl App {
             "knowledge:write",
         )
         .await?;
-        if !store
-            .list_all_shares(&org.home)
-            .await?
-            .is_empty()
-        {
+
+        if store.has_public_ancestor(&org.home).await? {
             return Err(Error::Invalid(
-                "Destination Home has public links",
+                "Destination Home publicly shares nested boards",
             ));
         }
 
@@ -168,7 +165,13 @@ impl App {
             &roots,
         )?;
 
-        let (count, bytes) = store.stage_boards(&source.id, &roots).await?;
+        let (count, bytes) = store
+            .stage_boards(
+                &source.id,
+                &roots,
+                destination,
+            )
+            .await?;
 
         if let Some(limit) = store
             .workspace_quotas(destination)

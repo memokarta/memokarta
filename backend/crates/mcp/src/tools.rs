@@ -312,7 +312,7 @@ impl Mind {
             if self.connection.account_access {
                 available.push(tool::<MoveBoards>(
                     "move_boards",
-                    "Atomically move Personal Home folders and all descendants to an organization Home. Workspace-visible items become visible to its members. Preserves IDs, layouts and history. Shared or externally referenced items block the move. Files require assets:write.",
+                    "Atomically move Personal Home folders and all descendants to an organization Home. Workspace-visible items become visible to its members. Preserves IDs, layouts, history and existing public links. External references or a destination Home that publicly shares nested boards block the move. Files require assets:write.",
                 ).with_annotations(ToolAnnotations::new().destructive(true)));
             }
 

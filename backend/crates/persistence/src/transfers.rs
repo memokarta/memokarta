@@ -12,6 +12,7 @@ impl Store {
         &mut self,
         home: &str,
         roots: &BTreeSet<String>,
+        destination: &str,
     ) -> Result<(u32, i64)> {
         macro_rules! tree {
             ($ids:literal) => {
@@ -57,17 +58,18 @@ impl Store {
         }
 
         let blocked: Option<String> = sqlx::query_scalar(
-            "SELECT 'Remove public shares before moving boards' FROM shares WHERE item_id IN (SELECT id FROM moving)
-             UNION ALL SELECT 'Remove restricted access before moving boards' FROM items
-                WHERE visibility = 'restricted' AND id IN (SELECT id FROM moving)
-             UNION ALL SELECT 'Include linked items together or remove external links' FROM document_links
+            "SELECT 'Include linked items together or remove external links' FROM document_links
                 WHERE (document_id IN (SELECT id FROM moving)) <> (item_id IN (SELECT id FROM moving))
              UNION ALL SELECT 'Remove external placements before moving boards' FROM placements
                 WHERE (board_id IN (SELECT id FROM moving)) <> (item_id IN (SELECT id FROM moving))
                 AND NOT (board_id = $1 AND item_id IN (SELECT id FROM items WHERE parent = $1))
+             UNION ALL SELECT 'A restricted reader is not a member of the destination' FROM grants g
+                WHERE g.item_id IN (SELECT id FROM moving)
+                AND NOT EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = $2 AND m.user_id = g.user_id)
              LIMIT 1"
         )
         .bind(home)
+        .bind(destination)
         .fetch_optional(&mut *self.tx)
         .await
         .db()?;
