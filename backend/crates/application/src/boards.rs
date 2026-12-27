@@ -315,6 +315,31 @@ impl App {
         .await
     }
 
+    pub async fn patch(
+        &self,
+        actor: &Actor,
+        id: &str,
+        version: u32,
+        patch: ContentPatch,
+        markdown: Option<&str>,
+    ) -> Result<Item> {
+        let mut store = self.db.begin().await?;
+        let (_, item) = access(
+            &mut store,
+            actor,
+            id,
+            "knowledge:write",
+        )
+        .await?;
+        let item = Self::patch_item(
+            &mut store, actor, item, version, patch, markdown,
+        )
+        .await?;
+        self.finish(store, &item).await?;
+
+        Ok(item)
+    }
+
     pub async fn board_tree(
         &self,
         actor: &Actor,
@@ -347,10 +372,74 @@ impl App {
             .await
     }
 
-    pub async fn patch(
+    pub async fn patch_many(
         &self,
         actor: &Actor,
-        id: &str,
+        updates: Vec<mind_domain::ItemUpdate>,
+    ) -> Result<Vec<Item>> {
+        if !(1..=100).contains(&updates.len()) {
+            return Err(Error::Invalid(
+                "Choose 1 to 100 items",
+            ));
+        }
+
+        let mut store = self.db.begin().await?;
+        let workspace = store.workspace_of(&updates[0].id).await?;
+        store.lock_workspace(&workspace).await?;
+        authorize(
+            &mut store,
+            actor,
+            &workspace,
+            "knowledge:write",
+        )
+        .await?;
+
+        let mut seen = HashSet::new();
+        let mut items = Vec::with_capacity(updates.len());
+
+        for update in updates {
+            if !seen.insert(update.id.clone()) {
+                return Err(Error::Invalid(
+                    "Each item may be updated only once",
+                ));
+            }
+
+            let item = store
+                .visible_item(
+                    &workspace,
+                    &actor.user().id,
+                    &update.id,
+                )
+                .await?;
+            items.push(
+                Self::patch_item(
+                    &mut store,
+                    actor,
+                    item,
+                    update.version,
+                    update.content,
+                    update.markdown.as_deref(),
+                )
+                .await?,
+            );
+        }
+
+        store.commit().await?;
+
+        for item in &items {
+            self.emit(Event::Changed {
+                workspace: workspace.clone(),
+                item: item.id.clone(),
+            });
+        }
+
+        Ok(items)
+    }
+
+    async fn patch_item(
+        store: &mut Store,
+        actor: &Actor,
+        mut item: Item,
         version: u32,
         mut patch: ContentPatch,
         markdown: Option<&str>,
@@ -360,15 +449,6 @@ impl App {
                 "Supply content or Markdown",
             ));
         }
-
-        let mut store = self.db.begin().await?;
-        let (_, mut item) = access(
-            &mut store,
-            actor,
-            id,
-            "knowledge:write",
-        )
-        .await?;
 
         check_version(&item, version)?;
         store.load_state(&mut item).await?;
@@ -427,20 +507,19 @@ impl App {
             }
 
             item.epoch += 1;
-            update_links(&mut store, &item, actor).await?;
+            update_links(store, &item, actor).await?;
         } else if destination_changed
             || matches!(
                 item.kind.as_str(),
                 "board" | "tabs" | "list" | "columns"
             )
         {
-            update_links(&mut store, &item, actor).await?;
+            update_links(store, &item, actor).await?;
         }
 
         advance(&mut item);
 
         store.update_item(&item, actor, "edit").await?;
-        self.finish(store, &item).await?;
 
         Ok(item)
     }

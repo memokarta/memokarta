@@ -98,16 +98,9 @@ struct Create {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Update {
-    /// Item UUID to patch.
-    id: String,
-    /// Exact current item version from get_item (optimistic concurrency check).
-    version: u32,
-    /// Only supplied fields change. Arrays and maps replace their previous values.
-    #[serde(default)]
-    content: ContentPatch,
-    /// Explicitly replace the document body with formatted Markdown (tables, task lists, footnotes, code/diff fences, [card](mind://item/UUID), ![image](mind://asset/UUID)). Use real line breaks (JSON \n), never double-escaped literal \\n. Omit content.text.
-    markdown: Option<String>,
+struct BatchUpdate {
+    /// Up to 100 distinct items in one workspace. All versions must match.
+    updates: Vec<mind_domain::ItemUpdate>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -315,6 +308,10 @@ impl Mind {
             }
 
             available.extend([
+                tool::<BatchUpdate>(
+                    "bulk_update_items",
+                    "Atomically patch up to 100 items in one workspace using update_item fields. Any conflict or invalid edit cancels the batch. Returns IDs and new versions.",
+                ),
                 tool::<DeleteUnused>(
                     "delete_unused_item",
                     "Permanently delete one unplaced, unreferenced frame, text, note, bookmark, image or file created and edited only by this connection. Files require assets:write. The last file reference also removes the bytes. Check get_item first.",
@@ -332,7 +329,7 @@ impl Mind {
                     "apply_changes",
                     "Atomically create, place, move, resize, remove, and connect cards on an infinite 2D board. Boards have unbounded space in all directions (negative and positive coordinates)—give sections generous breathing room and freely move, expand, or reorganize existing placements via place[] instead of crowding. Prefer small incremental batches (~10-15 items or one frame/section per call) so work stays fast and easy to retry. You can omit operation_id, place[].id, and connect[].id (server-generated) or use short local symbolic refs like \"$frame_ux\" / \"$card_1\" across create[], place[], connect[], and navigation rows; resolved UUIDs are returned in id_map. Target frames/items referenced by frame_id, item_id, or board_id must already exist or be created in the same batch (create frames first before navigation blocks). Edges connect placement IDs (left-to-right by default; cover/offset ports stay Right->Left). Removing placements keeps items. Returns version, operation_id, id_map (when $refs are used), and any layout_warnings.",
                 ),
-                tool::<Update>(
+                tool::<mind_domain::ItemUpdate>(
                     "update_item",
                     "Patch item content at its current version. Omitted fields and rich formatting are preserved. Use fenced code (```lang) and unified diff (```diff or ```diff lang) blocks inline in content.text on cards or in markdown on documents.",
                 ),
@@ -553,6 +550,21 @@ impl Mind {
                     json!({"items":items}),
                 ))
             }
+            "bulk_update_items" => {
+                let request: BatchUpdate = args(input)?;
+                let items = self
+                    .app
+                    .patch_many(&actor, request.updates)
+                    .await?;
+                let updated: Vec<_> = items
+                    .iter()
+                    .map(|item| json!({"id":item.id,"version":item.version}))
+                    .collect();
+
+                Ok(ToolOutput::Json(
+                    json!({"items":updated}),
+                ))
+            }
             "get_item" => {
                 let Target { id } = args(input)?;
                 let (item, backlinks) = self.app.inspect(&actor, &id).await?;
@@ -596,7 +608,7 @@ impl Mind {
                 Ok(ToolOutput::Json(response))
             }
             "update_item" => {
-                let update: Update = args(input)?;
+                let update: mind_domain::ItemUpdate = args(input)?;
                 let item = self
                     .app
                     .patch(

@@ -495,6 +495,20 @@ pub struct PendingAssetUpload {
     pub name: String,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ItemUpdate {
+    /// Item UUID to patch.
+    pub id: String,
+    /// Exact current item version from get_item (optimistic concurrency check).
+    pub version: u32,
+    /// Only supplied fields change. Arrays and maps replace their previous values.
+    #[serde(default)]
+    pub content: ContentPatch,
+    /// Explicitly replace the document body with formatted Markdown (tables, task lists, footnotes, code/diff fences, [card](mind://item/UUID), ![image](mind://asset/UUID)). Use real line breaks (JSON \n), never double-escaped literal \\n. Omit content.text.
+    pub markdown: Option<String>,
+}
+
 #[derive(Serialize)]
 pub struct TreeEntry {
     pub id: String,
