@@ -315,6 +315,38 @@ impl App {
         .await
     }
 
+    pub async fn board_tree(
+        &self,
+        actor: &Actor,
+        id: &str,
+        include_items: bool,
+        offset: u32,
+    ) -> Result<Vec<mind_domain::TreeEntry>> {
+        let mut store = self.db.begin().await?;
+        let (_, board) = access(
+            &mut store,
+            actor,
+            id,
+            "knowledge:read",
+        )
+        .await?;
+
+        if !board.is_board() {
+            return Err(Error::Invalid(
+                "Expected a board",
+            ));
+        }
+
+        store
+            .board_tree(
+                &board,
+                &actor.user().id,
+                include_items,
+                offset,
+            )
+            .await
+    }
+
     pub async fn patch(
         &self,
         actor: &Actor,

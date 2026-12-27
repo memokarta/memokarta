@@ -112,6 +112,26 @@ struct Update {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct BatchRead {
+    /// Up to 50 item UUIDs in response order.
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BoardTree {
+    /// Root board UUID, such as a Home ID from list_workspaces.
+    board_id: String,
+    /// Include non-board items in the outline.
+    #[serde(default)]
+    include_items: bool,
+    /// Continue with next_offset from the previous page.
+    #[serde(default)]
+    offset: u32,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ResolveNote {
     /// Card ID and current version from get_item.
     id: String,
@@ -268,6 +288,14 @@ impl Mind {
                 "Render a single accessible card or item to a clean PNG preview image (standalone or at its board placement dimensions) for previewing to users or inspecting readability, wrapping, clipping, and styling.",
             )
             .with_annotations(ToolAnnotations::new().read_only(true)),
+            tool::<BoardTree>(
+                "get_board_tree",
+                "Read the visible ownership tree as a compact outline with IDs, parents, titles, depths and versions. Includes unplaced descendants. Defaults to boards only, 500 entries per page.",
+            ).with_annotations(ToolAnnotations::new().read_only(true)),
+            tool::<BatchRead>(
+                "get_items",
+                "Read up to 50 items, including backlinks and document sources, in input order. All items must be accessible.",
+            ).with_annotations(ToolAnnotations::new().read_only(true)),
             tool::<Target>(
                 "get_item",
                 "Read one item with its source, properties, current version, backlinks and notes.",
@@ -485,6 +513,45 @@ impl Mind {
                 }
 
                 Ok(ToolOutput::Json(response))
+            }
+            "get_board_tree" => {
+                let request: BoardTree = args(input)?;
+                let mut entries = self
+                    .app
+                    .board_tree(
+                        &actor,
+                        &request.board_id,
+                        request.include_items,
+                        request.offset,
+                    )
+                    .await?;
+                let next_offset =
+                    (entries.len() > 500).then(|| request.offset.saturating_add(500));
+                entries.truncate(500);
+
+                Ok(ToolOutput::Json(
+                    json!({"entries": entries, "next_offset": next_offset}),
+                ))
+            }
+            "get_items" => {
+                let request: BatchRead = args(input)?;
+
+                if !(1..=50).contains(&request.ids.len()) {
+                    return Err(Error::Invalid(
+                        "Choose 1 to 50 items",
+                    ));
+                }
+
+                let mut items = Vec::with_capacity(request.ids.len());
+
+                for id in request.ids {
+                    let (item, backlinks) = self.app.inspect(&actor, &id).await?;
+                    items.push(item_result(item, backlinks)?);
+                }
+
+                Ok(ToolOutput::Json(
+                    json!({"items":items}),
+                ))
             }
             "get_item" => {
                 let Target { id } = args(input)?;

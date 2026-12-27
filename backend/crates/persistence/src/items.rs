@@ -1206,6 +1206,51 @@ fn describe_missing_link(source: &Item, prefix: &str, missing_id: &str) -> Strin
     )
 }
 
+impl Store {
+    pub async fn board_tree(
+        &mut self,
+        board: &Item,
+        user: &str,
+        include_items: bool,
+        offset: u32,
+    ) -> Result<Vec<mind_domain::TreeEntry>> {
+        sqlx::query(visible!(
+            ", tree(id, depth) AS (
+                SELECT id, CAST(0 AS BIGINT) FROM visible WHERE id = $3
+                UNION ALL
+                SELECT i.id, t.depth + 1 FROM items i JOIN tree t ON i.parent = t.id
+                JOIN visible v ON v.id = i.id WHERE i.kind = 'board' OR $4 = 1
+             )
+             SELECT i.id, i.parent, i.kind, i.version, i.content, t.depth
+             FROM tree t JOIN items i ON i.id = t.id
+             ORDER BY t.depth, i.parent, i.id LIMIT 501 OFFSET $5"
+        ))
+        .bind(&board.workspace_id)
+        .bind(user)
+        .bind(&board.id)
+        .bind(i64::from(include_items))
+        .bind(i64::from(offset))
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?
+        .iter()
+        .map(|row| {
+            Ok(mind_domain::TreeEntry {
+                id: row.try_get("id").db()?,
+                parent: row
+                    .try_get::<Option<String>, _>("parent")
+                    .db()?
+                    .unwrap_or_default(),
+                title: stored_content(row)?.0.title,
+                kind: row.try_get("kind").db()?,
+                version: row.try_get::<i64, _>("version").db()? as u32,
+                depth: row.try_get("depth").db()?,
+            })
+        })
+        .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use mind_domain::{Actor, Content, Item, Role, User, Workspace, id, now};

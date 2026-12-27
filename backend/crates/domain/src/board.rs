@@ -494,3 +494,13 @@ pub struct PendingAssetUpload {
     pub user_id: String,
     pub name: String,
 }
+
+#[derive(Serialize)]
+pub struct TreeEntry {
+    pub id: String,
+    pub parent: String,
+    pub kind: String,
+    pub title: String,
+    pub version: u32,
+    pub depth: i64,
+}
