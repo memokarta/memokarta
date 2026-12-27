@@ -278,15 +278,27 @@ impl App {
             .update_item(&target, actor, "layout")
             .await?;
 
+        self.finish_with_files(store, &target, &files)
+            .await?;
+
+        Ok(ids)
+    }
+
+    pub(crate) async fn finish_with_files(
+        &self,
+        store: Store,
+        target: &Item,
+        files: &IdMap,
+    ) -> Result<()> {
         let mut written = Vec::new();
         let result = async {
-            for (old, new) in &files {
+            for (old, new) in files {
                 let bytes = self.blobs.get(old).await?;
                 self.blobs.put(new, bytes).await?;
                 written.push(new);
             }
 
-            self.finish(store, &target).await
+            self.finish(store, target).await
         }
         .await;
 
@@ -300,7 +312,7 @@ impl App {
             return Err(error);
         }
 
-        Ok(ids)
+        Ok(())
     }
 }
 

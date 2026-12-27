@@ -45,10 +45,12 @@ struct WorkspaceSearch {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MoveBoards {
-    /// Top-level board item UUIDs from Personal Home. Include linked folders together.
+    /// Board UUIDs from any editable workspaces. Descendants move automatically.
     board_ids: Vec<String>,
-    /// Organization UUID from list_workspaces.
-    destination_workspace_id: String,
+    /// Move to this workspace's Home. Omit when specifying a destination board.
+    destination_workspace_id: Option<String>,
+    /// Move into this board instead of a workspace Home.
+    destination_board_id: Option<String>,
     /// Validate and count the move without changing anything.
     #[serde(default)]
     dry_run: bool,
@@ -309,12 +311,10 @@ impl Mind {
         ];
 
         if self.allows("knowledge:write") {
-            if self.connection.account_access {
-                available.push(tool::<MoveBoards>(
+            available.push(tool::<MoveBoards>(
                     "move_boards",
-                    "Atomically move Personal Home folders and all descendants to an organization Home. Workspace-visible items become visible to its members. Preserves IDs, layouts, history and existing public links. External references or a destination Home that publicly shares nested boards block the move. Files require assets:write.",
+                    "Move boards and their contents atomically to destination_board_id or destination_workspace_id (Home). Preserves IDs, layouts, public links and history. References follow viewer permissions. Shared files are duplicated across workspaces. Moving files across workspaces needs assets:write. Use dry_run to validate.",
                 ).with_annotations(ToolAnnotations::new().destructive(true)));
-            }
 
             available.extend([
                 tool::<BatchUpdate>(
@@ -443,7 +443,8 @@ impl Mind {
                     .move_boards(
                         &actor,
                         &request.board_ids,
-                        &request.destination_workspace_id,
+                        request.destination_workspace_id.as_deref(),
+                        request.destination_board_id.as_deref(),
                         request.dry_run,
                     )
                     .await?;
@@ -451,6 +452,7 @@ impl Mind {
                 Ok(ToolOutput::Json(json!({
                     "board_ids": request.board_ids,
                     "destination_workspace_id": request.destination_workspace_id,
+                    "destination_board_id": request.destination_board_id,
                     "item_count": count,
                     "dry_run": request.dry_run,
                 })))

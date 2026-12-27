@@ -1141,3 +1141,291 @@ async fn batch_tools(url: &str) -> Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+async fn sqlite_general_moves() -> Result<()> {
+    general_moves("sqlite::memory:").await
+}
+
+#[tokio::test]
+#[ignore = "requires MIND_TEST_POSTGRES"]
+async fn postgres_general_moves() -> Result<()> {
+    general_moves(&std::env::var("MIND_TEST_POSTGRES").unwrap()).await
+}
+
+async fn general_moves(url: &str) -> Result<()> {
+    let (app, router, user, home, legacy) = setup(url).await?;
+    let token = app
+        .create_token(
+            &user,
+            "",
+            "Move",
+            SCOPES.map(String::from).to_vec(),
+        )
+        .await?;
+    let actor = app.authenticate(&token).await?;
+    let org = app.create_organization(&user, "Source").await?;
+    let other = app
+        .create_organization(&user, "Destination")
+        .await?;
+    let create = |args| async {
+        let response = call_tool(
+            &router,
+            &token,
+            "create_item",
+            args,
+        )
+        .await;
+
+        response["structuredContent"]["item_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{response}"))
+            .to_owned()
+    };
+
+    let parent =
+        create(json!({"board_id":org.home,"kind":"board","content":{"title":"Parent"}}))
+            .await;
+    let target =
+        create(json!({"board_id":other.home,"kind":"board","content":{"title":"Target"}}))
+            .await;
+    let response = call_tool(
+        &router,
+        &token,
+        "apply_changes",
+        json!({
+            "board_id":parent,
+            "create":[
+                {"id":"$frame","kind":"frame","content":{"title":"Frame"}},
+                {"id":"$folder","kind":"board","content":{"title":"Folder"}}
+            ],
+            "place":[
+                {"id":"$group","item_id":"$frame","x":0,"y":0,"width":600,"height":450},
+                {"item_id":"$folder","x":42,"y":60,"width":300,"height":150,"group_id":"$group"}
+            ]
+        }),
+    ).await;
+    let folder = response["structuredContent"]["id_map"]["$folder"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{response}"));
+    let asset = app
+        .upload(
+            &actor,
+            &org.id,
+            "file.txt",
+            "contents".into(),
+        )
+        .await?;
+    let outside = create(json!({"board_id":parent,"kind":"file","asset_id":asset.id,"content":{"title":"Outside"}})).await;
+    let inside = create(json!({"board_id":folder,"kind":"file","asset_id":asset.id,"content":{"title":"Inside"}})).await;
+    let document = create(json!({"board_id":folder,"kind":"document","content":{"title":"Doc"},"markdown":format!("[Outside](mind://item/{outside})\n\n![Image](mind://asset/{})", asset.id)})).await;
+    let collection = create(json!({"board_id":folder,"kind":"collection","content":{"title":"Picks"},"collection_item_ids":[outside]})).await;
+    let scoped = app
+        .create_token(
+            &user,
+            &other.id,
+            "Scoped",
+            SCOPES.map(String::from).to_vec(),
+        )
+        .await?;
+    let limited = app.authenticate(&scoped).await?;
+
+    let cycle = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        json!({"board_ids":[parent],"destination_board_id":folder}),
+    )
+    .await;
+
+    assert!(error_text(&cycle).contains("own tree"));
+
+    let args = json!({"board_ids":[folder],"destination_board_id":target});
+    let denied = call_tool(
+        &router,
+        &legacy,
+        "move_boards",
+        args.clone(),
+    )
+    .await;
+    assert!(!error_text(&denied).is_empty());
+
+    let result = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        args,
+    )
+    .await;
+    assert_eq!(
+        result["structuredContent"]["item_count"], 4,
+        "{result}"
+    );
+
+    let destination = app.get_board(&actor, &target).await?;
+    let placement = destination
+        .layout
+        .placements
+        .values()
+        .next()
+        .unwrap();
+
+    assert_eq!(placement.item_id, folder);
+    assert_eq!(
+        (placement.x, placement.y),
+        (42., 60.)
+    );
+    assert!(placement.group_id.is_empty());
+    assert_eq!(
+        app.inspect(&actor, folder).await?.0.parent,
+        target
+    );
+    assert_eq!(
+        app.inspect(&actor, &document)
+            .await?
+            .0
+            .references,
+        std::slice::from_ref(&outside)
+    );
+    assert!(
+        app.inspect(&limited, &document)
+            .await?
+            .0
+            .references
+            .is_empty()
+    );
+    assert_eq!(
+        app.collection(&actor, &collection).await?.1,
+        std::slice::from_ref(&outside)
+    );
+    assert!(
+        app.collection(&limited, &collection)
+            .await?
+            .0
+            .is_empty()
+    );
+
+    let duplicate = app.inspect(&actor, &inside).await?.0.asset_id;
+
+    assert_ne!(duplicate, asset.id);
+    assert_eq!(
+        app.inspect(&actor, &outside).await?.0.asset_id,
+        asset.id
+    );
+    assert_eq!(
+        app.download(&limited, &duplicate)
+            .await?
+            .1
+            .as_ref(),
+        b"contents"
+    );
+    assert!(app.download(&limited, &asset.id).await.is_err());
+
+    let report = app.inspect(&actor, &document).await?.0;
+    let images = mind_collaboration::document_assets(&report.state)?;
+
+    assert!(images.contains(&duplicate));
+    assert!(!images.contains(&asset.id));
+
+    let revision = app.history(&actor, &document).await?.remove(0);
+    app.restore(
+        &actor,
+        &document,
+        &revision.id,
+        report.version,
+    )
+    .await?;
+    app.edit_collection(
+        &actor,
+        &collection,
+        &[],
+        std::slice::from_ref(&outside),
+    )
+    .await?;
+
+    let unplaced = app.get_board(&actor, &target).await?;
+    let remove = call_tool(
+        &router,
+        &token,
+        "apply_changes",
+        json!({"board_id":target,"remove":[unplaced.layout.placements.keys().next().unwrap()]}),
+    ).await;
+
+    assert_eq!(
+        remove["isError"], false,
+        "{remove}"
+    );
+
+    let result = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        json!({"board_ids":[folder],"destination_board_id":home}),
+    )
+    .await;
+
+    assert_eq!(
+        result["structuredContent"]["item_count"], 4,
+        "{result}"
+    );
+    assert_eq!(
+        app.inspect(&actor, folder).await?.0.parent,
+        home
+    );
+
+    let mut ids = Vec::new();
+
+    for _ in 0..101 {
+        ids.push(
+            create(json!({"board_id":home,"kind":"board","content":{"title":"Batch"}}))
+                .await,
+        );
+    }
+
+    let result = call_tool(
+        &router,
+        &legacy,
+        "move_boards",
+        json!({"board_ids":ids,"destination_board_id":folder}),
+    )
+    .await;
+
+    assert_eq!(
+        result["structuredContent"]["item_count"], 101,
+        "{result}"
+    );
+    assert_eq!(
+        app.get_board(&actor, folder).await?.items.len(),
+        104
+    );
+
+    app.set_visibility(
+        &user,
+        folder,
+        "private",
+        vec![],
+    )
+    .await?;
+    let result = call_tool(
+        &router,
+        &token,
+        "move_boards",
+        json!({"board_ids":[ids[0], parent], "destination_board_id":target}),
+    )
+    .await;
+
+    assert_eq!(
+        result["structuredContent"]["item_count"], 4,
+        "{result}"
+    );
+    assert_eq!(
+        app.inspect(&actor, &ids[0]).await?.0.visibility,
+        "restricted"
+    );
+    assert_eq!(
+        app.inspect(&actor, &parent).await?.0.parent,
+        target
+    );
+
+    Ok(())
+}
