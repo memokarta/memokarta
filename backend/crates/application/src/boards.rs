@@ -31,7 +31,7 @@ pub(crate) async fn project(
     let user = &actor.user().id;
     let mut layout = layout(&board.state)?;
     board.content.notes.clear();
-    let items = store.visible_children(&board, user).await?;
+    let items = store.visible_children(&board, actor).await?;
     let allowed: HashSet<_> = items.iter().map(|item| &item.id).collect();
 
     layout.retain(|placement| allowed.contains(&placement.item_id));
@@ -146,12 +146,7 @@ pub(crate) async fn update_links_at(
     };
 
     store
-        .index_item_links_at(
-            item,
-            &actor.user().id,
-            &links,
-            prefix,
-        )
+        .index_item_links_at(item, actor, &links, prefix)
         .await?;
 
     if item.kind == "document" {
@@ -203,7 +198,7 @@ impl App {
             .any(|item| item.kind == "collection")
         {
             store
-                .collection_previews(&board.board, &actor.user().id)
+                .collection_previews(&board.board, actor)
                 .await?
         } else {
             BTreeMap::new()
@@ -251,12 +246,10 @@ impl App {
             item.kind.as_str(),
             "board" | "document" | "tabs" | "list" | "columns" | "image" | "bookmark"
         ) {
-            item.references = store
-                .references(&item, &actor.user().id)
-                .await?;
+            item.references = store.references(&item, actor).await?;
         }
 
-        let links = store.backlinks(&item, &actor.user().id).await?;
+        let links = store.backlinks(&item, actor).await?;
 
         Ok((item, links))
     }
@@ -625,13 +618,9 @@ impl App {
 
         let restored = collect_targets(&item, &mut targets)?;
 
-        store
-            .visible_kinds(
-                &item.workspace_id,
-                &actor.user().id,
-                &targets,
-            )
-            .await?;
+        if store.linked_kinds(actor, &targets).await?.len() != targets.len() {
+            return Err(Error::Forbidden);
+        }
 
         if let Some(previous) = restored {
             store.index_layout(id, &previous).await?;

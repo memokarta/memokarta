@@ -35,13 +35,11 @@ pub(crate) async fn update_picks(
     let mut selected = picked(item)?;
 
     let targets = add.iter().chain(remove).cloned().collect();
-    let kinds = store
-        .visible_kinds(
-            &item.workspace_id,
-            &actor.user().id,
-            &targets,
-        )
-        .await?;
+    let kinds = store.linked_kinds(actor, &targets).await?;
+
+    if kinds.len() != targets.len() {
+        return Err(Error::Forbidden);
+    }
 
     if kinds.values().any(|kind| kind == "collection") {
         return Err(Error::Invalid(
@@ -79,11 +77,7 @@ impl App {
 
         let selected = picked(&item)?;
         let contents = store
-            .collection_items(
-                &item,
-                &actor.user().id,
-                &selected,
-            )
+            .collection_items(&item, actor, &selected)
             .await?;
         let visible = contents
             .iter()

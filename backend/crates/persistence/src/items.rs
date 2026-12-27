@@ -12,19 +12,39 @@ use crate::{DbResult, Store, encode};
 // and never introduce another path around a restricted ancestor.
 macro_rules! visible {
     ($select:expr) => {
+        visible!("workspace_id = $1", $select)
+    };
+    ($scope:expr, $select:expr) => {
         concat!(
-            "WITH RECURSIVE visible(id) AS (
-                SELECT id FROM items WHERE workspace_id = $1 AND parent IS NULL
+            "WITH RECURSIVE visible(id, space) AS (
+                SELECT id, workspace_id FROM items WHERE ", $scope, " AND parent IS NULL
                 UNION ALL
-                SELECT child.id FROM items child
+                SELECT child.id, parent.space FROM items child
                 JOIN visible parent ON child.parent = parent.id
-                WHERE child.workspace_id = $1 AND (
+                WHERE child.workspace_id = parent.space AND (
                     child.visibility = 'workspace' OR child.author = $2
                     OR (child.visibility = 'restricted' AND EXISTS (
                         SELECT 1 FROM grants g WHERE g.item_id = child.id AND g.user_id = $2
                     ))
                 )
              ) ",
+            $select
+        )
+    };
+}
+
+// A stored reference can survive a move. Resolve it only through the user's
+// current memberships and the connection's own workspace grant.
+macro_rules! linked {
+    ($select:expr) => {
+        visible!(
+            "workspace_id IN (
+                SELECT m.workspace_id FROM members m WHERE
+                ($1 = '' OR (m.role <> 'viewer' AND EXISTS (
+                    SELECT 1 FROM agents a WHERE a.id = $1 AND a.user_id = m.user_id
+                    AND (a.account_access = 1 OR a.workspace_id = m.workspace_id)
+                ))) AND m.user_id = $2
+            )",
             $select
         )
     };
@@ -232,14 +252,14 @@ impl Store {
     pub async fn visible_children(
         &mut self,
         board: &Item,
-        user: &str,
+        actor: &Actor,
     ) -> Result<Vec<Item>> {
-        sqlx::query(visible!(
+        sqlx::query(linked!(
             "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
              WHERE i.id IN (SELECT item_id FROM placements WHERE board_id = $3)"
         ))
-        .bind(&board.workspace_id)
-        .bind(user)
+        .bind(actor.connection_id().unwrap_or_default())
+        .bind(&actor.user().id)
         .bind(&board.id)
         .fetch_all(&mut *self.tx)
         .await
@@ -269,20 +289,42 @@ impl Store {
         .db()
     }
 
-    pub async fn index_item_links(
+    pub async fn linked_kinds(
         &mut self,
-        source: &Item,
-        user: &str,
-        links: &BTreeSet<String>,
-    ) -> Result<()> {
-        self.index_item_links_at(source, user, links, "")
+        actor: &Actor,
+        ids: &BTreeSet<String>,
+    ) -> Result<BTreeMap<String, String>> {
+        if ids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+
+        let sql = if self.sqlite {
+            linked!(
+                "SELECT i.id, i.kind FROM items i JOIN visible v ON v.id = i.id
+                 WHERE i.id IN (SELECT value FROM json_each($3))"
+            )
+        } else {
+            linked!(
+                "SELECT i.id, i.kind FROM items i JOIN visible v ON v.id = i.id
+                 WHERE i.id IN (SELECT jsonb_array_elements_text($3::jsonb))"
+            )
+        };
+
+        Ok(sqlx::query_as(sql)
+            .bind(actor.connection_id().unwrap_or_default())
+            .bind(&actor.user().id)
+            .bind(encode(ids)?)
+            .fetch_all(&mut *self.tx)
             .await
+            .db()?
+            .into_iter()
+            .collect())
     }
 
     pub async fn index_item_links_at(
         &mut self,
         source: &Item,
-        user: &str,
+        actor: &Actor,
         links: &BTreeSet<String>,
         prefix: &str,
     ) -> Result<()> {
@@ -302,13 +344,7 @@ impl Store {
             links
         };
 
-        let kinds = self
-            .find_visible_kinds(
-                &source.workspace_id,
-                user,
-                required,
-            )
-            .await?;
+        let kinds = self.linked_kinds(actor, required).await?;
 
         if kinds.len() != required.len() {
             let missing = required
@@ -424,21 +460,25 @@ impl Store {
         Ok(())
     }
 
-    pub async fn references(&mut self, document: &Item, user: &str) -> Result<Vec<String>> {
-        sqlx::query_scalar(visible!(
+    pub async fn references(
+        &mut self,
+        document: &Item,
+        actor: &Actor,
+    ) -> Result<Vec<String>> {
+        sqlx::query_scalar(linked!(
             "SELECT d.item_id FROM document_links d JOIN visible v ON d.item_id = v.id
              WHERE d.document_id = $3"
         ))
-        .bind(&document.workspace_id)
-        .bind(user)
+        .bind(actor.connection_id().unwrap_or_default())
+        .bind(&actor.user().id)
         .bind(&document.id)
         .fetch_all(&mut *self.tx)
         .await
         .db()
     }
 
-    pub async fn backlinks(&mut self, target: &Item, user: &str) -> Result<Vec<Item>> {
-        sqlx::query(visible!(
+    pub async fn backlinks(&mut self, target: &Item, actor: &Actor) -> Result<Vec<Item>> {
+        sqlx::query(linked!(
             "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
              WHERE i.id IN (
                 SELECT board_id FROM placements WHERE item_id = $3
@@ -448,8 +488,8 @@ impl Store {
                 WHERE target_id = $3 AND board_id IN (SELECT id FROM visible)
              )"
         ))
-        .bind(&target.workspace_id)
-        .bind(user)
+        .bind(actor.connection_id().unwrap_or_default())
+        .bind(&actor.user().id)
         .bind(&target.id)
         .fetch_all(&mut *self.tx)
         .await
@@ -585,10 +625,10 @@ impl Store {
                        SELECT 1 FROM items c
                        JOIN revisions r ON r.item_id = c.id AND r.version = c.version
                        JOIN revision_state s ON s.revision_id = r.id
-                       WHERE c.workspace_id = $2 AND c.kind = 'collection'
+                       WHERE c.kind = 'collection'
                        AND (CASE WHEN c.kind = 'collection' THEN ", $state, " END LIKE $5
                            OR EXISTS (SELECT 1 FROM tags a JOIN tags b ON a.name = b.name
-                                      WHERE a.item_id = c.id AND b.item_id = $1))
+                                      WHERE c.workspace_id = $2 AND a.item_id = c.id AND b.item_id = $1))
                     )",
                 )
             };
@@ -958,32 +998,33 @@ impl Store {
     pub async fn collection_previews(
         &mut self,
         board: &Item,
-        user: &str,
+        actor: &Actor,
     ) -> Result<BTreeMap<String, CollectionPreview>> {
         macro_rules! previews {
             ($picks:literal) => {
-                visible!(concat!(
+                linked!(concat!(
                     ", collections AS (
-                        SELECT i.id, s.state FROM items i
+                        SELECT i.id, i.workspace_id, s.state FROM items i
                         JOIN visible v ON v.id = i.id
                         JOIN revisions r ON r.item_id = i.id AND r.version = i.version
                         JOIN revision_state s ON s.revision_id = r.id
                         WHERE i.kind = 'collection'
                           AND i.id IN (SELECT item_id FROM placements WHERE board_id = $3)
-                    ), members(collection_id, item_id) AS (
+                    ), candidates(collection_id, item_id) AS (
                         SELECT c.id, p.value FROM collections c CROSS JOIN ",
                     $picks,
                     " UNION
                         SELECT c.id, t.item_id FROM collections c
                         JOIN tags filter ON filter.item_id = c.id
                         JOIN tags t ON t.name = filter.name
+                        JOIN items tagged ON tagged.id = t.item_id AND tagged.workspace_id = c.workspace_id
                     ), ranked AS (
                         SELECT m.collection_id, i.id,
                             COUNT(*) OVER (PARTITION BY m.collection_id) AS total,
                             ROW_NUMBER() OVER (
                                 PARTITION BY m.collection_id ORDER BY i.updated_at DESC, i.id
                             ) AS position
-                        FROM members m
+                        FROM candidates m
                         JOIN visible v ON v.id = m.item_id
                         JOIN items i ON i.id = v.id
                         WHERE i.kind <> 'collection'
@@ -1004,8 +1045,8 @@ impl Store {
             )
         };
         let rows = sqlx::query(sql)
-            .bind(&board.workspace_id)
-            .bind(user)
+            .bind(actor.connection_id().unwrap_or_default())
+            .bind(&actor.user().id)
             .bind(&board.id)
             .fetch_all(&mut *self.tx)
             .await
@@ -1043,30 +1084,30 @@ impl Store {
     pub async fn collection_items(
         &mut self,
         collection: &Item,
-        user: &str,
+        actor: &Actor,
         picked: &BTreeSet<String>,
     ) -> Result<Vec<Item>> {
         let sql = if self.sqlite {
-            visible!(
+            linked!(
                 "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
                  WHERE i.kind <> 'collection' AND (i.id IN (SELECT value FROM json_each($3))
-                 OR i.id IN (SELECT item_id FROM tags WHERE name IN
-                     (SELECT name FROM tags WHERE item_id = $4)))
+                 OR (i.workspace_id = (SELECT workspace_id FROM items WHERE id = $4) AND i.id IN (SELECT item_id FROM tags WHERE name IN
+                     (SELECT name FROM tags WHERE item_id = $4))))
                  ORDER BY i.updated_at DESC, i.id"
             )
         } else {
-            visible!(
+            linked!(
                 "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
                  WHERE i.kind <> 'collection' AND (i.id IN (SELECT jsonb_array_elements_text($3::jsonb))
-                 OR i.id IN (SELECT item_id FROM tags WHERE name IN
-                     (SELECT name FROM tags WHERE item_id = $4)))
+                 OR (i.workspace_id = (SELECT workspace_id FROM items WHERE id = $4) AND i.id IN (SELECT item_id FROM tags WHERE name IN
+                     (SELECT name FROM tags WHERE item_id = $4))))
                  ORDER BY i.updated_at DESC, i.id"
             )
         };
 
         sqlx::query(sql)
-            .bind(&collection.workspace_id)
-            .bind(user)
+            .bind(actor.connection_id().unwrap_or_default())
+            .bind(&actor.user().id)
             .bind(encode(picked)?)
             .bind(&collection.id)
             .fetch_all(&mut *self.tx)

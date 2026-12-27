@@ -386,7 +386,7 @@ impl App {
         let mut next = layout(&board.state)?;
         let previous = next.clone();
         let mut allowed: BTreeMap<_, _> = store
-            .visible_children(&board, user)
+            .visible_children(&board, actor)
             .await?
             .into_iter()
             .map(|item| (item.id, item.kind))
