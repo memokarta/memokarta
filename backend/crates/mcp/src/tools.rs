@@ -125,6 +125,15 @@ struct BoardTree {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct CopyBoards {
+    /// Distinct source board UUIDs from one workspace, without overlapping subtrees.
+    board_ids: Vec<String>,
+    /// Existing board UUID, including a workspace Home board.
+    destination_board_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ResolveNote {
     /// Card ID and current version from get_item.
     id: String,
@@ -311,6 +320,10 @@ impl Mind {
                 tool::<BatchUpdate>(
                     "bulk_update_items",
                     "Atomically patch up to 100 items in one workspace using update_item fields. Any conflict or invalid edit cancels the batch. Returns IDs and new versions.",
+                ),
+                tool::<CopyBoards>(
+                    "copy_boards",
+                    "Duplicate up to 100 board trees (1000 items total) into a board in this or another editable workspace. Copies current content, layouts, internal links and files with new IDs. Excludes history and shares. Files require assets:write. Hidden or restricted descendants, historical snapshots and cross-workspace references block copying.",
                 ),
                 tool::<DeleteUnused>(
                     "delete_unused_item",
@@ -548,6 +561,21 @@ impl Mind {
 
                 Ok(ToolOutput::Json(
                     json!({"items":items}),
+                ))
+            }
+            "copy_boards" => {
+                let request: CopyBoards = args(input)?;
+                let ids = self
+                    .app
+                    .copy_boards(
+                        &actor,
+                        &request.board_ids,
+                        &request.destination_board_id,
+                    )
+                    .await?;
+
+                Ok(ToolOutput::Json(
+                    json!({"id_map":ids, "item_count":ids.len()}),
                 ))
             }
             "bulk_update_items" => {

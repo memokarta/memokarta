@@ -1249,6 +1249,86 @@ impl Store {
         })
         .collect()
     }
+
+    pub async fn copy_tree(
+        &mut self,
+        workspace: &str,
+        user: &str,
+        root: &str,
+        limit: usize,
+    ) -> Result<Vec<Item>> {
+        let rows = sqlx::query(visible!(
+            ", tree(id, depth) AS (
+                SELECT id, CAST(0 AS BIGINT) FROM visible WHERE id = $3
+                UNION ALL
+                SELECT i.id, t.depth + 1 FROM items i JOIN tree t ON i.parent = t.id
+             )
+             SELECT i.*, s.state, v.id AS readable FROM tree t JOIN items i ON i.id = t.id
+             LEFT JOIN visible v ON v.id = i.id
+             JOIN revisions r ON r.item_id = i.id AND r.version = i.version
+             JOIN revision_state s ON s.revision_id = r.id
+             ORDER BY t.depth, i.id LIMIT $4"
+        ))
+        .bind(workspace)
+        .bind(user)
+        .bind(root)
+        .bind(limit as i64 + 1)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?;
+
+        if rows.len() > limit {
+            return Err(Error::Invalid(
+                "Copy up to 1000 items at a time",
+            ));
+        }
+
+        let mut items = Vec::with_capacity(rows.len());
+
+        for row in rows {
+            if row
+                .try_get::<Option<String>, _>("readable")
+                .db()?
+                .is_none()
+            {
+                return Err(Error::Forbidden);
+            }
+
+            let mut entry = item(&row)?;
+
+            if entry.visibility == "restricted" {
+                return Err(Error::Invalid(
+                    "Cannot duplicate restricted items",
+                ));
+            }
+
+            entry.state = row.try_get("state").db()?;
+            items.push(entry);
+        }
+
+        if !items.first().is_some_and(Item::is_board) {
+            return Err(Error::Invalid(
+                "Choose accessible boards in one workspace",
+            ));
+        }
+
+        Ok(items)
+    }
+
+    pub async fn has_public_ancestor(&mut self, id: &str) -> Result<bool> {
+        let count: i64 = sqlx::query_scalar(
+            "WITH RECURSIVE ancestors(id, parent) AS (
+                SELECT id, parent FROM items WHERE id = $1
+                UNION ALL SELECT i.id, i.parent FROM items i JOIN ancestors a ON i.id = a.parent
+             ) SELECT COUNT(*) FROM shares WHERE nested = 1 AND item_id IN (SELECT id FROM ancestors)"
+        )
+        .bind(id)
+        .fetch_one(&mut *self.tx)
+        .await
+        .db()?;
+
+        Ok(count > 0)
+    }
 }
 
 #[cfg(test)]

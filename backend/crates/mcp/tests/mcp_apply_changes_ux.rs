@@ -790,3 +790,307 @@ async fn account_move(url: &str) -> Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+async fn sqlite_batch_tools() -> Result<()> {
+    batch_tools("sqlite::memory:").await
+}
+
+#[tokio::test]
+#[ignore = "requires MIND_TEST_POSTGRES"]
+async fn postgres_batch_tools() -> Result<()> {
+    batch_tools(&std::env::var("MIND_TEST_POSTGRES").unwrap()).await
+}
+
+async fn batch_tools(url: &str) -> Result<()> {
+    let (app, router, user, home, legacy) = setup(url).await?;
+    let token = app
+        .create_token(
+            &user,
+            "",
+            "Batch tools",
+            SCOPES.map(String::from).to_vec(),
+        )
+        .await?;
+    let org = app
+        .create_organization(&user, "Introvert")
+        .await?;
+    let actor = app.authenticate(&token).await?;
+
+    let create = |args| async {
+        let response = call_tool(
+            &router,
+            &token,
+            "create_item",
+            args,
+        )
+        .await;
+
+        response["structuredContent"]["item_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{response}"))
+            .to_owned()
+    };
+
+    let root =
+        create(json!({"board_id":home,"kind":"board","content":{"title":"Folder"}})).await;
+    let child =
+        create(json!({"board_id":root,"kind":"board","content":{"title":"Nested"}})).await;
+    let note =
+        create(json!({"board_id":child,"kind":"note","content":{"text":"Original"}})).await;
+    let upload = call_tool(
+        &router,
+        &token,
+        "upload_asset",
+        json!({"name":"note.txt","base64":"aGVsbG8="}),
+    )
+    .await;
+    let asset = upload["structuredContent"]["asset_id"]
+        .as_str()
+        .unwrap();
+    let file = create(
+        json!({"board_id":root,"kind":"file","asset_id":asset,"content":{"title":"File"}}),
+    )
+    .await;
+    let document = create(json!({
+        "board_id":root,"kind":"document","content":{"title":"Report"},
+        "markdown":format!("[Nested](mind://item/{note})"),
+    }))
+    .await;
+
+    let outline = call_tool(
+        &router,
+        &token,
+        "get_board_tree",
+        json!({"board_id":root}),
+    )
+    .await;
+    let entries = &outline["structuredContent"]["entries"];
+
+    assert_eq!(
+        entries.as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(entries[1]["id"], child);
+    assert_eq!(entries[1]["depth"], 1);
+
+    let copy = json!({"board_ids":[root], "destination_board_id":org.home});
+
+    for (key, args) in [
+        (&legacy, copy.clone()),
+        (
+            &token,
+            json!({"board_ids":[root,child],"destination_board_id":org.home}),
+        ),
+    ] {
+        let rejected = call_tool(
+            &router,
+            key,
+            "copy_boards",
+            args,
+        )
+        .await;
+
+        assert!(!error_text(&rejected).is_empty());
+        assert!(
+            app.get_board(&actor, &org.home)
+                .await?
+                .items
+                .is_empty()
+        );
+    }
+
+    let response = call_tool(
+        &router,
+        &token,
+        "copy_boards",
+        copy,
+    )
+    .await;
+    let mapping = &response["structuredContent"]["id_map"];
+
+    assert_eq!(
+        response["structuredContent"]["item_count"], 5,
+        "{response}"
+    );
+
+    let copied = |old: &str| mapping[old].as_str().unwrap();
+    let folder = app.get_board(&actor, copied(&root)).await?;
+    let (attachment, _) = app.inspect(&actor, copied(&file)).await?;
+
+    assert_eq!(folder.items.len(), 3);
+    assert_eq!(folder.board.parent, org.home);
+    assert_ne!(attachment.asset_id, asset);
+    assert_eq!(
+        app.download(&actor, &attachment.asset_id)
+            .await?
+            .1
+            .as_ref(),
+        b"hello"
+    );
+    assert_eq!(
+        app.inspect(&actor, copied(&document))
+            .await?
+            .0
+            .references,
+        [copied(&note)]
+    );
+
+    let mut batch = json!({"updates":[
+        {"id":copied(&note),"version":1,"content":{"text":"Changed"}},
+        {"id":copied(&document),"version":2,"markdown":"New document"}
+    ]});
+    let rejected = call_tool(
+        &router,
+        &token,
+        "bulk_update_items",
+        batch.clone(),
+    )
+    .await;
+
+    assert!(!error_text(&rejected).is_empty());
+    assert_eq!(
+        app.inspect(&actor, copied(&note))
+            .await?
+            .0
+            .content
+            .text,
+        "Original"
+    );
+
+    batch["updates"][1]["version"] = json!(1);
+    let response = call_tool(
+        &router,
+        &token,
+        "bulk_update_items",
+        batch,
+    )
+    .await;
+
+    assert_eq!(
+        response["structuredContent"]["items"][1]["version"], 2,
+        "{response}"
+    );
+
+    let response = call_tool(
+        &router,
+        &token,
+        "get_items",
+        json!({"ids":[copied(&note), note, copied(&document)]}),
+    )
+    .await;
+    let items = &response["structuredContent"]["items"];
+
+    assert_eq!(
+        items[0]["item"]["content"]["text"],
+        "Changed"
+    );
+    assert_eq!(
+        items[1]["item"]["content"]["text"],
+        "Original"
+    );
+    assert_eq!(
+        items[2]["item"]["content"]["text"],
+        "New document"
+    );
+
+    let same_workspace = call_tool(
+        &router,
+        &legacy,
+        "copy_boards",
+        json!({"board_ids":[child], "destination_board_id":home}),
+    )
+    .await;
+
+    assert_eq!(
+        same_workspace["structuredContent"]["item_count"], 2,
+        "{same_workspace}"
+    );
+
+    let login = identity("Editor");
+    let invite = app
+        .invite(
+            &user,
+            &org.id,
+            &login.email,
+            mind_domain::Role::Editor,
+        )
+        .await?;
+    let hash = mind_domain::digest(invite.rsplit('/').next().unwrap());
+    let (session, _) = app.sign_in(&login, &hash, "Editor").await?;
+    let editor = app.session(&session).await?.user;
+    let key = app
+        .create_token(
+            &editor,
+            "",
+            "Editor",
+            SCOPES.map(String::from).to_vec(),
+        )
+        .await?;
+
+    app.set_visibility(
+        &user,
+        copied(&child),
+        "private",
+        vec![],
+    )
+    .await?;
+
+    let outline = call_tool(
+        &router,
+        &key,
+        "get_board_tree",
+        json!({"board_id":copied(&root), "include_items":true}),
+    )
+    .await;
+    let entries = outline["structuredContent"]["entries"]
+        .as_array()
+        .unwrap();
+
+    assert_eq!(entries.len(), 3);
+    assert!(
+        !entries
+            .iter()
+            .any(|entry| entry["id"] == copied(&note) || entry["id"] == copied(&child))
+    );
+
+    for (name, args) in [
+        (
+            "get_items",
+            json!({"ids":[copied(&file),copied(&note)]}),
+        ),
+        (
+            "copy_boards",
+            json!({"board_ids":[copied(&root)], "destination_board_id":org.home}),
+        ),
+        (
+            "bulk_update_items",
+            json!({"updates":[
+                {"id":copied(&file),"version":1,"content":{"title":"Bad edit"}},
+                {"id":copied(&note),"version":2,"content":{"text":"Bad edit"}}
+            ]}),
+        ),
+    ] {
+        let denied = call_tool(&router, &key, name, args).await;
+
+        assert!(!error_text(&denied).is_empty());
+    }
+
+    assert_eq!(
+        app.inspect(&actor, copied(&file))
+            .await?
+            .0
+            .content
+            .title,
+        "File"
+    );
+    assert_eq!(
+        app.get_board(&actor, &org.home)
+            .await?
+            .items
+            .len(),
+        1
+    );
+
+    Ok(())
+}

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mind_domain::{Error, Result, check_id};
 use yrs::{
@@ -31,6 +31,36 @@ pub fn initial_text(kind: &str, value: &str) -> Result<Vec<u8>> {
     } else if !value.is_empty() {
         let text = doc.get_or_insert_text("text");
         text.push(&mut doc.transact_mut(), value);
+    }
+
+    save(&doc)
+}
+
+pub fn remap_document(
+    state: &[u8],
+    items: &BTreeMap<String, String>,
+    assets: &BTreeMap<String, String>,
+) -> Result<Vec<u8>> {
+    let doc = open(state)?;
+    let root = doc.get_or_insert_xml_fragment("default");
+
+    {
+        let mut txn = doc.transact_mut();
+        let nodes: Vec<_> = root.successors(&txn).collect();
+
+        for node in nodes {
+            let XmlOut::Element(element) = node else {
+                continue;
+            };
+
+            for (key, mapping) in [("itemId", items), ("assetId", assets)] {
+                if let Some(Out::Any(Any::String(old))) = element.get_attribute(&txn, key)
+                    && let Some(new) = mapping.get(old.as_ref())
+                {
+                    element.insert_attribute(&mut txn, key, new.as_str());
+                }
+            }
+        }
     }
 
     save(&doc)

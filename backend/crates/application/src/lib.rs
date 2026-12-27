@@ -6,6 +6,7 @@ mod boards;
 mod changes;
 mod collections;
 mod connections;
+mod copies;
 mod organizations;
 mod sharing;
 mod transfers;
