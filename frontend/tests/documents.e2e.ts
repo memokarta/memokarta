@@ -147,8 +147,11 @@ test('a viewer on a phone can follow live edits without editing controls', async
   await button(reader, 'Continue locally').click()
   await expect(button(reader, 'Switch workspace')).toHaveText('Studio')
   await button(reader, 'Switch workspace').click()
-  await expect(reader.getByText('MCP connections')).toHaveCount(0)
-  await reader.keyboard.press('Escape')
+  await reader.getByRole('menuitem', { name: 'MCP connections' }).click()
+  await expect(
+    reader.getByText(/current and future workspaces you can edit/),
+  ).toBeVisible()
+  await button(reader, 'Close').click()
   await openNewDocument(page)
   await expect(page.getByLabel('Document text')).toBeVisible()
   await reader.goto(page.url())

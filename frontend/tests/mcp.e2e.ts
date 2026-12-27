@@ -177,7 +177,10 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
   const consent = await page.context().newPage()
   await consent.route(redirect + '*', (route) => route.fulfill({ body: 'OK' }))
   await consent.goto(discovery.authorization_endpoint + '?' + query)
-  await consent.getByRole('combobox').selectOption({ value: board.workspaceId })
+  await expect(
+    consent.getByText(/current and future workspaces you can edit/),
+  ).toBeVisible()
+  await expect(consent.getByRole('combobox')).toHaveCount(0)
   await consent.getByLabel('Create and edit content').check()
   await button(consent, 'Allow access').click()
   await consent.waitForURL(redirect + '*')
@@ -237,15 +240,21 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
 
   expect(tools.sort()).toEqual([
     'apply_changes',
+    'bulk_update_items',
+    'copy_boards',
     'create_item',
     'delete_unused_item',
     'edit_collection',
     'get_board',
+    'get_board_tree',
     'get_collection',
     'get_history',
     'get_item',
+    'get_items',
     'get_workspace',
     'list_blocks',
+    'list_workspaces',
+    'move_boards',
     'render_board',
     'render_item',
     'restore_revision',
@@ -253,7 +262,24 @@ test('OAuth grants access only to approved MCP tools and protects refresh tokens
     'set_note_resolved',
     'update_item',
   ])
-  expect((await tool('get_workspace')).workspace.home).toBe(boardId)
+
+  const { workspaces, default_workspace_id } = await tool('list_workspaces')
+
+  expect(workspaces).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: default_workspace_id, personal: true }),
+      expect.objectContaining({
+        id: board.workspaceId,
+        home: boardId,
+        personal: false,
+      }),
+    ]),
+  )
+  expect((await tool('get_workspace')).workspace.id).toBe(default_workspace_id)
+  expect(
+    (await tool('get_workspace', { workspace_id: board.workspaceId })).workspace
+      .home,
+  ).toBe(boardId)
 
   const input = {
     board_id: boardId,
@@ -337,14 +363,26 @@ test('manual MCP tokens grant file access separately and stop live updates on re
   expect(tools).toContain('upload_asset')
   expect(tools).not.toContain('create_item')
   expect(tools).not.toContain('set_note_resolved')
+  expect(tools).not.toContain('bulk_update_items')
+  expect(tools).not.toContain('move_boards')
+  expect(tools).not.toContain('copy_boards')
 
+  const home = new URL(page.url()).pathname.split('/').pop()!
+  const { board } = await rpc(
+    page,
+    'BoardService/GetBoard',
+    { id: home },
+  )
   const base64 = Buffer.from('Research notes').toString('base64')
-  const upload = await tool('upload_asset', { name: 'notes.txt', base64 })
+  const upload = await tool('upload_asset', {
+    workspace_id: board.workspaceId,
+    name: 'notes.txt',
+    base64,
+  })
   const file = await call('resources/read', { uri: upload.uri })
 
   expect(file.contents[0].blob).toBe(base64)
 
-  const home = (await tool('get_workspace')).workspace.home
   const uri = 'mind://item/' + home
   const next = await subscribe(uri)
 
