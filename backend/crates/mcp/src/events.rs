@@ -23,7 +23,8 @@ impl Mind {
 
             let item = match change {
                 Ok(Event::Changed { workspace, item })
-                    if workspace == self.connection.workspace_id =>
+                    if self.connection.account_access
+                        || workspace == self.connection.workspace_id =>
                 {
                     item
                 }

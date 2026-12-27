@@ -1,3 +1,4 @@
+import type { Workspace } from '@/gen/mind/v1/workspace_pb'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ChevronDown, KeyRound, Plug, Unplug } from 'lucide-react'
@@ -10,29 +11,24 @@ import { report } from '@/lib/notice'
 import { Permissions, scopeNames } from './Permissions'
 
 type Props = {
-  workspaceId: string
-  workspaceName: string
+  userId: string
+  spaces: Workspace[]
   origin: string
   close: () => void
 }
 
-export function Connections({
-  workspaceId,
-  workspaceName,
-  origin,
-  close,
-}: Props) {
+export function Connections({ userId, spaces, origin, close }: Props) {
   const t = useText()
   const labels = scopeNames(t)
   const [name, setName] = useState('')
   const [scopes, choose] = useState(['knowledge:read'])
   const connections = useQuery({
-    queryKey: ['mcp', workspaceId],
-    queryFn: () => mcpApi.listConnections({ workspaceId }),
+    queryKey: ['mcp', userId],
+    queryFn: () => mcpApi.listConnections({}),
     staleTime: 0,
   })
   const create = useMutation({
-    mutationFn: () => mcpApi.createToken({ workspaceId, name, scopes }),
+    mutationFn: () => mcpApi.createToken({ name, scopes }),
     gcTime: 0,
     onSuccess() {
       setName('')
@@ -55,10 +51,9 @@ export function Connections({
     <Panel title={t('MCP connections', 'Подключения MCP')} close={close}>
       <p className="hint">
         {t(
-          'Add this address to your MCP client. When your browser opens, choose',
-          'Добавьте этот адрес в клиент MCP. Когда откроется браузер, выберите',
-        )}{' '}
-        <strong className="break-words">{workspaceName}</strong>.
+          'Add this address to your MCP client and sign in with your account. Access follows your permissions in current and future workspaces you can edit.',
+          'Добавьте адрес в клиент MCP и войдите в свой аккаунт. Клиент получит доступ ко всем пространствам, где вы можете редактировать материалы сейчас или сможете в будущем.',
+        )}
       </p>
       <CopyField value={origin + '/mcp'} />
       <details className="group rounded-xl border p-3">
@@ -100,8 +95,8 @@ export function Connections({
             <Permissions scopes={scopes} choose={choose} />
             <p className="hint">
               {t(
-                'This includes private items you can see in this workspace. The token expires in 90 days.',
-                'Клиент получит доступ в том числе к видимым вам личным материалам этого пространства. Токен действует 90 дней.',
+                'This includes private items you can see in every workspace you can edit. The token expires in 90 days.',
+                'Клиент также увидит доступные вам личные материалы в этих пространствах. Токен действует 90 дней.',
               )}
             </p>
             <Button
@@ -130,6 +125,15 @@ export function Connections({
               <span className="truncate">{connection.name}</span>
             </p>
             <small>
+              {connection.restrictedWorkspaceId
+                ? spaces.find(
+                    (space) => space.id === connection.restrictedWorkspaceId,
+                  )?.name
+                : t(
+                    'All editable workspaces',
+                    'Все пространства с правом редактирования',
+                  )}
+              {' · '}
               {connection.scopes.map((scope) => labels[scope]).join(' · ')}
             </small>
           </div>

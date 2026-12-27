@@ -155,3 +155,87 @@ async fn sqlite_mcp_access() -> Result<()> {
 async fn postgres_mcp_access() -> Result<()> {
     contract(&std::env::var("MIND_TEST_POSTGRES").unwrap()).await
 }
+
+async fn account_oauth(url: &str) -> Result<()> {
+    let (app, owner) = setup(url).await?;
+    let org = app
+        .create_organization(&owner, "Studio")
+        .await?;
+    let login = identity("Member");
+    let hash = invite(
+        &app,
+        &owner,
+        &org.id,
+        &login,
+        Role::Editor,
+    )
+    .await?;
+    let (session, _) = app.sign_in(&login, &hash, "Member").await?;
+    let member = app.session(&session).await?.user;
+    let personal = app.workspaces(&member).await?.remove(0);
+    let client = mind_domain::OAuthClient {
+        id: id(),
+        name: "Client".into(),
+        redirects: vec!["https://example.org/callback".into()],
+    };
+    app.register_client(&client).await?;
+
+    let auth = mind_domain::Authorization {
+        client_id: client.id.clone(),
+        redirect_uri: client.redirects[0].clone(),
+        challenge: id(),
+        workspace_id: String::new(),
+        scopes: vec!["knowledge:read".into()],
+    };
+    let code = app.approve(&member, &auth).await?;
+    let pair = app
+        .redeem(
+            &code,
+            &client.id,
+            &auth.redirect_uri,
+            &auth.challenge,
+        )
+        .await?;
+    let refreshed = app.refresh(&pair.refresh, &client.id).await?;
+    let reader = app.authenticate(&refreshed.access).await?;
+
+    assert!(app.get_board(&reader, &org.home).await.is_ok());
+    assert!(post(&app, &reader, &org.home).await.is_err());
+    assert_eq!(
+        app.connections(&member, "").await?.len(),
+        1
+    );
+
+    app.change_member(
+        &owner,
+        &org.id,
+        &member.id,
+        Some(Role::Viewer),
+    )
+    .await?;
+
+    assert!(app.get_board(&reader, &org.home).await.is_err());
+    assert!(
+        app.changed_resources(&refreshed.access, &org.home)
+            .await?
+            .is_empty()
+    );
+    assert!(
+        app.get_board(&reader, &personal.home)
+            .await
+            .is_ok()
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn sqlite_account_oauth() -> Result<()> {
+    account_oauth("sqlite::memory:").await
+}
+
+#[tokio::test]
+#[ignore = "requires MIND_TEST_POSTGRES"]
+async fn postgres_account_oauth() -> Result<()> {
+    account_oauth(&std::env::var("MIND_TEST_POSTGRES").unwrap()).await
+}

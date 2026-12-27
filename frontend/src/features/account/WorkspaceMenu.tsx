@@ -429,12 +429,10 @@ export function WorkspaceMenu({
               {t('Manage members', 'Участники')}
             </DropdownMenuItem>
           )}
-          {workspace.role !== 'viewer' && (
-            <DropdownMenuItem onSelect={() => setView('mcp')}>
-              <Plug />
-              {t('MCP connections', 'Подключения MCP')}
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem onSelect={() => setView('mcp')}>
+            <Plug />
+            {t('MCP connections', 'Подключения MCP')}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setView('new')}>
             <Plus />
             {t('New organization', 'Создать организацию')}
@@ -469,11 +467,11 @@ export function WorkspaceMenu({
           </form>
         </Modal>
       )}
-      {view === 'mcp' && workspace.role !== 'viewer' && (
+      {view === 'mcp' && (
         <Connections
-          key={workspace.id}
-          workspaceId={workspace.id}
-          workspaceName={workspaceName(workspace, t)}
+          key={user.id}
+          userId={user.id}
+          spaces={spaces}
           origin={origin}
           close={() => setView(undefined)}
         />

@@ -14,6 +14,10 @@ async fn validate_grant(
 ) -> Result<()> {
     check_scopes(scopes)?;
 
+    if workspace.is_empty() {
+        return Ok(());
+    }
+
     if !store
         .workspace(&user.id, workspace)
         .await?
@@ -26,6 +30,24 @@ async fn validate_grant(
     Ok(())
 }
 
+async fn default_workspace(
+    store: &mut Store,
+    user: &User,
+    workspace: &str,
+) -> Result<String> {
+    if !workspace.is_empty() {
+        return Ok(workspace.to_owned());
+    }
+
+    store
+        .workspaces(&user.id)
+        .await?
+        .into_iter()
+        .find(|space| space.personal)
+        .map(|space| space.id)
+        .ok_or(Error::NotFound)
+}
+
 pub const ACCESS_SECONDS: i64 = 3600;
 
 impl App {
@@ -36,7 +58,9 @@ impl App {
     ) -> Result<Vec<McpConnection>> {
         let mut store = self.db.begin().await?;
 
-        store.workspace(&user.id, workspace).await?;
+        if !workspace.is_empty() {
+            store.workspace(&user.id, workspace).await?;
+        }
 
         store.connections(&user.id, workspace).await
     }
@@ -58,7 +82,8 @@ impl App {
         let identity = McpConnection {
             id: id(),
             user: user.clone(),
-            workspace_id: workspace.into(),
+            account_access: workspace.is_empty(),
+            workspace_id: default_workspace(&mut store, user, workspace).await?,
             name: label(name)?,
             scopes,
             created_at: now(),
@@ -114,10 +139,30 @@ impl App {
     pub async fn changed_resources(&self, token: &str, item: &str) -> Result<Vec<String>> {
         let (mut store, connection) = self.authenticated_grant(token).await?;
 
+        let workspace = match store.workspace_of(item).await {
+            Ok(id) => id,
+            Err(Error::NotFound) => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let actor = Actor::Mcp(connection);
+
+        match crate::access::authorize(
+            &mut store,
+            &actor,
+            &workspace,
+            "knowledge:read",
+        )
+        .await
+        {
+            Ok(_) => {}
+            Err(Error::NotFound | Error::Forbidden) => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        }
+
         store
             .changed_resources(
-                &connection.workspace_id,
-                &connection.user.id,
+                &workspace,
+                &actor.user().id,
                 item,
             )
             .await
@@ -186,8 +231,14 @@ impl App {
 
         let identity = McpConnection {
             id: id(),
+            account_access: auth.workspace_id.is_empty(),
+            workspace_id: default_workspace(
+                &mut store,
+                &approved.user,
+                &auth.workspace_id,
+            )
+            .await?,
             user: approved.user,
-            workspace_id: auth.workspace_id,
             name: approved.client.name,
             scopes: auth.scopes,
             created_at: now(),

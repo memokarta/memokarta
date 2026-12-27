@@ -70,8 +70,9 @@ impl Store {
 
         sqlx::query(
             "INSERT INTO oauth_codes
-             (code_hash, client_id, user_id, workspace_id, scopes, challenge, redirect_uri, expires_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+             (code_hash, client_id, user_id, workspace_id, scopes, challenge, redirect_uri, expires_at, account_access)
+             VALUES ($1,$2,$3,COALESCE(NULLIF($4, ''), (SELECT id FROM workspaces WHERE personal_user = $3)),
+                     $5,$6,$7,$8,$9)",
         )
         .bind(digest(code))
         .bind(&auth.client_id)
@@ -81,6 +82,7 @@ impl Store {
         .bind(&auth.challenge)
         .bind(&auth.redirect_uri)
         .bind(now() + 120_000)
+        .bind(i64::from(auth.workspace_id.is_empty()))
         .execute(&mut *self.tx)
         .await
         .db()?;
@@ -99,7 +101,7 @@ impl Store {
             "DELETE FROM oauth_codes
              WHERE code_hash = $1 AND client_id = $2 AND redirect_uri = $3
                AND challenge = $4 AND expires_at > $5
-             RETURNING user_id, workspace_id, scopes",
+             RETURNING user_id, CASE WHEN account_access = 1 THEN '' ELSE workspace_id END AS workspace_id, scopes",
         )
         .bind(digest(code))
         .bind(client_id)

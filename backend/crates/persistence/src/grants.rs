@@ -21,6 +21,7 @@ fn connection(row: &AnyRow) -> Result<McpConnection> {
     Ok(McpConnection {
         id: row.try_get("id").db()?,
         user: user(row)?,
+        account_access: row.try_get::<i64, _>("account_access").db()? == 1,
         workspace_id: row.try_get("workspace_id").db()?,
         name: row.try_get("connection_name").db()?,
         scopes,
@@ -38,8 +39,8 @@ impl Store {
     ) -> Result<()> {
         sqlx::query(
             "INSERT INTO agents
-             (id, workspace_id, user_id, token_hash, client_id, name, scopes, created_at, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             (id, workspace_id, user_id, token_hash, client_id, name, scopes, created_at, expires_at, account_access)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(&identity.id)
         .bind(&identity.workspace_id)
@@ -50,6 +51,7 @@ impl Store {
         .bind(encode(&identity.scopes)?)
         .bind(identity.created_at)
         .bind(expiry)
+        .bind(i64::from(identity.account_access))
         .execute(&mut *self.tx)
         .await
         .db()?;
@@ -59,7 +61,7 @@ impl Store {
 
     pub async fn active_connection(&mut self, id: &str) -> Result<McpConnection> {
         let row = sqlx::query(
-            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.user_id, a.scopes,
+            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.account_access, a.user_id, a.scopes,
                     a.created_at, u.name, u.email FROM agents a JOIN users u ON u.id = a.user_id
              WHERE a.id = $1 AND a.expires_at > $2",
         )
@@ -75,7 +77,7 @@ impl Store {
 
     pub async fn authenticate_connection(&mut self, token: &str) -> Result<McpConnection> {
         let row = sqlx::query(
-            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.user_id, a.scopes,
+            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.account_access, a.user_id, a.scopes,
                     a.created_at, u.name, u.email FROM agents a JOIN users u ON u.id = a.user_id
              WHERE token_hash = $1 AND expires_at > $2",
         )
@@ -95,9 +97,10 @@ impl Store {
         workspace: &str,
     ) -> Result<Vec<McpConnection>> {
         sqlx::query(
-            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.user_id, a.scopes,
+            "SELECT a.id, a.name AS connection_name, a.workspace_id, a.account_access, a.user_id, a.scopes,
                     a.created_at, u.name, u.email FROM agents a JOIN users u ON u.id = a.user_id
-             WHERE user_id = $1 AND workspace_id = $2 AND COALESCE(a.grant_until, a.expires_at) > $3 ORDER BY a.created_at",
+             WHERE user_id = $1 AND ($2 = '' OR workspace_id = $2 OR account_access = 1)
+               AND COALESCE(a.grant_until, a.expires_at) > $3 ORDER BY a.created_at",
         )
         .bind(user_id)
         .bind(workspace)

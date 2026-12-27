@@ -6,7 +6,6 @@ import { Mark } from '@/components/kit'
 import { PageShimmer } from '@/components/Shimmer'
 import { FailurePage } from '@/app/FailurePage'
 import { LanguageSwitch, useText } from '@/lib/locale'
-import { workspaceName } from '@/features/account/WorkspaceMenu'
 import { report } from '@/lib/notice'
 import { usePageTitle } from '@/lib/title'
 import { Permissions } from './Permissions'
@@ -33,14 +32,11 @@ export function Consent({ session }: { session: GetSessionResponse }) {
     meta: { page: true },
     gcTime: 0,
   })
-  const [workspace, setWorkspace] = useState('')
   const [selected, choose] = useState<string[]>(['knowledge:read'])
   const [busy, setBusy] = useState(false)
   const data = query.data
 
-  usePageTitle(
-    data ? `${t('Connect', 'Подключить')} ${data.name}` : undefined,
-  )
+  usePageTitle(data ? `${t('Connect', 'Подключить')} ${data.name}` : undefined)
 
   async function submit(approve: boolean) {
     setBusy(true)
@@ -49,7 +45,7 @@ export function Consent({ session }: { session: GetSessionResponse }) {
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workspace, scopes: selected, approve }),
+        body: JSON.stringify({ scopes: selected, approve }),
       })
 
       if (!response.ok) throw response
@@ -86,24 +82,6 @@ export function Consent({ session }: { session: GetSessionResponse }) {
           {t('Access will be sent to', 'Получатель доступа')}{' '}
           <strong>{data.redirect}</strong>
         </p>
-        <label className="field">
-          {t('Workspace', 'Пространство')}
-          <select
-            value={workspace}
-            onChange={(event) => setWorkspace(event.target.value)}
-          >
-            <option value="">
-              {t('Choose a workspace', 'Выберите пространство')}
-            </option>
-            {session.workspaces
-              .filter((space) => space.role !== 'viewer')
-              .map((space) => (
-                <option key={space.id} value={space.id}>
-                  {workspaceName(space, t)}
-                </option>
-              ))}
-          </select>
-        </label>
         <Permissions
           scopes={selected}
           choose={choose}
@@ -111,8 +89,8 @@ export function Consent({ session }: { session: GetSessionResponse }) {
         />
         <p className="hint">
           {t(
-            'This includes private items you can see in the selected workspace. Only connect a client you trust.',
-            'Доступ распространяется на видимые вам личные материалы в этом пространстве. Подключайте только доверенных клиентов.',
+            'Access follows your account across current and future workspaces you can edit, including private items you can see. Only connect a client you trust.',
+            'Клиент получит доступ ко всем пространствам, где вы можете редактировать материалы сейчас или сможете в будущем. Он также увидит доступные вам личные материалы. Подключайте только доверенных клиентов.',
           )}
         </p>
         <div className="row">
@@ -128,7 +106,7 @@ export function Consent({ session }: { session: GetSessionResponse }) {
           <Button
             className="flex-1"
             aria-busy={busy}
-            disabled={busy || !workspace}
+            disabled={busy}
             onClick={() => void submit(true)}
           >
             {t('Allow access', 'Разрешить доступ')}

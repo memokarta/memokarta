@@ -247,6 +247,7 @@ pub(crate) async fn consent(
 
 #[derive(Deserialize)]
 pub(crate) struct Decision {
+    #[serde(default)]
     workspace: String,
     scopes: Vec<String>,
     approve: bool,

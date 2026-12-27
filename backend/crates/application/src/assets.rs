@@ -311,9 +311,7 @@ impl App {
             let mut store = self.db.begin().await?;
             let (pending, connection) = store.consume_asset_upload(token).await?;
 
-            if connection.workspace_id != pending.workspace_id
-                || connection.user.id != pending.user_id
-            {
+            if connection.user.id != pending.user_id {
                 return Err(Error::Forbidden);
             }
 

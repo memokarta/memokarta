@@ -28,6 +28,11 @@ impl McpService for Connections {
                 .map(|connection| McpConnection {
                     id: connection.id,
                     name: connection.name,
+                    restricted_workspace_id: if connection.account_access {
+                        String::new()
+                    } else {
+                        connection.workspace_id
+                    },
                     scopes: connection.scopes,
                     created_at: connection.created_at as f64,
                     ..Default::default()

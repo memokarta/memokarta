@@ -29,6 +29,21 @@ struct Empty {}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct WorkspaceTarget {
+    /// Workspace UUID from list_workspaces. Defaults to Personal for account connections.
+    workspace_id: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct WorkspaceSearch {
+    /// Workspace UUID from list_workspaces. Defaults to Personal for account connections.
+    workspace_id: Option<String>,
+    #[serde(flatten)]
+    search: Search,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Target {
     /// Target item, board, or collection UUID.
     id: String,
@@ -117,6 +132,9 @@ struct DeleteUnused {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateUpload {
+    /// Workspace UUID from list_workspaces. Defaults to Personal for account connections.
+    workspace_id: Option<String>,
+
     /// File name shown in MemoKarta, 1 to 120 characters.
     name: String,
     /// Optional file size in bytes (1 to 16777216) for early validation.
@@ -126,6 +144,9 @@ struct CreateUpload {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Upload {
+    /// Workspace UUID from list_workspaces. Defaults to Personal for account connections.
+    workspace_id: Option<String>,
+
     /// File name shown in MemoKarta, 1 to 120 characters.
     name: String,
     /// Public HTTPS URL for MemoKarta to fetch directly (up to 16 MB). Supply either url or base64, not both.
@@ -183,6 +204,21 @@ pub(crate) fn item_result(item: Item, backlinks: Vec<Item>) -> Result<Value> {
 }
 
 impl Mind {
+    pub(crate) async fn workspaces(&self) -> Result<Vec<mind_domain::Workspace>> {
+        let mut spaces = self
+            .app
+            .workspaces(&self.connection.user)
+            .await?;
+
+        spaces.retain(|space| {
+            space.role.can_edit()
+                && (self.connection.account_access
+                    || space.id == self.connection.workspace_id)
+        });
+
+        Ok(spaces)
+    }
+
     pub(crate) fn tools(&self) -> Vec<Tool> {
         let mut available = vec![
             tool::<crate::catalog::Catalog>(
@@ -195,10 +231,14 @@ impl Mind {
                 "Read the visible cards in a collection, including tag matches.",
             ),
             tool::<Empty>(
+                "list_workspaces",
+                "List accessible workspaces with IDs, roles and Home board IDs for this connection.",
+            ).with_annotations(ToolAnnotations::new().read_only(true)),
+            tool::<WorkspaceTarget>(
                 "get_workspace",
                 "Get the authorized workspace, home board, and current permissions.",
             ),
-            tool::<Search>(
+            tool::<WorkspaceSearch>(
                 "search",
                 "Search accessible items by text, kind or tag. Use kind board to list boards.",
             ),
@@ -339,11 +379,23 @@ impl Mind {
                     json!({"updated":change.id}),
                 ))
             }
-            "get_workspace" => {
+            "list_workspaces" => {
                 let _: Empty = args(input)?;
+
+                Ok(ToolOutput::Json(json!({
+                    "workspaces": self.workspaces().await?,
+                    "default_workspace_id": workspace,
+                    "scopes": self.connection.scopes,
+                })))
+            }
+            "get_workspace" => {
+                let request: WorkspaceTarget = args(input)?;
+                let workspace = request
+                    .workspace_id
+                    .as_ref()
+                    .unwrap_or(workspace);
                 let space = self
-                    .app
-                    .workspaces(&self.connection.user)
+                    .workspaces()
                     .await?
                     .into_iter()
                     .find(|space| &space.id == workspace)
@@ -356,7 +408,12 @@ impl Mind {
                 })))
             }
             "search" => {
-                let search = args(input)?;
+                let request: WorkspaceSearch = args(input)?;
+                let workspace = request
+                    .workspace_id
+                    .as_deref()
+                    .unwrap_or(workspace);
+                let search = request.search;
                 let mut items = self
                     .app
                     .search(&actor, workspace, &search)
@@ -503,6 +560,10 @@ impl Mind {
             }
             "create_asset_upload" => {
                 let request: CreateUpload = args(input)?;
+                let workspace = request
+                    .workspace_id
+                    .as_deref()
+                    .unwrap_or(workspace);
                 let upload = self
                     .app
                     .create_asset_upload(
@@ -525,6 +586,10 @@ impl Mind {
             }
             "upload_asset" => {
                 let upload: Upload = args(input)?;
+                let workspace = upload
+                    .workspace_id
+                    .as_deref()
+                    .unwrap_or(workspace);
                 let name = mind_domain::label(&upload.name)?;
                 let data = match (upload.url, upload.base64) {
                     (Some(url), None) => {

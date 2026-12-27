@@ -17,12 +17,18 @@ pub(crate) async fn authorize(
     }
 
     if let Actor::Mcp(connection) = actor {
-        let grants = store.connections(user, workspace_id).await?;
+        let grant = store
+            .active_connection(&connection.id)
+            .await
+            .map_err(|error| match error {
+                Error::Unauthenticated => Error::Forbidden,
+                other => other,
+            })?;
 
-        if !workspace.role.can_edit()
-            || !grants.iter().any(|grant| {
-                grant.id == connection.id && grant.scopes.iter().any(|s| s == scope)
-            })
+        if grant.user.id != *user
+            || !workspace.role.can_edit()
+            || (!grant.account_access && grant.workspace_id != workspace_id)
+            || !grant.scopes.iter().any(|value| value == scope)
         {
             return Err(Error::Forbidden);
         }

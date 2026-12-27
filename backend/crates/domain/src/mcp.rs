@@ -23,6 +23,7 @@ pub fn check_scopes(scopes: &[String]) -> Result<()> {
 pub struct McpConnection {
     pub id: String,
     pub user: User,
+    pub account_access: bool,
     pub workspace_id: String,
     pub name: String,
     pub scopes: Vec<String>,
