@@ -2,6 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { BoardSchema, CollectionViewSchema, ItemSchema, PlacementSchema } from '@/gen/mind/v1/board_pb'
 import { filterItems } from './filters'
+import { movedTabCards } from './group'
 import { newView, planViews } from './views'
 
 const english = (text: string) => text
@@ -144,6 +145,15 @@ test('tabbed frames get valid tabs and keep them when rearranged', async () => {
     }),
   )
   const populated = { ...original, placements: [...first.place, ...cards] }
+  const dragged = [child, ...cards].map((p) => ({ ...p, x: p.x + 120 }))
+  const snapped = movedTabCards(
+    populated,
+    [child],
+    new Map(dragged.map((p) => [p.id, p])),
+  )
+
+  expect(snapped).toEqual(cards)
+
   const refreshed = await planViews(
     populated,
     [group],

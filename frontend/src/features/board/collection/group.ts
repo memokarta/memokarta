@@ -140,7 +140,10 @@ export function movedTabCards(
   for (const original of board.placements) {
     const card = updates?.get(original.id) ?? original
     const panel = panels.get(card.groupId)
-    const old = previous.get(card.groupId)
+    const translated = card !== original && card.groupId === original.groupId
+    const old = translated
+      ? updates?.get(card.groupId) ?? previous.get(card.groupId)
+      : previous.get(card.groupId)
 
     if (!panel || !old) continue
 
