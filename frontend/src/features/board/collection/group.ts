@@ -121,7 +121,7 @@ export async function layoutMembers(
     : layout.map((p) => ({ ...p, x: p.x + left - box.x }))
 }
 
-export function movedTabCards(
+export function movedGroupContents(
   board: Board,
   layout: Iterable<Placement>,
   updates?: ReadonlyMap<string, Placement>,
@@ -129,7 +129,7 @@ export function movedTabCards(
   const panels = new Map<string, Placement>()
 
   for (const place of layout) {
-    if (place.tabs.length) panels.set(place.id, place)
+    if (!place.collectionLayout) panels.set(place.id, place)
   }
 
   if (!panels.size) return []
@@ -154,7 +154,7 @@ export function movedTabCards(
     }
 
     cards.push(
-      panel.width === old.width && panel.height === old.height
+      !panel.tabs.length || (panel.width === old.width && panel.height === old.height)
         ? moved
         : inPanel(
             moved,
@@ -204,12 +204,12 @@ export function filterGroups(board: Board, filters: Filter[]) {
     }
   }
 
-  for (const card of movedTabCards(board, changed.values())) {
+  for (const card of movedGroupContents(board, changed.values())) {
     changed.set(card.id, card)
   }
 
   for (const card of board.placements) {
-    if (card.tabId && hidden.has(card.groupId)) hidden.add(card.id)
+    if (hidden.has(card.groupId)) hidden.add(card.id)
   }
 
   return {

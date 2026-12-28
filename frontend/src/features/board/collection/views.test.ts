@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { BoardSchema, CollectionViewSchema, ItemSchema, PlacementSchema } from '@/gen/mind/v1/board_pb'
 import { filterItems } from './filters'
-import { movedTabCards } from './group'
+import { filterGroups, movedGroupContents } from './group'
 import { newView, planViews } from './views'
 
 const english = (text: string) => text
@@ -146,7 +146,7 @@ test('tabbed frames get valid tabs and keep them when rearranged', async () => {
   )
   const populated = { ...original, placements: [...first.place, ...cards] }
   const dragged = [child, ...cards].map((p) => ({ ...p, x: p.x + 120 }))
-  const snapped = movedTabCards(
+  const snapped = movedGroupContents(
     populated,
     [child],
     new Map(dragged.map((p) => [p.id, p])),
@@ -231,4 +231,21 @@ test('moved items require an existing board reference', async () => {
     local.id,
     linked.id,
   ])
+})
+
+test('frame contents follow their member and disappear with it', () => {
+  const frame = create(PlacementSchema, {
+    id: 'frame',
+    itemId: 'item',
+    groupId: root.id,
+    width: 211,
+    height: 150,
+  })
+  const note = create(PlacementSchema, { id: 'note', groupId: frame.id, x: 10 })
+  const board = { ...original, placements: [root, note, frame] }
+  const filtered = filterGroups(board, [{ group: root.id, ids: new Set() }])
+  const contents = movedGroupContents(board, [{ ...frame, x: 100 }])
+
+  expect(filtered.placements.map((p) => p.id)).toEqual([root.id])
+  expect(contents).toEqual([{ ...note, x: 110 }])
 })

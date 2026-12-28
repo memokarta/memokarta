@@ -11,7 +11,7 @@ import { planViews } from './collection/views'
 import { filterItems } from './collection/filters'
 import {
   filterGroups,
-  movedTabCards,
+  movedGroupContents,
   type Filter,
   type Layout,
 } from './collection/group'
@@ -854,7 +854,7 @@ export function useCanvas(source: Board, actions: Owner) {
         updates,
       )
 
-      const contents = movedTabCards(
+      const contents = movedGroupContents(
         board,
         packed,
         updates,
