@@ -261,7 +261,7 @@ function Surface({
   const compactTools = useViewportStore(state => state.transform[2] < 0.4)
   const multipleGroups = board.placements.filter(p => p.collectionLayout).length > 1
   const viewId = params.get('view')
-  const viewKey = viewId ? locationKey : ''
+  const inspecting = params.has('item')
   const workspaceId = board.workspaceId
   const [viewport] = useState(() =>
     share || frameId || viewId || params.has('fit')
@@ -366,16 +366,19 @@ function Surface({
     return byPlace
   }, [presence.peers])
   const { view } = canvas
-  const lastView = useRef(viewKey)
+  const lastView = useRef({ viewId, locationKey, inspecting })
 
   useEffect(() => {
-    if (viewId && !params.has('item') && viewKey !== lastView.current) {
+    const previous = lastView.current
+    const closing = previous.inspecting && previous.viewId === viewId
+
+    if (viewId && !inspecting && !closing && locationKey !== previous.locationKey) {
       const group = canvas.places.get(viewId)
 
       if (group?.collectionLayout) canvas.fitGroup(group)
     }
 
-    lastView.current = viewKey
+    lastView.current = { viewId, locationKey, inspecting }
   })
 
   const visibleRegion = useVisibleRegion(

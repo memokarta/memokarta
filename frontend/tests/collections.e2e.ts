@@ -495,9 +495,27 @@ test('place independent filtered views, edit defaults and remove only the view',
   await expect(views.filter({hasText:'Studies'}).locator('small')).toHaveText('3')
   await page.reload()
   await expect(named.getByRole('button',{name:'Masonry'})).toHaveAttribute('aria-pressed','true')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await button(page, 'Collection views').click()
   await page.getByRole('menuitem', {name:'After dark'}).click()
   await expect(page).toHaveURL(/\?view=/)
+  const viewport = page.locator('.react-flow__viewport')
+  const transform = () => viewport.evaluate((el) => el.style.transform)
+  const fitted = await transform()
+
+  await page.mouse.move(600, 400)
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.move(660, 420)
+  await page.mouse.up({ button: 'middle' })
+  await expect.poll(transform).not.toBe(fitted)
+
+  const panned = await transform()
+
+  await named.getByRole('button', { name: 'Table' }).click()
+  await button(page, 'Close').click()
+  await expect(page.locator('.item-sheet')).toHaveCount(0)
+  expect(await transform()).toBe(panned)
+
   await named.getByRole('button',{name:'Edit view'}).click()
   await name.fill('Night walks')
   await dialog.getByRole('searchbox').fill('street')
