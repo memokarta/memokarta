@@ -78,6 +78,24 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
     )
     .await?;
 
+    let unattached = app
+        .upload(
+            &actor,
+            &space.id,
+            "unused.jpg",
+            "invalid".into(),
+        )
+        .await?;
+
+    app.discard_uploads(
+        &actor,
+        &space.id,
+        &[asset.id.clone(), unattached.id.clone()],
+    )
+    .await?;
+
+    assert!(app.asset(&actor, &unattached.id).await.is_err());
+
     let url = app
         .create_share(&owner, &space.home, false)
         .await?;

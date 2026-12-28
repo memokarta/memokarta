@@ -42,6 +42,25 @@ pub(crate) async fn upload(
     })))
 }
 
+pub(crate) async fn discard(
+    State(web): State<Web>,
+    session: Option<Extension<Session>>,
+    Path(workspace): Path<String>,
+    Json(ids): Json<Vec<String>>,
+) -> Result<StatusCode, HttpError> {
+    let Extension(session) = session.ok_or(Error::Unauthenticated)?;
+
+    web.app
+        .discard_uploads(
+            &Actor::Human(session.user),
+            &workspace,
+            &ids,
+        )
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
 pub(crate) struct Access {
     share: Option<String>,

@@ -173,15 +173,14 @@ export function Collection({
       if (!uploaded) {
         select(add)
         setAdding(add.length > 0)
+        report(error)
       }
-
-      report(error)
     },
     onSettled: () => cache.invalidateQueries({ queryKey }),
   })
-  const { upload, pending } = useMediaUpload(workspaceId, (add) => {
+  const { upload, pending } = useMediaUpload(workspaceId, async (add) => {
     clear()
-    edit.mutate({ add, remove: [], uploaded: true })
+    await edit.mutateAsync({ add, remove: [], uploaded: true })
   })
   const busy = edit.isPending || pending
 

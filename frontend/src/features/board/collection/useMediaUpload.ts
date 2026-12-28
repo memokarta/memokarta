@@ -10,7 +10,7 @@ export const mediaFiles =
 
 export function useMediaUpload(
   workspaceId: string,
-  add: (items: Item[]) => void,
+  add: (items: Item[]) => Promise<void>,
 ) {
   const t = useText()
   const [pending, setPending] = useState(false)
@@ -39,6 +39,8 @@ export function useMediaUpload(
       return
     }
 
+    const unattached: string[] = []
+
     setPending(true)
 
     try {
@@ -47,6 +49,8 @@ export function useMediaUpload(
       for (const file of batch) {
         const asset = await uploadFile(workspaceId, file)
         const video = asset.type.startsWith('video/')
+
+        unattached.push(asset.id)
 
         if (!video && !asset.type.startsWith('image/')) {
           warn(
@@ -68,10 +72,25 @@ export function useMediaUpload(
         })
       }
 
-      add(entries.map((entry) => create(ItemSchema, entry)))
+      await add(entries.map((entry) => create(ItemSchema, entry)))
+      unattached.length = 0
     } catch (error) {
       report(error)
     } finally {
+      if (unattached.length) {
+        try {
+          const response = await fetch('/files/' + workspaceId + '/discard', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(unattached),
+          })
+
+          if (!response.ok) throw response
+        } catch (error) {
+          report(error)
+        }
+      }
+
       setPending(false)
     }
   }

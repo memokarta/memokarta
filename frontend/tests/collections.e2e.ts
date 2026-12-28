@@ -239,6 +239,27 @@ test('pack, filter and edit native collection placements', async ({
     return canvas.toDataURL().split(',')[1]
   })
 
+  const discarded = page.waitForResponse('**/files/*/discard')
+
+  await page.getByLabel('Media files').setInputFiles([
+    { name: 'good.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') },
+    { name: 'bad.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('invalid') },
+  ])
+
+  const cleanup = await discarded
+  const uploads = cleanup.request().postDataJSON()
+
+  expect(cleanup.status()).toBe(204)
+  expect(uploads).toHaveLength(2)
+
+  for (const id of uploads) {
+    const url = new URL('/files/' + id + '/content', page.url())
+
+    expect((await page.request.get(url.href)).status()).toBe(404)
+  }
+
+  await expect(tiles).toHaveCount(10)
+
   const transfer = await page.evaluateHandle(encoded => {
     const data = new DataTransfer()
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
