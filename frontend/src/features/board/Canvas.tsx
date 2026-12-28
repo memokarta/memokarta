@@ -34,7 +34,7 @@ import {
   type AutoPort,
   type Port,
 } from './blocks'
-import { boardFit, bounds, contains, defaultLayer } from './model'
+import { boardFit, bounds, defaultLayer } from './model'
 import { useCardNodes } from './useCardNodes'
 import { useCanvas, type CanvasNode } from './useCanvas'
 import { UploadTile } from './UploadTile'
@@ -556,7 +556,7 @@ function Surface({
 
         if (!editable) return
         if (event.dataTransfer.files.length) {
-          const group = view.placements.find(p => p.collectionLayout && contains(p, point))
+          const { collection: group } = canvas.dropTargets(point)
           const drop = group && canvas.collectionDrops.current.get(group.id)
 
           if (drop) drop(event.dataTransfer.files)

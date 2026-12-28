@@ -574,68 +574,94 @@ test('drag an ordinary collection out of a tab', async ({ page }) => {
   await expect(card).toBeVisible()
 })
 
-test('drop a collection member into a sibling tabbed frame', async ({ page }) => {
-  await login(page)
-  await newSpace(page)
+for (const kind of ['tab_view', 'frame']) {
+  test(`drop a collection member into a sibling ${kind}`, async ({ page }) => {
+    await login(page)
+    await newSpace(page)
 
-  const boardId = new URL(page.url()).pathname.split('/').pop()
-  const panel = randomUUID()
-  const note = randomUUID()
-  const collection = randomUUID()
+    const boardId = new URL(page.url()).pathname.split('/').pop()
+    const panel = randomUUID()
+    const note = randomUUID()
+    const collection = randomUUID()
 
-  await rpc(
-    page,
-    'BoardService/ApplyChanges',
-    {
-      boardId,
-      operationId: randomUUID(),
-      create: [
-        { id: panel, kind: 'tab_view', content: { title: 'Panel' } },
-        { id: note, kind: 'note', content: { title: 'Member' } },
-        {
-          id: collection,
-          kind: 'collection',
-          content: { title: 'References' },
-          collectionItemIds: [panel, note],
-        },
-      ],
-      place: [panel, note, collection].map((itemId, index) => ({
-        id: itemId === collection ? 'ffffffff-ffff-4fff-bfff-ffffffffffff' : randomUUID(),
-        itemId,
-        width: 280,
-        height: 190,
-        x: 100 + index * 340,
-        y: 120,
-        tabs: itemId === panel ? [{ id: 'one', label: 'First' }] : [],
-      })),
-    },
-  )
-  await button(page, 'Arrange as cloud').click()
+    await rpc(
+      page,
+      'BoardService/ApplyChanges',
+      {
+        boardId,
+        operationId: randomUUID(),
+        create: [
+          { id: panel, kind, content: { title: 'Panel' } },
+          { id: note, kind: 'note', content: { title: 'Member' } },
+          {
+            id: collection,
+            kind: 'collection',
+            content: { title: 'References' },
+            collectionItemIds: [panel, note],
+          },
+        ],
+        place: [panel, note, collection].map((itemId, index) => ({
+          id: itemId === collection ? 'ffffffff-ffff-4fff-bfff-ffffffffffff' : randomUUID(),
+          itemId,
+          width: 280,
+          height: 190,
+          x: 100 + index * 340,
+          y: 120,
+          tabs: kind === 'tab_view' && itemId === panel ? [{ id: 'one', label: 'First' }] : [],
+        })),
+      },
+    )
+    await button(page, 'Arrange as cloud').click()
 
-  const area = page.locator('[data-member] [role="tabpanel"]')
-  const card = page.locator('.kind-note[data-member]')
+    const frame = page.locator('.kind-' + kind + '[data-member]')
+    const area = kind === 'tab_view' ? frame.getByRole('tabpanel') : frame
+    const card = page.locator('.kind-note[data-member]')
 
-  await expect(area).toBeInViewport()
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await button(page, 'Fit collection').click()
+    await expect(area).toBeInViewport()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await button(page, 'Fit collection').click()
 
-  await page.locator('[data-member] [role="tab"]').click()
+    if (kind === 'tab_view') await frame.getByRole('tab').click()
 
-  const rect = (await area.boundingBox())!
-  const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+    const rect = (await area.boundingBox())!
+    const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
 
-  await card.hover()
-  await page.mouse.down()
-  await page.mouse.move(
-    rect.x + rect.width / 2,
-    rect.y + rect.height / 2,
-    { steps: 10 },
-  )
-  await page.mouse.up()
+    await card.hover()
+    await page.mouse.down()
+    await page.mouse.move(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2,
+      { steps: 10 },
+    )
+    await page.mouse.up()
 
-  expect((await moved).ok()).toBe(true)
-  await expect(card).toHaveAttribute('id', /^panel-card-/)
-})
+    expect((await moved).ok()).toBe(true)
+    const parentId = await frame.evaluate(
+      (el) => el.closest('.react-flow__node')!.getAttribute('data-id')!,
+    )
+
+    await expect(card).toHaveAttribute('data-member', parentId)
+
+    const files = await page.evaluateHandle(() => {
+      const data = new DataTransfer()
+
+      data.items.add(new File(['sample'], 'document.pdf', { type: 'application/pdf' }))
+
+      return data
+    })
+
+    await expect(area).toBeInViewport()
+
+    const box = (await area.boundingBox())!
+
+    await area.dispatchEvent('drop', {
+      dataTransfer: files,
+      clientX: box.x + box.width / 2,
+      clientY: box.y + box.height / 2,
+    })
+    await expect(page.locator('.kind-file')).toHaveAttribute('data-member', parentId)
+  })
+}
 
 test('undo and redo a drop together with collection membership', async ({ page }) => {
   await login(page)

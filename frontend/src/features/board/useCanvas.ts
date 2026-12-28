@@ -349,19 +349,41 @@ export function useCanvas(source: Board, actions: Owner) {
     commit({ place }, () => switchTab(parent.id, tabId))
   }
 
-  function groupAt(place: XYPosition & { width: number; height: number }) {
-    const point = { x: place.x + place.width / 2, y: place.y + place.height / 2 }
-    const shown = panelAt(panels, place) ?? view.placements.find((placement) => {
-      const kind = items.get(placement.itemId)?.kind
+  function dropTargets(point: XYPosition) {
+    const panel = panelAt(panels, { ...point, width: 0, height: 0 })
 
-      return (
-        (kind === 'column' || kind === 'frame') && contains(placement, point)
-      )
+    if (panel) return { group: panel }
+
+    const collection = view.placements.find(
+      (p) => p.collectionLayout && contains(p, point),
+    )
+    let group: Placement | undefined
+
+    for (const place of view.placements) {
+      const kind = items.get(place.itemId)?.kind
+
+      if (kind !== 'frame' && kind !== 'column') continue
+      if (!contains(place, point)) continue
+      if (collection && place.groupId === collection.id) return { group: place }
+
+      group ??= place
+    }
+
+    return { group, collection }
+  }
+
+  function groupAt(
+    place: XYPosition & { width: number; height: number },
+    temporary = false,
+  ) {
+    const { group: shown } = dropTargets({
+      x: place.x + place.width / 2,
+      y: place.y + place.height / 2,
     })
 
     if (!shown) return { ...place, groupId: '', tabId: '' }
 
-    const parent = places.get(shown.id)!
+    const parent = temporary ? shown : places.get(shown.id)!
     const positioned = {
       ...place,
       x: place.x + parent.x - shown.x,
@@ -938,9 +960,7 @@ export function useCanvas(source: Board, actions: Owner) {
       const item = items.get(original.itemId)
       const kind = item?.kind
       const center = { x: x + moved.width / 2, y: y + moved.height / 2 }
-      const target = panelAt(panels, moved)
-        ? undefined
-        : view.placements.find((p) => p.collectionLayout && contains(p, center))
+      const { collection: target } = dropTargets(center)
       const canGroup = !isContainerKind(kind) && !original.collectionLayout
 
       if (
@@ -1315,6 +1335,7 @@ export function useCanvas(source: Board, actions: Owner) {
     arrangeCollection,
     projected,
     collectionDrops,
+    dropTargets,
     fitGroup,
     setFilters,
     items,
