@@ -169,6 +169,17 @@ export function useCanvas(source: Board, actions: Owner) {
     () => new Map(board.placements.map((place) => [place.id, place])),
     [board.placements],
   )
+  const projected = useMemo(() => {
+    const changed = new Map<string, Placement>()
+
+    if (filters.length) {
+      for (const place of view.placements) {
+        if (place !== places.get(place.id)) changed.set(place.id, place)
+      }
+    }
+
+    return changed
+  }, [places, view, filters])
   const editable = board.canEdit
   const canCollect =
     selected.length > 0 &&
@@ -857,7 +868,12 @@ export function useCanvas(source: Board, actions: Owner) {
 
       if (!original) continue
 
-      const { x, y } = node.position
+      const shown = projected.get(node.id) ?? original
+
+      if (shown !== original && !original.collectionLayout) continue
+
+      const x = original.x + (node.position.x - shown.x)
+      const y = original.y + (node.position.y - shown.y)
       const moved = { ...original, x, y }
       const item = items.get(original.itemId)
       const kind = item?.kind
@@ -909,6 +925,20 @@ export function useCanvas(source: Board, actions: Owner) {
     // Keep the drop target through the render before the mutation cache
     // publishes the optimistic board. Never animate back to the old slot.
     const target = Object.fromEntries(updates)
+
+    for (const [id, shown] of projected) {
+      const moved = updates.get(id)
+
+      if (!moved) continue
+
+      const original = places.get(id)!
+
+      target[id] = {
+        ...shown,
+        x: shown.x + moved.x - original.x,
+        y: shown.y + moved.y - original.y,
+      }
+    }
 
     setLanding(target)
     commit({ place: [...updates.values()] }, () => {
@@ -1011,7 +1041,7 @@ export function useCanvas(source: Board, actions: Owner) {
       })
     }
 
-    for (const panel of board.placements) {
+    for (const panel of view.placements) {
       if (!panel.tabs.length && !panel.collectionLayout) continue
 
       const delta = patch[panel.id]
@@ -1211,6 +1241,7 @@ export function useCanvas(source: Board, actions: Owner) {
 
   return {
     arrangeCollection,
+    projected,
     collectionDrops,
     fitGroup,
     setFilters,

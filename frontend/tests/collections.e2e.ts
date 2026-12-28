@@ -179,6 +179,46 @@ test('pack, filter and edit native collection placements', async ({
   await search.fill('3 corridor')
   await expect(tiles).toHaveCount(1)
   expect((await saved()).board.placements).toEqual(original)
+
+  const grip = page.locator('.collection-grip')
+  const bounds = (await grip.boundingBox())!
+  const position = () =>
+    grip.evaluate((element) => {
+      const node = element.closest('.react-flow__node')!
+      const matrix = new DOMMatrix(getComputedStyle(node).transform)
+
+      return { x: matrix.e, y: matrix.f }
+    })
+  const start = await position()
+  const left = Math.round(bounds.x + bounds.width * 0.1)
+  const top = Math.round(bounds.y + bounds.height / 2)
+  const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+
+  await page.mouse.move(left, top)
+  await page.mouse.down()
+  await page.mouse.move(
+    left + 40,
+    top,
+    { steps: 8 },
+  )
+
+  const end = await position()
+
+  expect(end.x).toBeGreaterThan(start.x)
+  await page.mouse.up()
+  expect((await moved).ok()).toBe(true)
+
+  const translated = (await saved()).board.placements
+
+  for (const prior of original) {
+    if (!prior.collectionLayout && !prior.groupId) continue
+
+    const current = translated.find((p: { id: string }) => p.id === prior.id)
+
+    expect(current.x - prior.x).toBeCloseTo(end.x - start.x, 1)
+    expect(current.y - prior.y).toBeCloseTo(end.y - start.y, 1)
+  }
+
   await button(page, 'Masonry').click()
   await expect(button(page, 'Masonry')).toHaveAttribute('aria-pressed', 'true')
   await expect(tiles).toHaveCount(1)
