@@ -199,6 +199,30 @@ describe('selection helpers', () => {
     ).toEqual(['p1', 'p2', 'p3'])
   })
 
+  it('aligns the entire collection including nested tab cards', () => {
+    const group = create(PlacementSchema, {
+      id: 'group',
+      collectionLayout: 'cloud',
+      x: 200,
+    })
+    const panel = create(PlacementSchema, {
+      id: 'panel',
+      itemId: 'tabs',
+      groupId: group.id,
+      x: 224,
+    })
+    const child = create(PlacementSchema, { groupId: panel.id, x: 240 })
+    const anchor = create(PlacementSchema, { id: 'anchor', x: 0 })
+    const moved = alignPlacements(
+      [anchor, group],
+      [anchor, group, panel, child],
+      new Map([['tabs', makeItem('tabs', 'tab_view')]]),
+      'left',
+    )
+
+    expect(moved.map((p) => p.x)).toEqual([0, 24, 40])
+  })
+
   it('duplicates the saved view layout and keeps collection references', () => {
     const group = create(PlacementSchema, {
       id: 'group',

@@ -222,11 +222,11 @@ function withMovedChildren(
     updates.set(next.id, next)
   }
 
-  for (const [id, next] of [...updates]) {
+  for (const [id, next] of updates) {
     const before = byId.get(id)!
     const kind = items.get(before.itemId)?.kind
 
-    if (!isContainerKind(kind)) continue
+    if (!before.collectionLayout && !isContainerKind(kind)) continue
 
     const dx = next.x - before.x
     const dy = next.y - before.y
