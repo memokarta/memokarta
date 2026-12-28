@@ -241,6 +241,7 @@ export function useCanvas(source: Board, actions: Owner) {
         source,
         groups,
         result.items,
+        t,
         group.id,
       )
 

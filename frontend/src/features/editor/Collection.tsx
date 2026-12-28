@@ -149,7 +149,12 @@ export function Collection({
 
       try {
         const { items } = await boardApi.getCollection({ id: item.id })
-        const change = await planViews(board, groups, items)
+        const change = await planViews(
+          board,
+          groups,
+          items,
+          t,
+        )
 
         if (!change.place.length) return
 
@@ -353,6 +358,7 @@ export function Collection({
           board,
           [view],
           entries,
+          t,
           view.id,
         )
 

@@ -4,6 +4,7 @@ import { BoardSchema, CollectionViewSchema, ItemSchema, PlacementSchema } from '
 import { filterItems } from './filters'
 import { newView, planViews } from './views'
 
+const english = (text: string) => text
 const items = ['Garden', 'Alley', 'Park'].map((title, index) =>
   create(ItemSchema, {
     id: title,
@@ -48,6 +49,7 @@ test('a view places references, keeps stable IDs and updates only its members', 
     original,
     [view],
     items,
+    english,
   )
   const [group, ...cards] = first.place
   const board = { ...original, placements: [root, ...first.place] }
@@ -60,11 +62,13 @@ test('a view places references, keeps stable IDs and updates only its members', 
     board,
     [group],
     items,
+    english,
   )
   const changed = await planViews(
     board,
     [group],
     items.slice(1),
+    english,
   )
 
   expect(same).toEqual({place: [], remove: []})
@@ -75,6 +79,7 @@ test('a view places references, keeps stable IDs and updates only its members', 
     board,
     [{ ...group, collectionView: { ...group.collectionView!, name: 'Night' } }],
     items,
+    english,
     group.id,
   )
 
@@ -87,11 +92,13 @@ test('a drop only forces layout in the destination view', async () => {
     original,
     [view],
     items,
+    english,
   )
   const destination = await planViews(
     original,
     [root],
     items,
+    english,
   )
   const board = {
     ...original,
@@ -101,6 +108,7 @@ test('a drop only forces layout in the destination view', async () => {
     board,
     [destination.place[0], sibling.place[0]],
     items,
+    english,
     root.id,
   )
 
@@ -108,4 +116,27 @@ test('a drop only forces layout in the destination view', async () => {
     destination.place.map((p) => p.id),
   )
   expect(change.remove).toEqual([])
+})
+
+test('tabbed frames get valid tabs and keep them when rearranged', async () => {
+  const panel = create(ItemSchema, { id: 'panel', kind: 'tab_view' })
+  const first = await planViews(
+    original,
+    [root],
+    [panel],
+    english,
+  )
+  const [group, child] = first.place
+
+  expect(child.tabs.map((tab) => tab.label)).toEqual(['Tab 1', 'Tab 2'])
+
+  const next = await planViews(
+    { ...original, placements: first.place },
+    [{ ...group, collectionLayout: 'masonry' }],
+    [panel],
+    english,
+    group.id,
+  )
+
+  expect(next.place[1].tabs).toEqual(child.tabs)
 })

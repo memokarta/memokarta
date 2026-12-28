@@ -1,3 +1,4 @@
+import type { Translate } from '@/lib/locale'
 import { create } from '@bufbuild/protobuf'
 import {
   PlacementSchema,
@@ -26,6 +27,7 @@ export async function planViews(
   board: Board,
   groups: Placement[],
   items: Item[],
+  t: Translate,
   forceGroupId?: string,
 ) {
   const place: Placement[] = []
@@ -58,6 +60,7 @@ export async function planViews(
       group,
       working,
       matches.slice().reverse(),
+      t,
     )
 
     place.push(...layout)

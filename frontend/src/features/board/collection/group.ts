@@ -1,3 +1,4 @@
+import type { Translate } from '@/lib/locale'
 import { create } from '@bufbuild/protobuf'
 import {
   PlacementSchema,
@@ -6,6 +7,7 @@ import {
   type Placement,
 } from '@/gen/mind/v1/board_pb'
 import { fileUrl } from '@/lib/api'
+import { initialTabs } from '../tabView'
 import { measureImage } from '../imageSize'
 import { gap, inset, pack, stride } from './layout'
 
@@ -59,7 +61,7 @@ export async function layoutMembers(
   group: Placement,
   board: Board,
   entries: Item[],
-  mode = group.collectionLayout,
+  t: Translate,
 ) {
   const existing = new Map(
     board.placements
@@ -85,13 +87,14 @@ export async function layoutMembers(
       return create(PlacementSchema, {
         id: current?.id ?? crypto.randomUUID(),
         itemId: item.id,
+        tabs: item.kind === 'tab_view' ? placed?.tabs ?? initialTabs(t) : [],
         width,
         height: Math.max(40, Math.round(width * ratio)),
       })
     }),
   )
 
-  const layout = arrangeGroup(group, children, mode)
+  const layout = arrangeGroup(group, children)
   const [box] = layout
   const nearby = board.placements.filter(
     (p) =>
