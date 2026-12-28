@@ -521,7 +521,7 @@ export const Card = memo(function Card({
   const { item, place, editable } = data
   const [fresh] = useState(() => item.version === 0)
   const display = data.editing ? undefined : displayOf(item)
-  const showControls = selected && editable && !data.editing && !data.projected
+  const showControls = selected && editable && !data.editing
   const onResizeEnd = useCallback<OnResizeEnd>(
     (_, rect) => data.resize({ ...place, ...rect }),
     [data, place],
@@ -529,7 +529,7 @@ export const Card = memo(function Card({
 
   return (
     <>
-      {showControls && (place.autoHeight ? (
+      {showControls && !data.projected && (place.autoHeight ? (
         (['left', 'right'] as const).map((position) => (
           <NodeResizeControl
             key={position}
