@@ -21,6 +21,20 @@ export function newView(board: Board, itemId: string, source?: Placement) {
   })
 }
 
+// Existing board references can survive a workspace transfer. New placements
+// must belong to this board's workspace.
+export function placeableItems(board: Board, items: Item[]) {
+  const placed = new Set(board.placements.map((p) => p.itemId))
+
+  return items.filter(
+    (item) =>
+      item.id !== board.board?.id &&
+      (!item.workspaceId ||
+        item.workspaceId === board.workspaceId ||
+        placed.has(item.id)),
+  )
+}
+
 // Build changes from the full board. Transient filters must never remove
 // placements in another view, even when both refer to the same item.
 export async function planViews(
@@ -32,7 +46,7 @@ export async function planViews(
 ) {
   const place: Placement[] = []
   const remove: string[] = []
-  const candidates = items.filter((item) => item.id !== board.board?.id)
+  const candidates = placeableItems(board, items)
   let working = board
 
   for (const group of groups) {

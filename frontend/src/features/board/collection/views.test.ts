@@ -180,3 +180,22 @@ test('a tag match on the host board cannot create a self-reference', async () =>
 
   expect(change.place.map((p) => p.itemId)).toEqual([root.itemId, other.id])
 })
+
+test('moved items require an existing board reference', async () => {
+  const moved = { ...items[0], workspaceId: 'other' }
+  const linked = { ...items[1], workspaceId: 'other' }
+  const local = { ...items[2], workspaceId: 'here' }
+  const reference = create(PlacementSchema, { id: 'existing', itemId: linked.id })
+  const change = await planViews(
+    { ...original, workspaceId: 'here', placements: [root, reference] },
+    [root],
+    [moved, linked, local],
+    english,
+  )
+
+  expect(change.place.map((p) => p.itemId)).toEqual([
+    root.itemId,
+    local.id,
+    linked.id,
+  ])
+})

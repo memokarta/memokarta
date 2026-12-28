@@ -20,7 +20,7 @@ import { FilterOptions } from '../board/collection/FilterOptions'
 import { emptyFilters, filterItems } from '../board/collection/filters'
 import { useSearchParams } from 'react-router'
 import { ViewEditor } from '../board/collection/ViewEditor'
-import { newView, planViews } from '../board/collection/views'
+import { newView, placeableItems, planViews } from '../board/collection/views'
 import { useApplyChanges } from '../board/useChanges'
 import { mediaFiles, useMediaUpload } from '../board/collection/useMediaUpload'
 import { QueryPlaceholder, Shimmer } from '@/components/Shimmer'
@@ -201,9 +201,10 @@ export function Collection({
       }) ?? [],
     [data, cardMap],
   )
+  const board = canvas?.board ?? cache.getQueryData<Board>(['board', boardId])
   const placeable = useMemo(
-    () => entries.filter((entry) => entry.id !== boardId),
-    [entries, boardId],
+    () => board ? placeableItems(board, entries) : [],
+    [entries, board],
   )
   const items = useMemo(
     () => filterItems(visual ? placeable : entries, preset),

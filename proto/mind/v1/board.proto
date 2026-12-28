@@ -99,6 +99,7 @@ message Item {
   CardMaster master = 14;
   uint32 note_count = 16;
   uint32 open_actions = 17;
+  string workspace_id = 18;
   reserved 15;
   reserved "has_diff";
 }

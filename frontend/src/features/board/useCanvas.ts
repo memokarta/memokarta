@@ -1264,6 +1264,7 @@ export function useCanvas(source: Board, actions: Owner) {
     canCollect,
     collect,
     update,
+    board,
     view,
     heights,
     tabs,

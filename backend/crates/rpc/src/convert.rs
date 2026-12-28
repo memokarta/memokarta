@@ -246,6 +246,11 @@ impl From<d::CollectionPreview> for CollectionPreview {
 
 pub(crate) fn item(value: d::Item, user: &str) -> Item {
     Item {
+        workspace_id: if user.is_empty() {
+            String::new()
+        } else {
+            value.workspace_id
+        },
         note_count: value.note_count,
         open_actions: value.open_actions,
         master: value
