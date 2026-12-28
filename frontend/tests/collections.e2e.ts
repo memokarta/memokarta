@@ -445,3 +445,46 @@ test('place independent filtered views, edit defaults and remove only the view',
   await button(page,'Undo').click()
   await expect(views).toHaveCount(2)
 })
+
+test('drag an ordinary collection out of a tab', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+  await button(page, 'More tools').click()
+  await page.getByRole('menuitem', { name: 'Tabbed frame' }).click()
+
+  const area = page.getByRole('tabpanel', { name: 'Tab 1' })
+  const rect = (await area.boundingBox())!
+
+  await button(page, 'More tools').click()
+  await page.getByRole('menuitem', { name: 'Collection', exact: true }).hover()
+  await page.mouse.down()
+  await page.mouse.move(
+    rect.x + rect.width / 2,
+    rect.y + rect.height / 2,
+    { steps: 8 },
+  )
+  await page.mouse.up()
+
+  const card = page.locator('.kind-collection')
+  const second = page.getByRole('tab', { name: 'Tab 2' })
+
+  await expect(card).toBeVisible()
+  await second.click()
+  await expect(card).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Tab 1' }).click()
+
+  const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+
+  await card.hover()
+  await page.mouse.down()
+  await page.mouse.move(
+    158,
+    368,
+    { steps: 9 },
+  )
+  await page.mouse.up()
+
+  expect((await moved).ok()).toBe(true)
+  await second.click()
+  await expect(card).toBeVisible()
+})
