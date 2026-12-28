@@ -582,7 +582,7 @@ test('drop a collection member into a sibling tabbed frame', async ({ page }) =>
         },
       ],
       place: [panel, note, collection].map((itemId, index) => ({
-        id: randomUUID(),
+        id: itemId === collection ? 'ffffffff-ffff-4fff-bfff-ffffffffffff' : randomUUID(),
         itemId,
         width: 280,
         height: 190,
@@ -600,6 +600,8 @@ test('drop a collection member into a sibling tabbed frame', async ({ page }) =>
   await expect(area).toBeInViewport()
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await button(page, 'Fit collection').click()
+
+  await page.locator('[data-member] [role="tab"]').click()
 
   const rect = (await area.boundingBox())!
   const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')

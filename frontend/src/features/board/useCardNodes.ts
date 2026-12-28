@@ -26,6 +26,7 @@ type View = {
   share?: string
   motion?: string
   projected: boolean
+  zIndex: number
   hidden?: boolean
   delta?: Partial<Placement>
 }
@@ -84,6 +85,7 @@ function nodeFactory(current: () => Actions) {
       sameData &&
       sameSize &&
       previous.className === className &&
+      previous.zIndex === view.zIndex &&
       previous.selected === selected &&
       Boolean(previous.hidden) === hidden &&
       previous.position.x === x &&
@@ -126,9 +128,7 @@ function nodeFactory(current: () => Actions) {
             cover?.ports ?? view.ports,
             view.autoPorts,
           ),
-      // Imported placements can omit their layer. A frame should never win
-      // hit testing over its contents just because its UUID sorts last.
-      zIndex: place.collectionLayout ? -1 : place.layer || defaultLayer(item.kind),
+      zIndex: view.zIndex,
       ariaLabel: item.content?.title || item.kind,
       selected,
       hidden,
@@ -237,7 +237,21 @@ export function useCardNodes({
       const width = delta?.width ?? place.width
       const height = delta?.height ?? place.height
       const isEditing = editable && editing === place.id
-      const managed = places.get(place.groupId)?.collectionLayout
+      const parent = places.get(place.groupId)
+      const managed = parent?.collectionLayout
+      const outer = parent && places.get(parent.groupId)
+      const layer = place.layer || defaultLayer(item.kind)
+      // Keep the grip below its members, including frames with a negative layer.
+      let zIndex = layer
+
+      if (place.collectionLayout) {
+        zIndex = parent ? 0 : -2
+      } else if (managed) {
+        zIndex = Math.max(layer, outer ? 1 : -1)
+      } else if (outer?.collectionLayout) {
+        zIndex = Math.max(layer, outer.groupId ? 2 : 0)
+      }
+
       const motion = !managed ? undefined
         : tracking[place.groupId] ? 'following-group'
         : tracking[place.id] ? 'following-pointer'
@@ -258,6 +272,7 @@ export function useCardNodes({
           editable,
           share,
           motion,
+          zIndex,
           projected: canvas.projected.has(place.id),
           preview: canvas.view.previews[item.assetId],
           selected: active.has(place.id),
