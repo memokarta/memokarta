@@ -139,8 +139,8 @@ export function useCanvas(source: Board, actions: Owner) {
     [board, tabs, filters],
   )
   const panels = useMemo(
-    () => board.placements.filter((place) => place.tabs.length),
-    [board.placements],
+    () => view.placements.filter((place) => place.tabs.length),
+    [view.placements],
   )
   const members = useMemo(() => {
     const groups = new Map<string, string>()
@@ -343,11 +343,17 @@ export function useCanvas(source: Board, actions: Owner) {
   }
 
   function groupAt(place: XYPosition & { width: number; height: number }) {
-    const panel = panelAt(panels, place)
+    const shown = panelAt(panels, place)
 
-    if (panel) {
+    if (shown) {
+      const panel = places.get(shown.id)!
+
       return inPanel(
-        place,
+        {
+          ...place,
+          x: place.x + panel.x - shown.x,
+          y: place.y + panel.y - shown.y,
+        },
         panel,
         selectedTab(panel, tabs),
       )
@@ -880,9 +886,9 @@ export function useCanvas(source: Board, actions: Owner) {
       const item = items.get(original.itemId)
       const kind = item?.kind
       const center = { x: x + moved.width / 2, y: y + moved.height / 2 }
-      const target = view.placements.find(p =>
-        p.collectionLayout && contains(p, center),
-      )
+      const target = panelAt(panels, moved)
+        ? undefined
+        : view.placements.find((p) => p.collectionLayout && contains(p, center))
       const canGroup = !isContainerKind(kind) && !original.collectionLayout
 
       if (
