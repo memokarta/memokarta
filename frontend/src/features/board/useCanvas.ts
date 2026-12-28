@@ -349,24 +349,8 @@ export function useCanvas(source: Board, actions: Owner) {
   }
 
   function groupAt(place: XYPosition & { width: number; height: number }) {
-    const shown = panelAt(panels, place)
-
-    if (shown) {
-      const panel = places.get(shown.id)!
-
-      return inPanel(
-        {
-          ...place,
-          x: place.x + panel.x - shown.x,
-          y: place.y + panel.y - shown.y,
-        },
-        panel,
-        selectedTab(panel, tabs),
-      )
-    }
-
     const point = { x: place.x + place.width / 2, y: place.y + place.height / 2 }
-    const group = view.placements.find((placement) => {
+    const shown = panelAt(panels, place) ?? view.placements.find((placement) => {
       const kind = items.get(placement.itemId)?.kind
 
       return (
@@ -374,7 +358,24 @@ export function useCanvas(source: Board, actions: Owner) {
       )
     })
 
-    return { ...place, groupId: group?.id ?? '', tabId: '' }
+    if (!shown) return { ...place, groupId: '', tabId: '' }
+
+    const parent = places.get(shown.id)!
+    const positioned = {
+      ...place,
+      x: place.x + parent.x - shown.x,
+      y: place.y + parent.y - shown.y,
+    }
+
+    if (!parent.tabs.length) {
+      return { ...positioned, groupId: parent.id, tabId: '' }
+    }
+
+    return inPanel(
+      positioned,
+      parent,
+      selectedTab(parent, tabs),
+    )
   }
 
   const uploads = useUploads({
