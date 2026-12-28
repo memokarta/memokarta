@@ -881,11 +881,12 @@ export function useCanvas(source: Board, actions: Owner) {
     if (!editable || !nodes.length) return
 
     const updates = new Map<string, Placement>()
+    const dragged = new Set(nodes.map((node) => node.id))
 
     for (const node of nodes) {
       const original = places.get(node.id)
 
-      if (!original) continue
+      if (!original || dragged.has(original.groupId)) continue
 
       const shown = projected.get(node.id) ?? original
 
