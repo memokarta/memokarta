@@ -96,10 +96,12 @@ export async function layoutMembers(
 
   const layout = arrangeGroup(group, children)
   const [box] = layout
+  const members = new Set([...existing.values()].map((p) => p.id))
   const nearby = board.placements.filter(
     (p) =>
       p.id !== group.id &&
       p.groupId !== group.id &&
+      !members.has(p.groupId) &&
       p.y < box.y + box.height + 48 &&
       p.y + p.height + 48 > box.y,
   )

@@ -141,8 +141,19 @@ test('tabbed frames get valid tabs and keep them when rearranged', async () => {
       height: 40,
     }),
   )
+  const populated = { ...original, placements: [...first.place, ...cards] }
+  const refreshed = await planViews(
+    populated,
+    [group],
+    [panel],
+    english,
+    group.id,
+  )
+
+  expect(refreshed.place[0].x).toBe(group.x)
+
   const next = await planViews(
-    { ...original, placements: [...first.place, ...cards] },
+    populated,
     [{ ...group, x: 1200, collectionLayout: 'masonry' }],
     [panel],
     english,

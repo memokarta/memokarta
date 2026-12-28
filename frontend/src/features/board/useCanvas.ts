@@ -904,8 +904,12 @@ export function useCanvas(source: Board, actions: Owner) {
         return
       }
 
+      const parent = places.get(original.groupId)
+
       if (canGroup && target?.id !== original.groupId) {
         Object.assign(moved, groupAt(moved))
+      } else if (parent?.collectionLayout && !contains(parent, center)) {
+        moved.groupId = ''
       }
 
       updates.set(node.id, moved)
