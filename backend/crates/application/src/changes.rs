@@ -152,6 +152,15 @@ pub(crate) async fn create(
             return Err(Error::Forbidden);
         }
 
+        if new.kind == "file" && asset.media_type.starts_with("video/") {
+            new.content.properties.insert(
+                "mediaType".into(),
+                asset.media_type.clone(),
+            );
+            new.content
+                .validate_at(&new.kind, &content_prefix)?;
+        }
+
         if new.kind == "image" && !asset.media_type.starts_with("image/") {
             return Err(Error::validation(format!(
                 "{prefix}.asset_id: expected an image asset, got media type {:?}",

@@ -163,17 +163,12 @@ impl App {
                 return Err(Error::Forbidden);
             }
 
-            let mut content = Content {
+            let content = Content {
                 title: asset.name,
                 color: "paper".into(),
                 ..Default::default()
             };
             let kind = if asset.media_type.starts_with("video/") {
-                content.properties.insert(
-                    "mediaType".into(),
-                    asset.media_type,
-                );
-
                 "file"
             } else if asset.media_type.starts_with("image/") {
                 "image"

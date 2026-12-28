@@ -20,8 +20,7 @@ export function mediaKind(item: Item) {
 
   if (
     item.kind === 'file' &&
-    (item.content!.properties.mediaType?.startsWith('video/') ||
-      /\.(mp4|webm|m4v)$/i.test(item.content!.title))
+    item.content!.properties.mediaType?.startsWith('video/')
   )
     return 'video'
 

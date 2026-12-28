@@ -130,7 +130,12 @@ export function useUploads({
         const entry = makeCard(
           kind,
           point,
-          { title: asset.name },
+          {
+            title: asset.name,
+            properties: asset.type.startsWith('video/')
+              ? { mediaType: asset.type }
+              : undefined,
+          },
           asset.id,
           size,
         )

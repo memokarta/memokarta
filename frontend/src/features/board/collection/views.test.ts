@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { expect, test } from 'vitest'
 import { BoardSchema, CollectionViewSchema, ItemSchema, PlacementSchema } from '@/gen/mind/v1/board_pb'
 import { filterItems } from './filters'
-import { filterGroups, movedGroupContents } from './group'
+import { filterGroups, mediaKind, movedGroupContents } from './group'
 import { newView, planViews } from './views'
 
 const english = (text: string) => text
@@ -261,4 +261,18 @@ test('arranging inside a frame ignores its own parent as an obstacle', async () 
   )
 
   expect(change.place[0]).toMatchObject({ x: root.x, groupId: parent.id })
+})
+
+test('video classification follows the asset type across title edits', () => {
+  const clip = create(ItemSchema, {
+    kind: 'file',
+    content: { title: 'Demo', properties: { mediaType: 'video/webm' } },
+  })
+  const file = create(ItemSchema, {
+    kind: 'file',
+    content: { title: 'Demo.webm' },
+  })
+
+  expect(mediaKind(clip)).toBe('video')
+  expect(mediaKind(file)).toBe('card')
 })
