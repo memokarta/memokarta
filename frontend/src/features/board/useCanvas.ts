@@ -849,7 +849,13 @@ export function useCanvas(source: Board, actions: Owner) {
         updates,
       )
 
-      for (const card of movedTabCards(board, packed)) {
+      const contents = movedTabCards(
+        board,
+        packed,
+        updates,
+      )
+
+      for (const card of contents) {
         updates.set(card.id, card)
       }
 

@@ -128,6 +128,8 @@ test('tabbed frames get valid tabs and keep them when rearranged', async () => {
   )
   const [group, child] = first.place
 
+  expect(child.width).toBeGreaterThanOrEqual(240)
+  expect(child.height).toBeGreaterThanOrEqual(132)
   expect(child.tabs.map((tab) => tab.label)).toEqual(['Tab 1', 'Tab 2'])
 
   const cards = child.tabs.map((tab) =>

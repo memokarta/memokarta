@@ -552,3 +552,64 @@ test('drag an ordinary collection out of a tab', async ({ page }) => {
   await second.click()
   await expect(card).toBeVisible()
 })
+
+test('drop a collection member into a sibling tabbed frame', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()
+  const panel = randomUUID()
+  const note = randomUUID()
+  const collection = randomUUID()
+
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: [
+        { id: panel, kind: 'tab_view', content: { title: 'Panel' } },
+        { id: note, kind: 'note', content: { title: 'Member' } },
+        {
+          id: collection,
+          kind: 'collection',
+          content: { title: 'References' },
+          collectionItemIds: [panel, note],
+        },
+      ],
+      place: [panel, note, collection].map((itemId, index) => ({
+        id: randomUUID(),
+        itemId,
+        width: 280,
+        height: 190,
+        x: 100 + index * 340,
+        y: 120,
+        tabs: itemId === panel ? [{ id: 'one', label: 'First' }] : [],
+      })),
+    },
+  )
+  await button(page, 'Arrange as cloud').click()
+
+  const area = page.locator('[data-member] [role="tabpanel"]')
+  const card = page.locator('.kind-note[data-member]')
+
+  await expect(area).toBeInViewport()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await button(page, 'Fit collection').click()
+
+  const rect = (await area.boundingBox())!
+  const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+
+  await card.hover()
+  await page.mouse.down()
+  await page.mouse.move(
+    rect.x + rect.width / 2,
+    rect.y + rect.height / 2,
+    { steps: 10 },
+  )
+  await page.mouse.up()
+
+  expect((await moved).ok()).toBe(true)
+  await expect(card).toHaveAttribute('id', /^panel-card-/)
+})

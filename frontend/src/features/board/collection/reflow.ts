@@ -1,5 +1,5 @@
 import type { Placement } from '@/gen/mind/v1/board_pb'
-import { gap, inset, stride } from './layout'
+import { columnWidth, gap, inset } from './layout'
 
 function middle(card: Placement) {
   return card.y + card.height / 2
@@ -15,6 +15,7 @@ export function reflow(
   const columns = new Map<number, Placement[]>()
   const extents = new Map<number, { top: number; bottom: number }>()
   const origin = group.x + inset
+  const stride = columnWidth(members.some((p) => p.tabs.length > 0)) + gap
 
   for (const member of members) {
     const oldIndex = Math.round((member.x - origin) / stride)

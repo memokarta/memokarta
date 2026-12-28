@@ -9,7 +9,7 @@ import {
 import { fileUrl } from '@/lib/api'
 import { initialTabs, inPanel } from '../tabView'
 import { measureImage } from '../imageSize'
-import { gap, inset, pack, stride } from './layout'
+import { columnWidth, gap, inset, pack } from './layout'
 
 export type Layout = 'cloud' | 'masonry'
 export type Filter = { group: string; ids: Set<string> }
@@ -39,6 +39,7 @@ export function arrangeGroup(
   const layout = pack(
     children.map((child) => child.height),
     columns,
+    columnWidth(children.some((p) => p.tabs.length > 0)) + gap,
   )
   const width = Math.max(360, layout.width + inset * 2)
   const height = Math.max(160, layout.height + inset * 2)
@@ -68,6 +69,7 @@ export async function layoutMembers(
       .filter((p) => p.groupId === group.id)
       .map((p) => [p.itemId, p]),
   )
+  const width = columnWidth(entries.some((item) => item.kind === 'tab_view'))
   const children = await Promise.all(
     entries.map(async (item) => {
       const current = existing.get(item.id)
@@ -78,7 +80,6 @@ export async function layoutMembers(
         (item.kind === 'image'
           ? await measureImage(fileUrl(item.assetId)).catch(() => undefined)
           : undefined)
-      const width = stride - gap
       const ratio =
         source && mediaKind(item) !== 'card'
           ? source.height / source.width
@@ -118,7 +119,11 @@ export async function layoutMembers(
     : layout.map((p) => ({ ...p, x: p.x + left - box.x }))
 }
 
-export function movedTabCards(board: Board, layout: Iterable<Placement>) {
+export function movedTabCards(
+  board: Board,
+  layout: Iterable<Placement>,
+  updates?: ReadonlyMap<string, Placement>,
+) {
   const panels = new Map<string, Placement>()
 
   for (const place of layout) {
@@ -130,7 +135,8 @@ export function movedTabCards(board: Board, layout: Iterable<Placement>) {
   const previous = new Map(board.placements.map((p) => [p.id, p]))
   const cards: Placement[] = []
 
-  for (const card of board.placements) {
+  for (const original of board.placements) {
+    const card = updates?.get(original.id) ?? original
     const panel = panels.get(card.groupId)
     const old = previous.get(card.groupId)
 
@@ -176,12 +182,13 @@ export function filterGroups(board: Board, filters: Filter[]) {
       if (!ids.has(member.itemId)) hidden.add(member.id)
     }
 
+    const width = columnWidth(visible.some((p) => p.tabs.length > 0))
     const layout = arrangeGroup(
       root,
       visible.map((p) => ({
         ...p,
-        width: stride - gap,
-        height: Math.max(40, Math.round((p.height * (stride - gap)) / p.width)),
+        width,
+        height: Math.max(40, Math.round((p.height * width) / p.width)),
       })),
     )
     const dx = (root.width - layout[0].width) / 2

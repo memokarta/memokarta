@@ -2,7 +2,15 @@ export const stride = 220
 export const gap = 9
 export const inset = 24
 
-export function pack(heights: number[], masonryColumns?: number) {
+export function columnWidth(hasTabs: boolean) {
+  return hasTabs ? 240 : stride - gap
+}
+
+export function pack(
+  heights: number[],
+  masonryColumns?: number,
+  step = stride,
+) {
   const columns = new Map<number, { top: number; bottom: number }>()
   const points = heights.map((height) => {
     let best = Infinity
@@ -28,7 +36,7 @@ export function pack(heights: number[], masonryColumns?: number) {
       i <= (masonryColumns ? masonryColumns - 1 : edge);
       i++
     ) {
-      const left = i * stride
+      const left = i * step
       const column = columns.get(left)
 
       if (!column) {
@@ -55,7 +63,7 @@ export function pack(heights: number[], masonryColumns?: number) {
 
   return {
     points: points.map((p) => ({ ...p, x: p.x - left, y: p.y - top })),
-    width: Math.max(0, ...columns.keys()) - left + stride - gap,
+    width: Math.max(0, ...columns.keys()) - left + step - gap,
     height: Math.max(0, ...points.map((p) => p.y + p.height)) - top,
   }
 }
