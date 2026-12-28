@@ -180,6 +180,9 @@ test('pack, filter and edit native collection placements', async ({
   await expect(tiles).toHaveCount(1)
   expect((await saved()).board.placements).toEqual(original)
 
+  await tiles.first().click()
+  await expect(page.locator('.react-flow__resize-control')).toHaveCount(0)
+
   const grip = page.locator('.collection-grip')
   const bounds = (await grip.boundingBox())!
   const position = () =>

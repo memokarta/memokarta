@@ -157,10 +157,6 @@ export function useCanvas(source: Board, actions: Owner) {
     return groups
   }, [view.placements])
   const active = useMemo(() => new Set(ids), [ids])
-  const selected = useMemo(
-    () => view.placements.filter((place) => active.has(place.id)),
-    [active, view.placements],
-  )
   const items = useMemo(
     () => new Map(board.items.map((item) => [item.id, item])),
     [board.items],
@@ -168,6 +164,12 @@ export function useCanvas(source: Board, actions: Owner) {
   const places = useMemo(
     () => new Map(board.placements.map((place) => [place.id, place])),
     [board.placements],
+  )
+  const selected = useMemo(
+    () => view.placements
+      .filter((place) => active.has(place.id))
+      .map((place) => places.get(place.id)!),
+    [active, view.placements, places],
   )
   const projected = useMemo(() => {
     const changed = new Map<string, Placement>()

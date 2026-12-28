@@ -46,6 +46,7 @@ export type CardNode = Node<
     arrange: (mode: Layout) => void
     place: Placement
     editable: boolean
+    projected: boolean
     editing?: CardEdit['field']
     update: (edit: CardEdit) => void
     finish: () => void
@@ -520,7 +521,7 @@ export const Card = memo(function Card({
   const { item, place, editable } = data
   const [fresh] = useState(() => item.version === 0)
   const display = data.editing ? undefined : displayOf(item)
-  const showControls = selected && editable && !data.editing
+  const showControls = selected && editable && !data.editing && !data.projected
   const onResizeEnd = useCallback<OnResizeEnd>(
     (_, rect) => data.resize({ ...place, ...rect }),
     [data, place],

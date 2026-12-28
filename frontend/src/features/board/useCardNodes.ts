@@ -25,7 +25,7 @@ type View = {
   highlight?: string
   share?: string
   motion?: string
-  draggable?: boolean
+  projected: boolean
   hidden?: boolean
   delta?: Partial<Placement>
 }
@@ -55,6 +55,7 @@ function nodeFactory(current: () => Actions) {
       prior?.item === item &&
       prior.preview === view.preview &&
       prior.editable === editable &&
+      prior.projected === view.projected &&
       prior.share === share &&
       prior.editing === editing &&
       prior.highlight === highlight &&
@@ -83,7 +84,6 @@ function nodeFactory(current: () => Actions) {
       sameData &&
       sameSize &&
       previous.className === className &&
-      previous.draggable === view.draggable &&
       previous.selected === selected &&
       Boolean(previous.hidden) === hidden &&
       previous.position.x === x &&
@@ -110,7 +110,7 @@ function nodeFactory(current: () => Actions) {
     const node: CardNode = {
       id: place.id,
       type: 'card',
-      draggable: view.draggable,
+      draggable: view.projected && !place.collectionLayout ? false : undefined,
       className,
       position: { x, y },
       width,
@@ -138,6 +138,7 @@ function nodeFactory(current: () => Actions) {
             item,
             place,
             preview: view.preview,
+            projected: view.projected,
             arrange: mode => void current().canvas.arrangeCollection(place, mode),
             editable,
             share,
@@ -150,7 +151,12 @@ function nodeFactory(current: () => Actions) {
             currentTab: view.currentTab,
             members: view.members,
             switchTab: (id) => current().canvas.switchTab(place.id, id),
-            setTabs: (tabs) => current().canvas.commit({ place: [{ ...place, tabs }] }),
+            setTabs: (tabs) => {
+              const { canvas } = current()
+              const original = canvas.places.get(place.id)
+
+              if (original) canvas.commit({ place: [{ ...original, tabs }] })
+            },
             inspect() {
               if (!item.version) return
 
@@ -252,9 +258,7 @@ export function useCardNodes({
           editable,
           share,
           motion,
-          draggable: canvas.projected.has(place.id) && !place.collectionLayout
-            ? false
-            : undefined,
+          projected: canvas.projected.has(place.id),
           preview: canvas.view.previews[item.assetId],
           selected: active.has(place.id),
           hidden,
