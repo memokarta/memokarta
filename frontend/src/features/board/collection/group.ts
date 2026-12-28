@@ -86,6 +86,7 @@ export async function layoutMembers(
           : 0.72
 
       return create(PlacementSchema, {
+        ...current,
         id: current?.id ?? crypto.randomUUID(),
         itemId: item.id,
         tabs: item.kind === 'tab_view' ? placed?.tabs ?? initialTabs(t) : [],

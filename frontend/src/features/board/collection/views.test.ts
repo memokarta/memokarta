@@ -170,6 +170,27 @@ test('tabbed frames get valid tabs and keep them when rearranged', async () => {
   )
 })
 
+test('refresh keeps explicit layer and automatic height settings', async () => {
+  const member = create(PlacementSchema, {
+    id: 'note',
+    itemId: items[0].id,
+    groupId: root.id,
+    layer: 3,
+    autoHeight: true,
+  })
+  const change = await planViews(
+    { ...original, placements: [root, member] },
+    [root],
+    items,
+    english,
+  )
+
+  expect(change.place.find((p) => p.id === member.id)).toMatchObject({
+    layer: 3,
+    autoHeight: true,
+  })
+})
+
 test('a tag match on the host board cannot create a self-reference', async () => {
   const host = create(ItemSchema, { id: 'host', kind: 'board' })
   const other = create(ItemSchema, { id: 'other', kind: 'board' })

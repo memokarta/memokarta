@@ -643,7 +643,12 @@ export function useCanvas(source: Board, actions: Owner) {
   function order(direction: 'front' | 'back') {
     if (!editable || !selected.length) return
 
-    const place = reorderLayer(selected, view.placements, items, direction)
+    const place = reorderLayer(
+      selected,
+      board.placements.filter((p) => visibleIds.has(p.id)),
+      items,
+      direction,
+    )
 
     if (place.length) commit({ place })
   }
