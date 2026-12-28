@@ -416,6 +416,12 @@ function Surface({
     [nodes, canvas.uploads],
   )
   const { lines } = canvas
+  const edgePlaces = useMemo(
+    () => canvas.projected.size
+      ? new Map(view.placements.map((place) => [place.id, place]))
+      : canvas.places,
+    [canvas.places, canvas.projected, view.placements],
+  )
   const edges = useMemo(
     () =>
       reuseEdges(
@@ -423,7 +429,7 @@ function Surface({
         lines,
         ports,
         autoRoutes,
-        canvas.places,
+        edgePlaces,
         visibleRegion,
       ),
     [
@@ -432,7 +438,7 @@ function Surface({
       view.connections,
       ports,
       autoRoutes,
-      canvas.places,
+      edgePlaces,
       visibleRegion,
     ],
   )
