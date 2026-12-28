@@ -130,13 +130,29 @@ test('tabbed frames get valid tabs and keep them when rearranged', async () => {
 
   expect(child.tabs.map((tab) => tab.label)).toEqual(['Tab 1', 'Tab 2'])
 
+  const cards = child.tabs.map((tab) =>
+    create(PlacementSchema, {
+      id: tab.id,
+      groupId: child.id,
+      tabId: tab.id,
+      x: child.x + 16,
+      y: child.y + 64,
+      width: 100,
+      height: 40,
+    }),
+  )
   const next = await planViews(
-    { ...original, placements: first.place },
-    [{ ...group, collectionLayout: 'masonry' }],
+    { ...original, placements: [...first.place, ...cards] },
+    [{ ...group, x: 1200, collectionLayout: 'masonry' }],
     [panel],
     english,
     group.id,
   )
 
-  expect(next.place[1].tabs).toEqual(child.tabs)
+  const [, moved, ...contents] = next.place
+
+  expect(moved.tabs).toEqual(child.tabs)
+  expect(contents).toEqual(
+    cards.map((card) => ({ ...card, x: moved.x + 16, y: moved.y + 64 })),
+  )
 })

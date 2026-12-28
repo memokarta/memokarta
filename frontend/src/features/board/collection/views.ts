@@ -7,7 +7,7 @@ import {
   type Placement,
 } from '@/gen/mind/v1/board_pb'
 import { filterItems } from './filters'
-import { layoutMembers } from './group'
+import { layoutMembers, movedTabCards } from './group'
 
 export function newView(board: Board, itemId: string, source?: Placement) {
   const anchor = source ?? board.placements.find((p) => p.itemId === itemId)
@@ -75,6 +75,8 @@ export async function planViews(
       ],
     }
   }
+
+  place.push(...movedTabCards(board, place))
 
   return { place, remove }
 }

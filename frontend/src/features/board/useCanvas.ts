@@ -9,7 +9,12 @@ import type { Board, Placement } from '@/gen/mind/v1/board_pb'
 import { reflow } from './collection/reflow'
 import { planViews } from './collection/views'
 import { filterItems } from './collection/filters'
-import { filterGroups, type Filter, type Layout } from './collection/group'
+import {
+  filterGroups,
+  movedTabCards,
+  type Filter,
+  type Layout,
+} from './collection/group'
 import { boardApi, cache, renderBoardPng } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { notify, warn, report } from '@/lib/notice'
@@ -824,6 +829,10 @@ export function useCanvas(source: Board, actions: Owner) {
         members,
         updates,
       )
+
+      for (const card of movedTabCards(board, packed)) {
+        updates.set(card.id, card)
+      }
 
       for (const p of packed) {
         const previous = places.get(p.id)!

@@ -7,7 +7,7 @@ import {
   type Placement,
 } from '@/gen/mind/v1/board_pb'
 import { fileUrl } from '@/lib/api'
-import { initialTabs } from '../tabView'
+import { initialTabs, inPanel } from '../tabView'
 import { measureImage } from '../imageSize'
 import { gap, inset, pack, stride } from './layout'
 
@@ -116,6 +116,44 @@ export async function layoutMembers(
     : layout.map((p) => ({ ...p, x: p.x + left - box.x }))
 }
 
+export function movedTabCards(board: Board, layout: Iterable<Placement>) {
+  const panels = new Map<string, Placement>()
+
+  for (const place of layout) {
+    if (place.tabs.length) panels.set(place.id, place)
+  }
+
+  if (!panels.size) return []
+
+  const previous = new Map(board.placements.map((p) => [p.id, p]))
+  const cards: Placement[] = []
+
+  for (const card of board.placements) {
+    const panel = panels.get(card.groupId)
+    const old = previous.get(card.groupId)
+
+    if (!panel || !old) continue
+
+    const moved = {
+      ...card,
+      x: card.x + panel.x - old.x,
+      y: card.y + panel.y - old.y,
+    }
+
+    cards.push(
+      panel.width === old.width && panel.height === old.height
+        ? moved
+        : inPanel(
+            moved,
+            panel,
+            card.tabId,
+          ),
+    )
+  }
+
+  return cards
+}
+
 export function filterGroups(board: Board, filters: Filter[]) {
   if (!filters.length) return board
 
@@ -150,6 +188,14 @@ export function filterGroups(board: Board, filters: Filter[]) {
     for (const place of layout) {
       changed.set(place.id, { ...place, x: place.x + dx, y: place.y + dy })
     }
+  }
+
+  for (const card of movedTabCards(board, changed.values())) {
+    changed.set(card.id, card)
+  }
+
+  for (const card of board.placements) {
+    if (card.tabId && hidden.has(card.groupId)) hidden.add(card.id)
   }
 
   return {
