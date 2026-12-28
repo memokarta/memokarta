@@ -201,7 +201,14 @@ export function Collection({
       }) ?? [],
     [data, cardMap],
   )
-  const items = useMemo(() => filterItems(entries, preset), [entries, preset])
+  const placeable = useMemo(
+    () => entries.filter((entry) => entry.id !== boardId),
+    [entries, boardId],
+  )
+  const items = useMemo(
+    () => filterItems(visual ? placeable : entries, preset),
+    [visual, placeable, entries, preset],
+  )
   const matching = useMemo(
     () => filterItems(items, { search: needle, tags, media, status }),
     [items, needle, tags, media, status],
@@ -241,6 +248,7 @@ export function Collection({
   const candidates =
     results.data?.items.filter(
       (entry) =>
+        entry.id !== boardId &&
         entry.kind !== 'collection' &&
         !entries.some((existing) => entry.id === existing.id),
     ) ?? []
@@ -344,7 +352,7 @@ export function Collection({
   const editor = editable && (
     <ViewEditor
       source={item}
-      items={entries}
+      items={placeable}
       group={group}
       current={current}
       save={async (config, replace) => {

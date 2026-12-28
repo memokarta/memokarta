@@ -156,3 +156,16 @@ test('tabbed frames get valid tabs and keep them when rearranged', async () => {
     cards.map((card) => ({ ...card, x: moved.x + 16, y: moved.y + 64 })),
   )
 })
+
+test('a tag match on the host board cannot create a self-reference', async () => {
+  const host = create(ItemSchema, { id: 'host', kind: 'board' })
+  const other = create(ItemSchema, { id: 'other', kind: 'board' })
+  const change = await planViews(
+    { ...original, board: host },
+    [root],
+    [host, other],
+    english,
+  )
+
+  expect(change.place.map((p) => p.itemId)).toEqual([root.itemId, other.id])
+})

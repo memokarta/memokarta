@@ -32,10 +32,11 @@ export async function planViews(
 ) {
   const place: Placement[] = []
   const remove: string[] = []
+  const candidates = items.filter((item) => item.id !== board.board?.id)
   let working = board
 
   for (const group of groups) {
-    const matches = filterItems(items, group.collectionView)
+    const matches = filterItems(candidates, group.collectionView)
     const members = board.placements.filter((p) => p.groupId === group.id)
     const ids = new Set(matches.map((item) => item.id))
     const obsolete = members.filter((p) => !ids.has(p.itemId))
