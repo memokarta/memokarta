@@ -205,9 +205,10 @@ test('pack, filter and edit native collection placements', async ({
     { steps: 8 },
   )
 
+  await expect.poll(async () => (await position()).x).toBeGreaterThan(start.x)
+
   const end = await position()
 
-  expect(end.x).toBeGreaterThan(start.x)
   await page.mouse.up()
   expect((await moved).ok()).toBe(true)
 
