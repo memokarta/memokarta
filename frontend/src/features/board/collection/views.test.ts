@@ -186,6 +186,7 @@ test('refresh keeps explicit layer and automatic height settings', async () => {
     itemId: items[0].id,
     groupId: root.id,
     layer: 3,
+    height: 480,
     autoHeight: true,
   })
   const change = await planViews(
@@ -197,6 +198,7 @@ test('refresh keeps explicit layer and automatic height settings', async () => {
 
   expect(change.place.find((p) => p.id === member.id)).toMatchObject({
     layer: 3,
+    height: 480,
     autoHeight: true,
   })
 })

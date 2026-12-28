@@ -55,3 +55,15 @@ test('dragging a member outside leaves a packed group behind', () => {
   expect(cards.map((card) => card.id)).toEqual(['b', 'c', 'd'])
   expect(cards[0].y).toBe(78.5)
 })
+
+test('measuring a tall note preserves row order and moves the next row', () => {
+  const [, first, second] = reflow(
+    { ...group, collectionLayout: 'masonry' },
+    [{ ...members[0], height: 480 }, ...members.slice(1)],
+    new Map(),
+  )
+
+  expect(first.id).toBe('a')
+  expect(second.id).toBe('b')
+  expect(second.y).toBe(first.y + 480 + 9)
+})

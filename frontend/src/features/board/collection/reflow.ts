@@ -60,11 +60,16 @@ export function reflow(
     top = Math.min(top, y)
     bottom = Math.max(bottom, y + height)
 
-    column.sort(
-      (a, b) =>
-        middle(a) - middle(b) ||
-        Number(moves.has(b.id)) - Number(moves.has(a.id)),
-    )
+    if (moves.size) {
+      column.sort(
+        (a, b) =>
+          middle(a) - middle(b) ||
+          Number(moves.has(b.id)) - Number(moves.has(a.id)),
+      )
+    } else {
+      // Measuring wrapped text can move its center past the next card.
+      column.sort((a, b) => a.y - b.y)
+    }
 
     for (const card of column) {
       packed.push({ ...card, x, y })

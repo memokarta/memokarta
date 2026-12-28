@@ -86,6 +86,7 @@ function createHeightPatcher() {
   return (source: Board, heights?: Map<string, number>) => {
     if (!heights || !heights.size) return source
 
+    const resized = new Set<string>()
     let changed = false
     const placements = source.placements.map((place) => {
       const height = place.autoHeight ? heights.get(place.id) : undefined
@@ -93,6 +94,9 @@ function createHeightPatcher() {
       if (!height || height === place.height) return place
 
       changed = true
+
+      if (place.groupId) resized.add(place.groupId)
+
       const cached = cache.get(place)
 
       if (cached && cached.height === height) return cached.place
@@ -104,7 +108,33 @@ function createHeightPatcher() {
       return next
     })
 
-    return changed ? { ...source, placements } : source
+    if (!changed) return source
+    if (!resized.size) return { ...source, placements }
+
+    const layout = new Map<string, Placement>()
+
+    for (const group of placements) {
+      if (!group.collectionLayout || !resized.has(group.id)) continue
+
+      const packed = reflow(
+        group,
+        placements.filter((p) => p.groupId === group.id),
+        new Map(),
+      )
+
+      for (const p of packed) layout.set(p.id, p)
+    }
+
+    if (!layout.size) return { ...source, placements }
+
+    for (const child of movedGroupContents(source, layout.values())) {
+      layout.set(child.id, child)
+    }
+
+    return {
+      ...source,
+      placements: placements.map((p) => layout.get(p.id) ?? p),
+    }
   }
 }
 

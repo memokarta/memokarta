@@ -92,7 +92,9 @@ export async function layoutMembers(
         itemId: item.id,
         tabs: item.kind === 'tab_view' ? placed?.tabs ?? initialTabs(t) : [],
         width,
-        height: Math.max(40, Math.round(width * ratio)),
+        height: current?.autoHeight && current.height
+          ? current.height
+          : Math.max(40, Math.round(width * ratio)),
       })
     }),
   )
