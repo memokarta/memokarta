@@ -855,10 +855,11 @@ export function useCanvas(source: Board, actions: Owner) {
       const target = view.placements.find(p =>
         p.collectionLayout && contains(p, center),
       )
-      const canGroup = !['frame', 'column', 'tab_view', 'collection'].includes(kind ?? '')
+      const canGroup = !isContainerKind(kind) && !original.collectionLayout
 
       if (
         target && nodes.length === 1 && !original.groupId && canGroup
+        && kind !== 'collection'
         && item && filterItems([item], target.collectionView).length > 0
         && !board.placements.some(p => p.groupId === target.id && p.itemId === original.itemId)
       ) {
