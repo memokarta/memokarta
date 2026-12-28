@@ -920,7 +920,11 @@ export function useCanvas(source: Board, actions: Owner) {
 
       if (canGroup && target?.id !== original.groupId) {
         Object.assign(moved, groupAt(moved))
-      } else if (parent?.collectionLayout && !contains(parent, center)) {
+      } else if (
+        parent &&
+        (parent.collectionLayout || original.collectionLayout) &&
+        !contains(parent, center)
+      ) {
         moved.groupId = ''
       }
 

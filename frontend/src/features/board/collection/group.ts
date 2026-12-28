@@ -9,6 +9,7 @@ import {
 import { fileUrl } from '@/lib/api'
 import { initialTabs, inPanel } from '../tabView'
 import { measureImage } from '../imageSize'
+import { contains } from '../model'
 import { columnWidth, gap, inset, pack } from './layout'
 
 export type Layout = 'cloud' | 'masonry'
@@ -103,6 +104,7 @@ export async function layoutMembers(
   const nearby = board.placements.filter(
     (p) =>
       p.id !== group.id &&
+      p.id !== group.groupId &&
       p.groupId !== group.id &&
       !members.has(p.groupId) &&
       p.y < box.y + box.height + 48 &&
@@ -114,6 +116,15 @@ export async function layoutMembers(
     if (p.x < left + box.width + 48 && p.x + p.width + 48 > left) {
       left = p.x + p.width + 72
     }
+  }
+
+  const parent = board.placements.find((p) => p.id === group.groupId)
+
+  if (parent && !contains(parent, {
+    x: left + box.width / 2,
+    y: box.y + box.height / 2,
+  })) {
+    box.groupId = ''
   }
 
   return left === box.x

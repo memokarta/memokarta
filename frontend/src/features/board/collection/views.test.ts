@@ -249,3 +249,16 @@ test('frame contents follow their member and disappear with it', () => {
   expect(filtered.placements.map((p) => p.id)).toEqual([root.id])
   expect(contents).toEqual([{ ...note, x: 110 }])
 })
+
+test('arranging inside a frame ignores its own parent as an obstacle', async () => {
+  const parent = create(PlacementSchema, { id: 'frame', width: 1200, height: 900 })
+  const group = { ...root, groupId: parent.id }
+  const change = await planViews(
+    { ...original, placements: [parent, group] },
+    [group],
+    items,
+    english,
+  )
+
+  expect(change.place[0]).toMatchObject({ x: root.x, groupId: parent.id })
+})
