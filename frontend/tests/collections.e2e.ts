@@ -645,6 +645,7 @@ test('undo and redo a drop together with collection membership', async ({ page }
   const boardId = new URL(page.url()).pathname.split('/').pop()
   const collection = randomUUID()
   const note = randomUUID()
+  const group = randomUUID()
 
   await rpc(
     page,
@@ -658,7 +659,7 @@ test('undo and redo a drop together with collection membership', async ({ page }
       ],
       place: [
         {
-          id: randomUUID(),
+          id: group,
           itemId: collection,
           collectionLayout: 'cloud',
           width: 360,
@@ -694,6 +695,27 @@ test('undo and redo a drop together with collection membership', async ({ page }
   await button(page, 'Redo').click()
   await expect.poll(picks).toEqual([note])
   await expect(card).toHaveAttribute('data-member', /.+/)
+
+  async function renderFiltered() {
+    const origin = new URL(page.url()).origin
+    const response = await page.request.post(origin + '/files/render/' + boardId, {
+      headers: { Origin: origin },
+      data: { placements: [group], collection_members: { [group]: [] } },
+    })
+
+    expect(response.ok()).toBe(true)
+
+    return response.body()
+  }
+
+  const before = await renderFiltered()
+
+  await rpc(
+    page,
+    'BoardService/UpdateItem',
+    { id: note, version: 1, content: { title: 'Hidden title' } },
+  )
+  expect((await renderFiltered()).equals(before)).toBe(true)
 })
 
 test('tag edits refresh membership in an open collection', async ({ page }) => {

@@ -775,7 +775,16 @@ export function useCanvas(source: Board, actions: Owner) {
       if (current) tabSelections[panel.id] = current
     }
 
+    const collectionMembers: Record<string, string[]> = {}
+
+    for (const { group } of filters) {
+      collectionMembers[group] = view.placements
+        .filter((p) => p.groupId === group)
+        .map((p) => p.id)
+    }
+
     return renderBoardPng(board.board!.id, {
+      collectionMembers,
       placements: selected.map((place) => place.id),
       tabSelections,
       theme: activeTheme(),

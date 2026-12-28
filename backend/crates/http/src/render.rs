@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
     Extension, Json,
@@ -23,6 +23,8 @@ pub(crate) struct RenderBoardRequest {
     placements: Vec<String>,
     #[serde(default)]
     tab_selections: HashMap<String, String>,
+    #[serde(default)]
+    collection_members: HashMap<String, HashSet<String>>,
     theme: Option<String>,
     width: Option<u32>,
 }
@@ -49,7 +51,23 @@ pub(crate) async fn board(
     }
 
     let actor = Actor::Human(session.user);
-    let (board, previews) = web.app.canvas(&actor, &id).await?;
+    let (mut board, previews) = web.app.canvas(&actor, &id).await?;
+
+    if !request.collection_members.is_empty() {
+        let places = &mut board.layout.placements;
+        let mut hidden = HashSet::new();
+
+        for place in places.values() {
+            if let Some(visible) = request.collection_members.get(&place.group_id)
+                && !visible.contains(&place.id)
+            {
+                hidden.insert(place.id.clone());
+            }
+        }
+
+        places
+            .retain(|id, place| !hidden.contains(id) && !hidden.contains(&place.group_id));
+    }
 
     let selection = if request.placements.is_empty() {
         None

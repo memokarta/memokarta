@@ -26,6 +26,28 @@ impl SvgWriter {
     ) -> bool {
         let p = self.palette;
         match (item.kind.as_str(), display) {
+            ("collection", _) if !place.collection_layout.is_empty() => {
+                let name = place
+                    .collection_view
+                    .as_ref()
+                    .map_or(heading, |view| {
+                        view.name.as_str()
+                    });
+
+                self.draw_text(
+                    rect.x + 12.0,
+                    rect.y + 17.0,
+                    &truncate_line(name, rect.width - 24.0, 14.0),
+                    14.0,
+                    fg,
+                    "600",
+                    0.75,
+                    false,
+                    "start",
+                );
+
+                true
+            }
             ("frame" | "column", _) => {
                 let dashed = item.kind == "frame";
                 self.draw_card_shell(
