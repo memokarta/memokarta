@@ -179,6 +179,7 @@ export async function renderBoardPng(
   options: {
     placements: string[]
     tabSelections?: Record<string, string>
+    collectionMembers?: Record<string, string[]>
     theme: 'light' | 'dark'
     width?: number
   },
@@ -189,6 +190,7 @@ export async function renderBoardPng(
     body: JSON.stringify({
       placements: options.placements,
       tab_selections: options.tabSelections ?? {},
+      collection_members: options.collectionMembers,
       theme: options.theme,
       width: options.width,
     }),

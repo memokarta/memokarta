@@ -199,6 +199,66 @@ describe('selection helpers', () => {
     ).toEqual(['p1', 'p2', 'p3'])
   })
 
+  it('aligns the entire collection including nested tab cards', () => {
+    const group = create(PlacementSchema, {
+      id: 'group',
+      collectionLayout: 'cloud',
+      x: 200,
+    })
+    const panel = create(PlacementSchema, {
+      id: 'panel',
+      itemId: 'tabs',
+      groupId: group.id,
+      x: 224,
+    })
+    const child = create(PlacementSchema, { groupId: panel.id, x: 240 })
+    const anchor = create(PlacementSchema, { id: 'anchor', x: 0 })
+    const moved = alignPlacements(
+      [anchor, group],
+      [anchor, group, panel, child],
+      new Map([['tabs', makeItem('tabs', 'tab_view')]]),
+      'left',
+    )
+
+    expect(moved.map((p) => p.x)).toEqual([0, 24, 40])
+  })
+
+  it('duplicates the saved view layout and keeps collection references', () => {
+    const group = create(PlacementSchema, {
+      id: 'group',
+      itemId: 'collection',
+      collectionLayout: 'cloud',
+      collectionView: { name: 'Notes', media: 'card' },
+      width: 900,
+    })
+    const child = create(PlacementSchema, {
+      id: 'child',
+      itemId: 'note',
+      groupId: group.id,
+    })
+    const board = create(BoardSchema, {
+      items: [makeItem('collection', 'collection'), makeItem('note', 'note')],
+      placements: [group, child],
+    })
+    const result = duplicateSelection(
+      [{ ...group, width: 360 }],
+      board,
+      new Map(board.items.map((item) => [item.id, item])),
+      {},
+      (rect) => ({ ...rect, groupId: '', tabId: '' }),
+    )!
+
+    expect(result.change.create).toBeUndefined()
+    expect(result.change.place).toMatchObject([
+      {
+        width: group.width,
+        collectionLayout: group.collectionLayout,
+        collectionView: group.collectionView,
+      },
+      { itemId: child.itemId, groupId: result.selectIds[0] },
+    ])
+  })
+
   it('duplicates frames with children and internal connections', () => {
     const frame = makeItem('f1', 'frame', { title: 'Group' })
     const note = makeItem('n1', 'note', { title: 'Card', text: 'Body' })

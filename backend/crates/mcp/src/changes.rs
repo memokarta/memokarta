@@ -47,6 +47,9 @@ pub(crate) struct McpPlacement {
     /// Wrap note, record or snapshot content at the placement width. Height is the fallback until measured.
     #[serde(default)]
     pub auto_height: bool,
+    #[serde(default)]
+    pub collection_layout: String,
+    pub collection_view: Option<mind_domain::CollectionView>,
     /// Optional parent container placement UUID or local $ref defined in place[].id within this batch.
     #[serde(default)]
     pub group_id: String,
@@ -449,6 +452,8 @@ pub(crate) fn resolve(input: McpChanges) -> Result<ResolvedChanges> {
             width: entry.width,
             height: entry.height,
             auto_height: entry.auto_height,
+            collection_layout: entry.collection_layout,
+            collection_view: entry.collection_view,
             group_id,
             tabs: entry.tabs,
             tab_id: entry.tab_id,

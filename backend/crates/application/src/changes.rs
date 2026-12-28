@@ -12,7 +12,30 @@ use crate::{
     boards::{advance, update_links_at},
 };
 
-async fn create(
+pub(crate) async fn check_capacity(
+    store: &mut Store,
+    workspace_id: &str,
+    count: usize,
+) -> Result<()> {
+    if count > 0
+        && let Some(limit) = store
+            .workspace_quotas(workspace_id)
+            .await?
+            .item_limit
+    {
+        let existing = store.workspace_item_count(workspace_id).await?;
+
+        if existing.saturating_add(count as u32) > limit {
+            return Err(Error::Invalid(
+                "Workspace item limit reached",
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+pub(crate) async fn create(
     store: &mut Store,
     actor: &Actor,
     board: &Item,
@@ -127,6 +150,15 @@ async fn create(
 
         if asset.uploader != actor.user().id || asset.workspace_id != board.workspace_id {
             return Err(Error::Forbidden);
+        }
+
+        if new.kind == "file" && asset.media_type.starts_with("video/") {
+            new.content.properties.insert(
+                "mediaType".into(),
+                asset.media_type.clone(),
+            );
+            new.content
+                .validate_at(&new.kind, &content_prefix)?;
         }
 
         if new.kind == "image" && !asset.media_type.starts_with("image/") {
@@ -317,7 +349,16 @@ fn apply_edges(
 }
 
 impl App {
-    pub async fn apply(&self, actor: &Actor, mut changes: Changes) -> Result<u32> {
+    pub async fn apply(&self, actor: &Actor, changes: Changes) -> Result<u32> {
+        self.apply_with_pick(actor, changes, None).await
+    }
+
+    pub async fn apply_with_pick(
+        &self,
+        actor: &Actor,
+        mut changes: Changes,
+        pick: Option<(String, String, bool)>,
+    ) -> Result<u32> {
         check_id_at(
             "operation_id",
             &changes.operation_id,
@@ -364,22 +405,12 @@ impl App {
             return Ok(version);
         }
 
-        if !changes.create.is_empty()
-            && let Some(limit) = store
-                .workspace_quotas(&board.workspace_id)
-                .await?
-                .item_limit
-        {
-            let existing = store
-                .workspace_item_count(&board.workspace_id)
-                .await?;
-
-            if existing.saturating_add(changes.create.len() as u32) > limit {
-                return Err(Error::Invalid(
-                    "Workspace item limit reached",
-                ));
-            }
-        }
+        check_capacity(
+            &mut store,
+            &board.workspace_id,
+            changes.create.len(),
+        )
+        .await?;
 
         store.load_state(&mut board).await?;
 
@@ -481,6 +512,18 @@ impl App {
             })?;
             let panel = kind == "tab_view";
 
+            if !place.collection_layout.is_empty()
+                && (kind != "collection"
+                    || !matches!(
+                        place.collection_layout.as_str(),
+                        "cloud" | "masonry"
+                    ))
+            {
+                return Err(Error::validation(format!(
+                    "{path}.collection_layout: choose cloud or masonry for a collection"
+                )));
+            }
+
             if place.auto_height
                 && !matches!(
                     kind.as_str(),
@@ -548,7 +591,56 @@ impl App {
                 &changes.operation_id,
             )
             .await?;
+        let mut changed = None;
+
+        if let Some((id, child, remove)) = pick {
+            let (_, mut collection) = access(
+                &mut store,
+                actor,
+                &id,
+                "knowledge:write",
+            )
+            .await?;
+
+            store.load_state(&mut collection).await?;
+
+            if crate::collections::picked(&collection)?.contains(&child) != remove {
+                return Err(Error::Conflict(
+                    "Collection membership changed",
+                ));
+            }
+
+            let ids = [child];
+            let (add, drop): (&[String], &[String]) =
+                if remove { (&[], &ids) } else { (&ids, &[]) };
+
+            crate::collections::update_picks(
+                &mut store,
+                actor,
+                &mut collection,
+                add,
+                drop,
+            )
+            .await?;
+            advance(&mut collection);
+            store
+                .update_item(
+                    &collection,
+                    actor,
+                    "collection",
+                )
+                .await?;
+            changed = Some(crate::Event::Changed {
+                workspace: collection.workspace_id,
+                item: collection.id,
+            });
+        }
+
         self.finish(store, &board).await?;
+
+        if let Some(event) = changed {
+            self.emit(event);
+        }
 
         Ok(board.version)
     }

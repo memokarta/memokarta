@@ -68,6 +68,8 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
                 layer: 0,
                 auto_height: false,
                 group_id: String::new(),
+                collection_layout: String::new(),
+                collection_view: None,
                 tab_id: String::new(),
                 tabs: vec![],
             }],
@@ -75,6 +77,24 @@ async fn asset_bytes_follow_board_and_share_access() -> Result<()> {
         },
     )
     .await?;
+
+    let unattached = app
+        .upload(
+            &actor,
+            &space.id,
+            "unused.jpg",
+            "invalid".into(),
+        )
+        .await?;
+
+    app.discard_uploads(
+        &actor,
+        &space.id,
+        &[asset.id.clone(), unattached.id.clone()],
+    )
+    .await?;
+
+    assert!(app.asset(&actor, &unattached.id).await.is_err());
 
     let url = app
         .create_share(&owner, &space.home, false)

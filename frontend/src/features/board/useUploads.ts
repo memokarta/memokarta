@@ -23,7 +23,10 @@ type Options = {
   tabs: TabSelection
   center: () => XYPosition
   reveal: (point: XYPosition) => void
-  groupAt: (place: XYPosition & { width: number; height: number }) =>
+  groupAt: (
+    place: XYPosition & { width: number; height: number },
+    temporary?: boolean,
+  ) =>
     XYPosition & { groupId: string; tabId: string }
   save: (change: Change) => Promise<void>
   select: (ids: string[]) => void
@@ -47,7 +50,7 @@ export function useUploads({
         if (tile.id !== id) return tile
         if ('busy' in patch) return { ...tile, ...patch }
 
-        return { ...tile, ...groupAt({ ...tile, ...patch }) }
+        return { ...tile, ...groupAt({ ...tile, ...patch }, true) }
       }),
     )
   }
@@ -69,12 +72,15 @@ export function useUploads({
       busy: false,
       width,
       height,
-      ...groupAt({
-        x: point.x - width / 2,
-        y: point.y - height / 2,
-        width,
-        height,
-      }),
+      ...groupAt(
+        {
+          x: point.x - width / 2,
+          y: point.y - height / 2,
+          width,
+          height,
+        },
+        true,
+      ),
     }
 
     setTiles((current) => [...current, tile])
@@ -130,7 +136,12 @@ export function useUploads({
         const entry = makeCard(
           kind,
           point,
-          { title: asset.name },
+          {
+            title: asset.name,
+            properties: asset.type.startsWith('video/')
+              ? { mediaType: asset.type }
+              : undefined,
+          },
           asset.id,
           size,
         )

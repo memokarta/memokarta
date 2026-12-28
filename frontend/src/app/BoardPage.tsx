@@ -18,6 +18,7 @@ import { itemParams } from '@/features/board/itemLocation'
 import { shareBoard } from '@/features/board/projection'
 import { useProjectedBoard } from '@/features/board/useChanges'
 import { BoardLegend, LegendButton } from '@/features/board/BoardLegend'
+import { ViewMenu } from '@/features/board/collection/ViewMenu'
 import { Canvas } from '@/features/board/Canvas'
 import { title } from '@/features/board/model'
 import { ShareAccess } from '@/features/sharing/Sharing'
@@ -131,6 +132,7 @@ export function BoardPage({ session }: { session: GetSessionResponse }) {
               {title(current, t)}
             </button>
           </div>
+          <ViewMenu board={board} />
           {hasLegend && (
             <LegendButton
               open={legend}

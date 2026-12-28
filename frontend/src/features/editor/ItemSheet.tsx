@@ -278,6 +278,8 @@ export function ItemSheet({
             {children}
             {collection && (
               <Collection
+                key={item.id}
+                boardId={boardId}
                 item={item}
                 workspaceId={workspaceId}
                 editable={editable}

@@ -99,6 +99,7 @@ message Item {
   CardMaster master = 14;
   uint32 note_count = 16;
   uint32 open_actions = 17;
+  string workspace_id = 18;
   reserved 15;
   reserved "has_diff";
 }
@@ -120,6 +121,14 @@ message PanelTab {
   string label = 2;
 }
 
+message CollectionView {
+  string name = 1;
+  string search = 2;
+  string media = 3;
+  repeated string tags = 4;
+  string status = 5;
+}
+
 message Placement {
   string id = 1;
   string item_id = 2;
@@ -132,6 +141,8 @@ message Placement {
   repeated PanelTab tabs = 9;
   string tab_id = 10;
   bool auto_height = 11;
+  string collection_layout = 12;
+  CollectionView collection_view = 13;
 }
 
 message Connection {
@@ -152,6 +163,7 @@ message Board {
   repeated Item items = 5;
   repeated Item ancestors = 6;
   bool can_edit = 7;
+  map<string, bytes> previews = 8;
 }
 
 message GetBoardRequest {
@@ -172,6 +184,12 @@ message NewItem {
 }
 
 // All changes are committed together. An operation ID deduplicates retries.
+message CollectionPick {
+  string collection_id = 1;
+  string item_id = 2;
+  bool remove = 3;
+}
+
 message ApplyChangesRequest {
   string board_id = 1;
   string operation_id = 2;
@@ -180,6 +198,7 @@ message ApplyChangesRequest {
   repeated string remove = 5;
   repeated Connection connect = 6;
   repeated string disconnect = 7;
+  CollectionPick pick = 8;
 }
 
 message ApplyChangesResponse {
@@ -313,10 +332,16 @@ message GetCollectionResponse {
   repeated string picked = 2;
 }
 
+message CollectionMedia {
+  string id = 1;
+  string asset_id = 2;
+}
+
 message EditCollectionRequest {
   string id = 1;
   repeated string add = 2;
   repeated string remove = 3;
+  repeated CollectionMedia media = 4;
 }
 
 message EditCollectionResponse {}

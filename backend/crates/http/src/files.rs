@@ -42,6 +42,25 @@ pub(crate) async fn upload(
     })))
 }
 
+pub(crate) async fn discard(
+    State(web): State<Web>,
+    session: Option<Extension<Session>>,
+    Path(workspace): Path<String>,
+    Json(ids): Json<Vec<String>>,
+) -> Result<StatusCode, HttpError> {
+    let Extension(session) = session.ok_or(Error::Unauthenticated)?;
+
+    web.app
+        .discard_uploads(
+            &Actor::Human(session.user),
+            &workspace,
+            &ids,
+        )
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
 pub(crate) struct Access {
     share: Option<String>,
@@ -87,7 +106,8 @@ pub(crate) async fn download(
 
     let data = web.app.blob(&asset).await?;
 
-    let disposition = if asset.media_type.starts_with("image/") {
+    let video = asset.media_type.starts_with("video/");
+    let disposition = if video || asset.media_type.starts_with("image/") {
         "inline".to_owned()
     } else {
         let filename: String =
@@ -99,7 +119,55 @@ pub(crate) async fn download(
         )
     };
 
+    let mut response_headers = HeaderMap::new();
+
+    if video {
+        response_headers.insert(
+            header::ACCEPT_RANGES,
+            header::HeaderValue::from_static("bytes"),
+        );
+    }
+
+    let mut status = StatusCode::OK;
+    let mut body = data;
+
+    if video
+        && !headers.contains_key(header::IF_RANGE)
+        && let Some(range) = headers
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok())
+        && let Some(bytes) = video_range(range, body.len())
+    {
+        let size = body.len();
+
+        if bytes.is_empty() {
+            return Ok((
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(
+                    header::CONTENT_RANGE,
+                    format!("bytes */{size}"),
+                )],
+            )
+                .into_response());
+        }
+
+        let value = format!(
+            "bytes {}-{}/{size}",
+            bytes.start,
+            bytes.end - 1
+        );
+
+        response_headers.insert(
+            header::CONTENT_RANGE,
+            value.parse().expect("numeric range"),
+        );
+        body = body.slice(bytes);
+        status = StatusCode::PARTIAL_CONTENT;
+    }
+
     Ok((
+        status,
+        response_headers,
         [
             (
                 header::CONTENT_TYPE,
@@ -115,9 +183,29 @@ pub(crate) async fn download(
                 CACHE_CONTROL.to_owned(),
             ),
         ],
-        data,
+        body,
     )
         .into_response())
+}
+
+fn video_range(header: &str, size: usize) -> Option<std::ops::Range<usize>> {
+    let (start, end) = header.strip_prefix("bytes=")?.split_once('-')?;
+
+    if start.is_empty() {
+        return Some(size.saturating_sub(end.parse().ok()?)..size);
+    }
+
+    let start = start.parse::<usize>().ok()?;
+    let end = if end.is_empty() {
+        size
+    } else {
+        end.parse::<usize>()
+            .ok()?
+            .saturating_add(1)
+            .min(size)
+    };
+
+    Some(start..end)
 }
 
 fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
@@ -139,6 +227,31 @@ fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_ranges() {
+        assert_eq!(
+            video_range("bytes=3-5", 8),
+            Some(3..6)
+        );
+        assert_eq!(
+            video_range("bytes=6-", 8),
+            Some(6..8)
+        );
+        assert_eq!(
+            video_range("bytes=-3", 8),
+            Some(5..8)
+        );
+        assert_eq!(
+            video_range("bytes=0-999", 8),
+            Some(0..8)
+        );
+        assert!(video_range("bytes=12-", 8).unwrap().is_empty());
+        assert_eq!(
+            video_range("bytes=1-2,4-5", 8),
+            None
+        );
+    }
 
     #[test]
     fn if_none_match_matches_exact_weak_list_and_wildcard() {

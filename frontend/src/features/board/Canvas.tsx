@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import {
+  NodeToolbar,
   ReactFlow,
   ReactFlowProvider,
   SelectionMode,
   ViewportPortal,
   useReactFlow,
+  useViewportStore,
   type Connection as FlowConnection,
   type OnEdgesChange,
   type OnNodesChange,
@@ -19,6 +21,8 @@ import { cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
 import { Card } from './Card'
+import { Collection } from '../editor/Collection'
+import './collection/collection.css'
 import { BoardEdge, EdgeMarkers, useActiveNode, type CanvasEdge } from './BoardEdge'
 import { CanvasDots, intersectsRect, useVisibleRegion, type WorldRect } from './CanvasDots'
 import { frameFit } from './BoardLegend'
@@ -246,22 +250,30 @@ function Surface({
   const boardId = board.board!.id
   const presence = usePresence(boardId, !share)
   const canvas = useCanvas(board, { inspect, search, legend })
+  const [collectionPointer, setCollectionPointer] = useState(false)
   const [edge, setEdge] = useState<Connection>()
   const middleDrag = useRef<{ x: number; y: number; moved: boolean } | null>(
     null,
   )
   const [params] = useSearchParams()
+  const { key: locationKey } = useLocation()
   const frameId = params.get('frame')
+  const compactTools = useViewportStore(state => state.transform[2] < 0.4)
+  const multipleGroups = board.placements.filter(p => p.collectionLayout).length > 1
+  const viewId = params.get('view')
+  const inspecting = params.has('item')
   const workspaceId = board.workspaceId
   const [viewport] = useState(() =>
-    share || frameId || params.has('fit')
+    share || frameId || viewId || params.has('fit')
       ? undefined
       : cache.getQueryData<Viewport>(['viewport', workspaceId, boardId]),
   )
   const [fitOnLoad] = useState(!viewport && board.placements.length > 0)
   const [initialFit] = useState(() => {
     const fit = boardFit()
-    const frame = board.placements.find((place) => place.itemId === frameId)
+    const frame = board.placements.find(place =>
+      place.itemId === frameId || (place.id === viewId && place.collectionLayout),
+    )
 
     if (frame) {
       return frameFit(
@@ -324,7 +336,7 @@ function Surface({
   // Capture the actual view before navigation, even mid-zoom. A frame's
   // focused view must never replace the board's independent viewport.
   useLayoutEffect(() => {
-    if (share || frameId) return
+    if (share || frameId || viewId) return
 
     return () => {
       if (flow.viewportInitialized) {
@@ -334,7 +346,7 @@ function Surface({
         )
       }
     }
-  }, [share, frameId, flow, workspaceId, boardId])
+  }, [share, frameId, viewId, flow, workspaceId, boardId])
 
   useEffect(() => () => useActiveNode.getState().reset(), [boardId])
 
@@ -354,6 +366,21 @@ function Surface({
     return byPlace
   }, [presence.peers])
   const { view } = canvas
+  const lastView = useRef({ viewId, locationKey, inspecting })
+
+  useEffect(() => {
+    const previous = lastView.current
+    const closing = previous.inspecting && previous.viewId === viewId
+
+    if (viewId && !inspecting && !closing && locationKey !== previous.locationKey) {
+      const group = canvas.places.get(viewId)
+
+      if (group?.collectionLayout) canvas.fitGroup(group)
+    }
+
+    lastView.current = { viewId, locationKey, inspecting }
+  })
+
   const visibleRegion = useVisibleRegion(
     view.placements.length > CULL_THRESHOLD,
     initialRegion,
@@ -389,6 +416,12 @@ function Surface({
     [nodes, canvas.uploads],
   )
   const { lines } = canvas
+  const edgePlaces = useMemo(
+    () => canvas.projected.size
+      ? new Map(view.placements.map((place) => [place.id, place]))
+      : canvas.places,
+    [canvas.places, canvas.projected, view.placements],
+  )
   const edges = useMemo(
     () =>
       reuseEdges(
@@ -396,7 +429,7 @@ function Surface({
         lines,
         ports,
         autoRoutes,
-        canvas.places,
+        edgePlaces,
         visibleRegion,
       ),
     [
@@ -405,14 +438,15 @@ function Surface({
       view.connections,
       ports,
       autoRoutes,
-      canvas.places,
+      edgePlaces,
       visibleRegion,
     ],
   )
 
   const elevateNodesOnSelect = useMemo(
-    () => !board.items.some((item) => defaultLayer(item.kind) < 0),
-    [board.items],
+    () => !board.items.some((item) => defaultLayer(item.kind) < 0)
+      && !board.placements.some(place => place.collectionLayout),
+    [board.items, board.placements],
   )
 
   const latestRef = useRef({ canvas, board, editable, share, open, flow })
@@ -499,6 +533,9 @@ function Surface({
     <main
       className="board-root"
       data-tool={tool}
+      onPointerDownCapture={event => {
+        setCollectionPointer(!!(event.target as Element).closest('.collection-member'))
+      }}
       onFocus={(event) => {
         useActiveNode
           .getState()
@@ -518,9 +555,13 @@ function Surface({
         const point = mouse(event.clientX, event.clientY)
 
         if (!editable) return
-        if (event.dataTransfer.files.length)
-          canvas.upload(Array.from(event.dataTransfer.files), point)
-        else if (event.dataTransfer.getData('text/uri-list'))
+        if (event.dataTransfer.files.length) {
+          const { collection: group } = canvas.dropTargets(point)
+          const drop = group && canvas.collectionDrops.current.get(group.id)
+
+          if (drop) drop(event.dataTransfer.files)
+          else canvas.upload(Array.from(event.dataTransfer.files), point)
+        } else if (event.dataTransfer.getData('text/uri-list'))
           canvas.link(event.dataTransfer.getData('text/uri-list'), point)
       }}
     >
@@ -587,7 +628,7 @@ function Surface({
           panOnDrag={hand || share ? true : panButtons}
           panOnScroll
           zoomOnDoubleClick={false}
-          snapToGrid={canvas.snap}
+          snapToGrid={canvas.snap && !collectionPointer}
           snapGrid={snapGrid}
           minZoom={0.01}
           maxZoom={3}
@@ -598,8 +639,44 @@ function Surface({
           proOptions={proOptions}
         >
           <CanvasDots />
+          {!share && board.placements.map(place => {
+            if (!place.collectionLayout) return null
+
+            const item = items.get(place.itemId)
+
+            if (!item || !view.placements.some(p => p.id === place.id)) return null
+
+            return (
+              <NodeToolbar
+                key={place.id}
+                nodeId={place.id}
+                className={compactTools && multipleGroups ? 'compact-collection' : undefined}
+                isVisible
+                offset={8}
+                style={{ zIndex: 6 }}
+              >
+                <Collection
+                  boardId={boardId}
+                  item={item}
+                  workspaceId={workspaceId}
+                  editable={editable}
+                  open={open}
+                  group={place}
+                  canvas={canvas}
+                />
+              </NodeToolbar>
+            )
+          })}
           <EdgeMarkers />
           <ViewportPortal>
+            {canvas.slots.map(({ id, x, y, width, height }) => (
+              <div
+                key={id}
+                className="collection-slot"
+                aria-hidden="true"
+                style={{ width, height, transform: `translate(${x}px, ${y}px)` }}
+              />
+            ))}
             {presence.peers.map((peer, index) => (
               <div
                 className="peer"

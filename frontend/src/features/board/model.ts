@@ -326,6 +326,13 @@ export function inverse(board: Board, change: Change): Change {
   const disconnected = new Set(change.disconnect)
 
   return {
+    pick: change.pick
+      ? {
+          collectionId: change.pick.collectionId,
+          itemId: change.pick.itemId,
+          remove: !change.pick.remove,
+        }
+      : undefined,
     remove: change.place
       ?.filter((p) => !board.placements.some((before) => before.id === p.id))
       .map((p) => p.id!),

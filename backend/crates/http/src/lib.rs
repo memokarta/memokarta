@@ -55,6 +55,10 @@ pub fn routes(web: Web, rpc: Router) -> Router {
             )),
         )
         .route(
+            "/files/{id}/discard",
+            post(files::discard),
+        )
+        .route(
             "/files/render/{id}",
             post(render::board)
                 .layer(DefaultBodyLimit::max(

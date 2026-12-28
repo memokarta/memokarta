@@ -145,15 +145,20 @@ impl Store {
         .db()
     }
 
-    pub async fn remove_unused_asset(&mut self, item: &Item) -> Result<bool> {
+    pub async fn remove_unused_asset(
+        &mut self,
+        id: &str,
+        workspace: &str,
+        uploader: &str,
+    ) -> Result<bool> {
         let result = sqlx::query(
             "DELETE FROM assets WHERE id = $1 AND workspace_id = $2 AND uploader = $3
              AND NOT EXISTS (SELECT 1 FROM items WHERE asset_id = $1)
              AND NOT EXISTS (SELECT 1 FROM document_assets WHERE asset_id = $1)",
         )
-        .bind(&item.asset_id)
-        .bind(&item.workspace_id)
-        .bind(&item.author)
+        .bind(id)
+        .bind(workspace)
+        .bind(uploader)
         .execute(&mut *self.tx)
         .await
         .db()?;

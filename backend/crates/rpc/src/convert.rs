@@ -246,6 +246,11 @@ impl From<d::CollectionPreview> for CollectionPreview {
 
 pub(crate) fn item(value: d::Item, user: &str) -> Item {
     Item {
+        workspace_id: if user.is_empty() {
+            String::new()
+        } else {
+            value.workspace_id
+        },
         note_count: value.note_count,
         open_actions: value.open_actions,
         master: value
@@ -312,6 +317,18 @@ impl From<d::Placement> for Placement {
             width: p.width,
             height: p.height,
             auto_height: p.auto_height,
+            collection_layout: p.collection_layout,
+            collection_view: p
+                .collection_view
+                .map(|view| CollectionView {
+                    name: view.name,
+                    search: view.search,
+                    media: view.media,
+                    tags: view.tags,
+                    status: view.status,
+                    ..Default::default()
+                })
+                .into(),
             group_id: p.group_id,
             tabs: p
                 .tabs
@@ -339,6 +356,16 @@ impl From<Placement> for d::Placement {
             width: p.width,
             height: p.height,
             auto_height: p.auto_height,
+            collection_layout: p.collection_layout,
+            collection_view: p.collection_view.into_option().map(|view| {
+                d::CollectionView {
+                    name: view.name,
+                    search: view.search,
+                    media: view.media,
+                    tags: view.tags,
+                    status: view.status,
+                }
+            }),
             group_id: p.group_id,
             tabs: p
                 .tabs

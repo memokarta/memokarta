@@ -1,0 +1,203 @@
+.card-face[data-collection-layout] {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  overflow: visible;
+  border-radius: 26px;
+}
+.card-face[data-collection-layout='masonry'] {
+  background: color-mix(in srgb, var(--surface) 30%, transparent);
+}
+.card-face[data-collection-layout]:hover {
+  outline: 1px dashed var(--line-strong);
+}
+.collection-grip {
+  position: absolute;
+  inset: 0;
+  font-size: 0;
+  cursor: grab;
+}
+.group-tools,
+.collection-options,
+.collection-picker {
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--float-shadow);
+  border: 1px solid var(--line);
+  padding: 5px;
+  pointer-events: auto;
+}
+.group-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  max-width: calc(100vw - 28px);
+  overflow-x: auto;
+}
+.group-tools button {
+  flex: none;
+}
+.group-tools button[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--blue);
+}
+.group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.group-title strong {
+  max-width: 200px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.group-title small {
+  color: var(--subtle);
+}
+.group-divider {
+  height: 20px;
+  width: 1px;
+  margin: 0 5px;
+  background: var(--line);
+}
+.group-tools .collection-filters {
+  width: 188px;
+  flex: none;
+}
+.collection-options,
+.collection-picker {
+  z-index: 45;
+  width: min(340px, 90vw);
+  max-height: min(60vh, 490px);
+  padding: 12px;
+  overflow: auto;
+  gap: 8px;
+}
+.collection-options select {
+  width: 100%;
+}
+.collection-filters button svg {
+  position: static;
+  transform: none;
+}
+.card-face[data-video] {
+  padding: 0;
+}
+.card-face[data-video] figure {
+  position: relative;
+  height: 100%;
+}
+.card-face[data-video] :is(video, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.card-face[data-video] figcaption {
+  display: none;
+}
+.cloud-play {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  color: white;
+  padding: 5px;
+  border-radius: 50%;
+  background: #0009;
+  pointer-events: none;
+}
+[data-slot='dialog-content'].cloud-preview {
+  width: min(94vw, 1280px);
+  max-width: none;
+  max-height: 95dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.cloud-preview :is(img, video) {
+  margin: auto;
+  max-height: 72dvh;
+  max-width: 100%;
+}
+
+.view-editor {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.view-facets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 8px;
+}
+.view-facets :is(select, button) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.view-summary {
+  display: grid;
+  gap: 4px;
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.view-summary small {
+  color: var(--subtle);
+}
+
+/* At overview zoom nearby groups only need a label until the user interacts. */
+.compact-collection:not(:hover, :focus-within)
+  .group-tools:not(:has([data-state='open'])) {
+  max-width: 192px;
+  overflow: hidden;
+  width: min-content;
+}
+
+.compact-collection:not(:hover, :focus-within) .group-title strong {
+  max-width: 116px;
+}
+
+.compact-collection:not(:hover, :focus-within)
+  .group-tools:not(:has([data-state='open']))
+  > :not(.group-title) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.react-flow__node-toolbar:is(:hover, :focus-within) {
+  z-index: 8 !important;
+}
+
+.collection-slot {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--blue) 35%, transparent);
+}
+
+.react-flow__node.collection-member.following-pointer {
+  z-index: 1002 !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collection-member,
+  .collection-slot {
+    transition: transform 180ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+
+  .collection-member:is(.following-pointer, .following-group) {
+    transition: none;
+  }
+
+  .collection-member > .card-face {
+    transition: box-shadow 120ms ease-out;
+  }
+}

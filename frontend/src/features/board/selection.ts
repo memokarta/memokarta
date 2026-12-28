@@ -206,7 +206,7 @@ export function pngFilename(
   return (cleaned || 'memokarta') + '.png'
 }
 
-function withMovedChildren(
+export function withMovedChildren(
   moved: Placement[],
   all: Placement[],
   items: Map<string, Item>,
@@ -222,11 +222,11 @@ function withMovedChildren(
     updates.set(next.id, next)
   }
 
-  for (const [id, next] of [...updates]) {
+  for (const [id, next] of updates) {
     const before = byId.get(id)!
     const kind = items.get(before.itemId)?.kind
 
-    if (!isContainerKind(kind)) continue
+    if (!before.collectionLayout && !isContainerKind(kind)) continue
 
     const dx = next.x - before.x
     const dy = next.y - before.y
@@ -514,8 +514,9 @@ export function duplicateSelection(
 ): { change: Change; selectIds: string[] } | undefined {
   if (!selected.length) return undefined
 
+  const byId = new Map(board.placements.map((place) => [place.id, place]))
   const included = new Map<string, Placement>(
-    selected.map((place) => [place.id, place]),
+    selected.map((place) => [place.id, byId.get(place.id) ?? place]),
   )
 
   // Include children of any selected container so duplicating a frame or
@@ -540,7 +541,6 @@ export function duplicateSelection(
     placeMap.set(id, crypto.randomUUID())
   }
 
-  const byId = new Map(board.placements.map((place) => [place.id, place]))
   const create: NonNullable<Change['create']> = []
   const place: NonNullable<Change['place']> = []
   const offset = 36
@@ -553,7 +553,9 @@ export function duplicateSelection(
     const newPlaceId = placeMap.get(original.id)!
     let itemId = original.itemId
 
-    if (cloneableKinds.has(item.kind)) {
+    const parent = included.get(original.groupId)
+
+    if (!parent?.collectionLayout && cloneableKinds.has(item.kind)) {
       itemId = crypto.randomUUID()
       const source = item.content
 
@@ -605,7 +607,7 @@ export function duplicateSelection(
         groupId = fitted.groupId
         tabId = fitted.tabId
       }
-    } else if (!isContainerKind(item.kind)) {
+    } else if (!original.collectionLayout && !isContainerKind(item.kind)) {
       const assigned = groupAt({
         x,
         y,
@@ -630,6 +632,8 @@ export function duplicateSelection(
       groupId,
       tabId,
       autoHeight: original.autoHeight,
+      collectionLayout: original.collectionLayout,
+      collectionView: original.collectionView,
       tabs: original.tabs.map((tab) => ({ id: tab.id, label: tab.label })),
     })
   }
