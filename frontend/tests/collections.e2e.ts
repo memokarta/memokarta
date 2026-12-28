@@ -695,3 +695,52 @@ test('undo and redo a drop together with collection membership', async ({ page }
   await expect.poll(picks).toEqual([note])
   await expect(card).toHaveAttribute('data-member', /.+/)
 })
+
+test('tag edits refresh membership in an open collection', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()
+  const collection = randomUUID()
+  const note = randomUUID()
+
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: [
+        { id: collection, kind: 'collection', content: { title: 'Art', tags: ['art'] } },
+        { id: note, kind: 'note', content: { title: 'Study' } },
+      ],
+      place: [collection, note].map((itemId, index) => ({
+        id: randomUUID(),
+        itemId,
+        width: 280,
+        height: 190,
+        x: 100 + index * 340,
+        y: 120,
+      })),
+    },
+  )
+  await button(page, 'Arrange as cloud').click()
+
+  const count = page.locator('.group-title small')
+
+  await expect(count).toHaveText('0')
+  await rpc(
+    page,
+    'BoardService/UpdateItem',
+    { id: note, version: 1, content: { title: 'Study', tags: ['art'] } },
+  )
+  await expect(count).toHaveText('1')
+  await expect(button(page, 'Refresh view')).toBeVisible()
+  await rpc(
+    page,
+    'BoardService/UpdateItem',
+    { id: note, version: 2, content: { title: 'Study' } },
+  )
+  await expect(count).toHaveText('0')
+  await expect(button(page, 'Refresh view')).toHaveCount(0)
+})

@@ -94,14 +94,22 @@ export function Collection({
     queryFn: () => boardApi.getCollection({ id: item.id }),
     staleTime: 0,
   })
-  const lastVersion = useRef(item.version)
+  const previous = useRef(item)
 
   useEffect(() => {
-    if (lastVersion.current === item.version) return
+    const before = previous.current
+    previous.current = item
 
-    lastVersion.current = item.version
-    void cache.invalidateQueries({ queryKey: ['collection', item.id] })
-  }, [item.id, item.version])
+    // Tag matches change the board preview without editing the collection.
+    if (before.version === item.version && before.collection === item.collection) {
+      return
+    }
+
+    void cache.invalidateQueries(
+      { queryKey: ['collection', item.id] },
+      { cancelRefetch: false },
+    )
+  }, [item])
 
   const results = useQuery({
     queryKey: ['candidates', workspaceId, query],
