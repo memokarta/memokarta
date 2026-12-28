@@ -90,3 +90,358 @@ test('show four preview rows and filter a collection locally', async ({
   await expect(visitor.locator('.collection-count')).toHaveCount(0)
   await visitor.close()
 })
+
+test('pack, filter and edit native collection placements', async ({
+  page,
+}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname
+    .split('/')
+    .pop()
+  const cards = Array.from({ length: 10 }, (_, index) => ({
+    id: randomUUID(),
+    kind: 'note',
+    content: {
+      title: 'Scene ' + index,
+      text: 'Corridor',
+      properties: { style: index % 2 ? 'brutalism' : 'minimal' },
+      tags: index % 2 ? ['dark', 'interior'] : ['light'],
+    },
+  }))
+  const id = randomUUID()
+
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: [
+        ...cards,
+        {
+          id,
+          kind: 'collection',
+          content: { title: 'References' },
+          collectionItemIds: cards.map((card) => card.id),
+        },
+      ],
+      place: [
+        { id: randomUUID(), itemId: id, x: 100, y: 100, width: 284, height: 170 },
+        ...cards.map((card, index) => ({
+          id: randomUUID(),
+          itemId: card.id,
+          x: 420 + (index % 5) * 200,
+          y: 100 + Math.floor(index / 5) * 200,
+          width: 180,
+          height: 160,
+        })),
+      ],
+    },
+  )
+  await button(page, 'Arrange as cloud').click()
+
+  const tiles = page.locator('.react-flow__node [data-member]')
+  const search = page.getByRole('searchbox', { name: 'Search collection' })
+
+  await expect(tiles).toHaveCount(10)
+  await expect(page.locator('.item-sheet')).toHaveCount(0)
+  await expect(tiles.first()).toBeInViewport()
+  await page.reload()
+  await expect(tiles.first()).toBeInViewport()
+  const saved = () => rpc(
+    page,
+    'BoardService/GetBoard',
+    { id: boardId },
+  )
+  const original = (await saved()).board.placements
+  const viewport = page.locator('.react-flow__viewport')
+  const transform = () => viewport.evaluate(element => element.style.transform)
+
+  await tiles.first().hover()
+
+  const before = await transform()
+
+  await page.mouse.wheel(0, 170)
+  await expect.poll(transform).not.toBe(before)
+  await button(page, 'Zoom in').click()
+  await button(page, 'Fit collection').click()
+  await expect(tiles.first()).toBeInViewport()
+  await button(page, 'Filters').click()
+  await page.getByLabel('Style', { exact: true }).selectOption('style:brutalism')
+  await expect(tiles).toHaveCount(5)
+  await button(page, 'Style · brutalism').click()
+  await page.getByLabel('Filter by tag').selectOption('dark')
+  await expect(tiles).toHaveCount(5)
+  await page.keyboard.press('Escape')
+  await button(page, 'Search collection').click()
+  await search.fill('3 corridor')
+  await expect(tiles).toHaveCount(1)
+  expect((await saved()).board.placements).toEqual(original)
+  await button(page, 'Masonry').click()
+  await expect(button(page, 'Masonry')).toHaveAttribute('aria-pressed', 'true')
+  await expect(tiles).toHaveCount(1)
+  await button(page, 'Clear filters').click()
+  await expect(tiles).toHaveCount(10)
+  await button(page, 'Cloud').click()
+  await expect(button(page, 'Cloud')).toHaveAttribute('aria-pressed', 'true')
+
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+
+    canvas.width = 100
+    canvas.height = 150
+
+    return canvas.toDataURL().split(',')[1]
+  })
+
+  const transfer = await page.evaluateHandle(encoded => {
+    const data = new DataTransfer()
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+
+    data.items.add(new File(
+      [bytes],
+      'portrait.png',
+      { type: 'image/png' },
+    ))
+
+    return data
+  }, image)
+  const target = await tiles.first().boundingBox()
+
+  await tiles.first().dispatchEvent('drop', {
+    dataTransfer: transfer,
+    clientX: target!.x + 5,
+    clientY: target!.y + 5,
+  })
+  await expect(tiles).toHaveCount(11)
+  await button(page, 'Filters').click()
+  await page.getByLabel('Media kind').selectOption('image')
+  await expect(tiles).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await tiles.first().locator('img').dblclick()
+  await expect(button(page, 'Open card')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.cloud-preview')).toHaveCount(0)
+  await expect(tiles).toHaveCount(1)
+  await page.reload()
+  await expect(tiles).toHaveCount(11)
+  await expect(tiles.locator('img')).toHaveJSProperty('naturalWidth', 100)
+
+  const portrait = (await tiles.locator('img').boundingBox())!
+
+  expect(portrait.height / portrait.width).toBeCloseTo(1.5, 1)
+
+  const clip = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    const stream = canvas.captureStream(10)
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+    const data = new Promise<Blob>((resolve) => {
+      recorder.ondataavailable = (event) => resolve(event.data)
+    })
+
+    recorder.start()
+    canvas.getContext('2d')!.fillRect(
+      0,
+      0,
+      100,
+      100,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    recorder.stop()
+    stream.getTracks().forEach((track) => track.stop())
+
+    return Array.from(new Uint8Array(await (await data).arrayBuffer()))
+  })
+
+  await page.getByLabel('Media files').setInputFiles({
+    name: 'study.webm',
+    mimeType: 'video/webm',
+    buffer: Buffer.from(clip),
+  })
+
+  const video = tiles.locator('video')
+
+  await expect(video).toHaveJSProperty('videoWidth', 300)
+
+  const src = await video.getAttribute('src')
+  const response = await page.request.get(new URL(src!, page.url()).href, {
+    headers: { Range: 'bytes=0-9' },
+  })
+
+  expect(response.status()).toBe(206)
+  expect(response.headers()['content-type']).toBe('video/webm')
+  expect(await response.body()).toHaveLength(10)
+
+  type Position = { id: string; groupId?: string; x: number; y: number; width: number; height: number }
+  const positions = async () => {
+    const { placements }: { placements: Position[] } = (await saved()).board
+
+    return placements.filter(p => p.groupId)
+  }
+  const prior = await positions()
+  const source = prior.find(p => prior.some(other => p.x === other.x && p.id !== other.id))!
+  const destination = prior.find(p => p.x !== source.x)!
+  const card = (id: string) => page.locator('[data-id="' + id + '"].react-flow__node')
+  const initialTarget = await card(source.id).evaluate(el => el.style.transform)
+  const box = (await card(destination.id).boundingBox())!
+
+  await card(source.id).hover()
+  await page.mouse.down()
+  await page.mouse.move(
+    box.x + box.width / 2,
+    box.y + box.height * 0.4,
+    { steps: 10 },
+  )
+  await expect(page.locator('.collection-slot')).toBeVisible()
+  await expect(card(source.id)).toHaveCSS('transition-duration', '0s')
+  await expect(card(destination.id)).toHaveClass(/making-room/)
+  await expect(card(destination.id)).toHaveCSS('transition-duration', '0.18s')
+  await expect(card(source.id).locator('.card-face')).toHaveCSS('rotate', 'none')
+  await expect(card(source.id).locator('.card-face')).toHaveCSS('scale', 'none')
+
+  // Observe the actual release frames, including the first render before
+  // the board mutation is visible to React Query.
+  const release = await card(source.id).evaluateHandle(node => {
+    const targets: string[] = []
+    const frames: number[] = []
+    const start = performance.now()
+    const done = new Promise<void>(resolve => {
+      function sample() {
+        targets.push(node.style.transform)
+        frames.push(node.getBoundingClientRect().x)
+
+        if (performance.now() - start < 350) requestAnimationFrame(sample)
+        else resolve()
+      }
+
+      sample()
+    })
+
+    return { done, frames, targets }
+  })
+
+  await page.mouse.up()
+
+  const samples = await release.evaluate(async trace => {
+    await trace.done
+
+    return { frames: trace.frames, targets: trace.targets }
+  })
+
+  await release.dispose()
+  expect(samples.targets).not.toContain(initialTarget)
+
+  const direction = Math.sign(samples.frames.at(-1)! - samples.frames[0])
+
+  for (let i = 1; i < samples.frames.length; i++) {
+    const step = samples.frames[i] - samples.frames[i - 1]
+
+    expect(direction * step).toBeGreaterThanOrEqual(-0.5)
+  }
+
+  await expect(page.locator('.collection-slot')).toHaveCount(0)
+  await expect(card(source.id)).toHaveClass(/at-rest/)
+  await expect.poll(async () => (await positions()).find(p => p.id === source.id)?.x).toBe(destination.x)
+
+  const packed = await positions()
+
+  expect(packed).toHaveLength(prior.length)
+  expect(packed.find(p => p.id === destination.id)?.y).not.toBe(destination.y)
+
+  for (const [index, a] of packed.entries()) {
+    for (const b of packed.slice(index + 1)) {
+      expect(a.x + a.width <= b.x || b.x + b.width <= a.x ||
+        a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true)
+    }
+  }
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(() => card(source.id).evaluate(el =>
+    parseFloat(getComputedStyle(el).transitionDuration)
+  )).toBeLessThan(0.001)
+  await button(page, 'Undo').click()
+  await expect.poll(positions).toEqual(prior)
+  await button(page, 'Redo').click()
+  await expect.poll(positions).toEqual(packed)
+  await page.reload()
+  await expect(tiles).toHaveCount(12)
+  expect(await positions()).toEqual(packed)
+})
+
+test('place independent filtered views, edit defaults and remove only the view', async ({page}) => {
+  await login(page)
+  await newSpace(page)
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()
+  const id = randomUUID()
+  const children = ['Night garden', 'Night street', 'Day garden'].map(title => ({
+    id: randomUUID(),
+    kind: 'note',
+    content: { title, tags: [title.split(' ')[0].toLowerCase()] },
+  }))
+
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: [...children, {
+        id,
+        kind: 'collection',
+        collectionItemIds: children.map(child => child.id),
+        content: {title:'Studies'},
+      }],
+      place: [...children, {id}].map((entry,index) => ({
+        id: randomUUID(),
+        itemId: entry.id,
+        width: 280,
+        height: 190,
+        x: 100 + index * 340,
+        y: 120,
+      })),
+    },
+  )
+  await button(page, 'Arrange as cloud').click()
+  await expect(button(page, 'New view')).toBeVisible()
+  await button(page, 'Filters').click()
+  await page.getByLabel('Filter by tag').selectOption('night')
+  await page.keyboard.press('Escape')
+  await button(page, 'Save as view').click()
+
+  const dialog = page.getByRole('dialog')
+  const name = dialog.getByLabel('View name')
+
+  await expect(dialog.getByRole('button', {name:'night',exact:true})).toBeVisible()
+  await name.fill('After dark')
+  await dialog.getByRole('button', {name:'Masonry'}).click()
+  await dialog.getByRole('button', { name: 'Add to board' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  const views = page.locator('.group-tools')
+  const named = views.filter({hasText:'After dark'})
+
+  await expect(views).toHaveCount(2)
+  await expect(named.locator('small')).toHaveText('2')
+  await expect(views.filter({hasText:'Studies'}).locator('small')).toHaveText('3')
+  await page.reload()
+  await expect(named.getByRole('button',{name:'Masonry'})).toHaveAttribute('aria-pressed','true')
+  await button(page, 'Collection views').click()
+  await page.getByRole('menuitem', {name:'After dark'}).click()
+  await expect(page).toHaveURL(/\?view=/)
+  await named.getByRole('button',{name:'Edit view'}).click()
+  await name.fill('Night walks')
+  await dialog.getByRole('searchbox').fill('street')
+  await dialog.getByRole('button',{name:'Save view'}).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(views.filter({hasText:'Night walks'}).locator('small')).toHaveText('1')
+  await expect(page.locator('[data-member]')).toHaveCount(4)
+  await button(page, 'Edit view').click()
+  await dialog.getByRole('button',{name:'Remove view'}).click()
+  await expect(views).toHaveCount(1)
+  await expect(page.locator('[data-member]')).toHaveCount(3)
+  await button(page,'Undo').click()
+  await expect(views).toHaveCount(2)
+})

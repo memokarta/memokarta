@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -18,6 +18,7 @@ pub const DEFAULT_CACHE_BYTES: usize = 128 * 1024 * 1024;
 pub struct Blobs {
     store: Arc<dyn ObjectStore>,
     cache: Option<Arc<BlobCache>>,
+    preview_dir: Option<PathBuf>,
 }
 
 struct BlobCache {
@@ -86,7 +87,11 @@ impl CacheState {
 
 impl Blobs {
     fn from_store(store: Arc<dyn ObjectStore>) -> Self {
-        Self { store, cache: None }
+        Self {
+            store,
+            cache: None,
+            preview_dir: None,
+        }
     }
 
     pub fn filesystem(root: &Path) -> Result<Self> {
@@ -94,7 +99,10 @@ impl Blobs {
 
         let fs = LocalFileSystem::new_with_prefix(root).map_err(Error::internal)?;
 
-        Ok(Self::from_store(Arc::new(fs)))
+        let mut blobs = Self::from_store(Arc::new(fs));
+        blobs.preview_dir = Some(root.join("previews"));
+
+        Ok(blobs)
     }
 
     pub fn s3(bucket: &str) -> Result<Self> {
@@ -119,6 +127,49 @@ impl Blobs {
         });
 
         self
+    }
+
+    pub async fn previews(&self, ids: Vec<String>) -> HashMap<String, Vec<u8>> {
+        let Some(dir) = self.preview_dir.clone() else {
+            return HashMap::new();
+        };
+
+        tokio::task::spawn_blocking(move || {
+            let mut previews = HashMap::new();
+
+            if !dir.is_dir() {
+                return previews;
+            }
+
+            let mut remaining: usize = 2 * 1024 * 1024;
+
+            for id in ids {
+                if remaining == 0 {
+                    break;
+                }
+
+                if previews.contains_key(&id) || mind_domain::check_id(&id).is_err() {
+                    continue;
+                }
+
+                let path = dir.join(format!("{id}.jpg"));
+
+                if let Ok(meta) = path.symlink_metadata()
+                    && meta.is_file()
+                    && meta.len() <= remaining.min(64 * 1024) as u64
+                    && let Ok(data) = std::fs::read(path)
+                    && data.len() <= remaining.min(64 * 1024)
+                    && data.starts_with(&[0xff, 0xd8, 0xff])
+                {
+                    remaining -= data.len();
+                    previews.insert(id, data);
+                }
+            }
+
+            previews
+        })
+        .await
+        .unwrap_or_default()
     }
 
     pub async fn put(&self, id: &str, data: Bytes) -> Result<()> {
@@ -206,7 +257,17 @@ impl Blobs {
         self.store
             .delete(&Key::from(id))
             .await
-            .map_err(Error::internal)
+            .map_err(Error::internal)?;
+
+        if let Some(dir) = &self.preview_dir
+            && mind_domain::check_id(id).is_ok()
+            && let Err(error) = tokio::fs::remove_file(dir.join(format!("{id}.jpg"))).await
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(Error::internal(error));
+        }
+
+        Ok(())
     }
 
     async fn fetch(&self, id: &str) -> Result<Bytes> {

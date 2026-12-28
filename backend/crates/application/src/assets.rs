@@ -214,6 +214,17 @@ fn media_type(data: &[u8]) -> &'static str {
         "image/webp"
     } else if data.starts_with(b"GIF89a") || data.starts_with(b"GIF87a") {
         "image/gif"
+    } else if data.get(4..8) == Some(b"ftyp")
+        && matches!(
+            data.get(8..12),
+            Some(b"isom" | b"iso2" | b"mp41" | b"mp42" | b"avc1" | b"M4V ")
+        )
+    {
+        "video/mp4"
+    } else if data.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        && data.windows(4).take(125).any(|w| w == b"webm")
+    {
+        "video/webm"
     } else {
         "application/octet-stream"
     }

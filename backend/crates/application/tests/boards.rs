@@ -17,6 +17,8 @@ fn place(item_id: &str) -> Placement {
         height: 110.,
         auto_height: false,
         group_id: String::new(),
+        collection_layout: String::new(),
+        collection_view: None,
         tab_id: String::new(),
         tabs: vec![],
         layer: 0,
@@ -486,4 +488,85 @@ async fn sqlite_boards() -> Result<()> {
 #[ignore = "requires MIND_TEST_POSTGRES"]
 async fn postgres_boards() -> Result<()> {
     contract(&std::env::var("MIND_TEST_POSTGRES").unwrap()).await
+}
+
+#[tokio::test]
+async fn collection_media_is_atomic_and_inherits_access() -> Result<()> {
+    let (app, owner) = setup("sqlite::memory:").await?;
+    let space = app
+        .create_organization(&owner, "Studio")
+        .await?;
+    let actor = Actor::Human(owner.clone());
+    let collection = insert(
+        &app,
+        &actor,
+        &space.home,
+        "collection",
+    )
+    .await?;
+    let login = identity("Viewer");
+    let hash = invite(
+        &app,
+        &owner,
+        &space.id,
+        &login,
+        Role::Viewer,
+    )
+    .await?;
+    let (token, _) = app.sign_in(&login, &hash, "Viewer").await?;
+    let viewer = Actor::Human(app.session(&token).await?.user);
+    let clip = app
+        .upload(
+            &actor,
+            &space.id,
+            "study.mp4",
+            "\0\0\0 ftypisom".into(),
+        )
+        .await?;
+    let media_id = id();
+    let media = (
+        media_id.clone(),
+        clip.id.clone(),
+    );
+
+    assert_eq!(clip.media_type, "video/mp4");
+    assert!(
+        app.edit_collection_with_media(
+            &actor,
+            &collection,
+            &[],
+            &[],
+            vec![media.clone(), (id(), id())],
+        )
+        .await
+        .is_err()
+    );
+    assert!(app.inspect(&actor, &media_id).await.is_err());
+
+    app.edit_collection_with_media(
+        &actor,
+        &collection,
+        &[],
+        &[],
+        vec![media],
+    )
+    .await?;
+
+    assert_eq!(
+        app.collection(&viewer, &collection).await?.1,
+        vec![media_id]
+    );
+    assert!(app.download(&viewer, &clip.id).await.is_ok());
+
+    app.set_visibility(
+        &owner,
+        &collection,
+        "private",
+        vec![],
+    )
+    .await?;
+
+    assert!(app.download(&viewer, &clip.id).await.is_err());
+
+    Ok(())
 }

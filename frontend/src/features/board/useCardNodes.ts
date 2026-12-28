@@ -12,6 +12,7 @@ type Actions = { canvas: Canvas; open: (item: Item) => void }
 
 type View = {
   place: Placement
+  preview?: Uint8Array
   item: Item
   editable: boolean
   selected: boolean
@@ -23,6 +24,7 @@ type View = {
   members?: string
   highlight?: string
   share?: string
+  motion?: string
   hidden?: boolean
   delta?: Partial<Placement>
 }
@@ -50,6 +52,7 @@ function nodeFactory(current: () => Actions) {
     const prior = previous?.data
     const sameData =
       prior?.item === item &&
+      prior.preview === view.preview &&
       prior.editable === editable &&
       prior.share === share &&
       prior.editing === editing &&
@@ -61,7 +64,7 @@ function nodeFactory(current: () => Actions) {
       prior.members === view.members
     const sameSize =
       previous?.width === width && previous.measured?.height === height
-    const className =
+    const state =
       editing && place.autoHeight
         ? 'is-editing is-auto-height'
         : editing
@@ -69,6 +72,10 @@ function nodeFactory(current: () => Actions) {
           : place.autoHeight
             ? 'is-auto-height'
             : undefined
+
+    const className = view.motion
+      ? [state, 'collection-member', view.motion].filter(Boolean).join(' ')
+      : state
 
     if (
       previous &&
@@ -118,7 +125,7 @@ function nodeFactory(current: () => Actions) {
           ),
       // Imported placements can omit their layer. A frame should never win
       // hit testing over its contents just because its UUID sorts last.
-      zIndex: place.layer || defaultLayer(item.kind),
+      zIndex: place.collectionLayout ? -1 : place.layer || defaultLayer(item.kind),
       ariaLabel: item.content?.title || item.kind,
       selected,
       hidden,
@@ -127,6 +134,8 @@ function nodeFactory(current: () => Actions) {
         : {
             item,
             place,
+            preview: view.preview,
+            arrange: mode => void current().canvas.arrangeCollection(place, mode),
             editable,
             share,
             editing,
@@ -202,7 +211,7 @@ export function useCardNodes({
 }) {
   const current = useCurrentActions({ canvas, open })
   const node = useMemo(() => nodeFactory(current), [current])
-  const { items, active, moving, editing, members, tabs, places } = canvas
+  const { items, active, moving, tracking, editing, members, tabs, places } = canvas
 
   return useMemo(() => {
     const nodes: CardNode[] = []
@@ -219,6 +228,13 @@ export function useCardNodes({
       const width = delta?.width ?? place.width
       const height = delta?.height ?? place.height
       const isEditing = editable && editing === place.id
+      const managed = places.get(place.groupId)?.collectionLayout
+      const motion = !managed ? undefined
+        : tracking[place.groupId] ? 'following-group'
+        : tracking[place.id] ? 'following-pointer'
+        : delta ? 'making-room'
+        : 'at-rest'
+
       const hidden = Boolean(
         visibleRegion &&
           !isEditing &&
@@ -232,6 +248,8 @@ export function useCardNodes({
           item,
           editable,
           share,
+          motion,
+          preview: canvas.view.previews[item.assetId],
           selected: active.has(place.id),
           hidden,
           editing: isEditing ? inlineField(item.kind) : undefined,
@@ -251,11 +269,13 @@ export function useCardNodes({
     return nodes
   }, [
     placements,
+    canvas.view.previews,
     items,
     active,
     editing,
     editable,
     moving,
+    tracking,
     highlights,
     ports,
     autoPorts,

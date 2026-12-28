@@ -207,6 +207,16 @@ pub struct PanelTab {
     pub label: String,
 }
 
+#[derive(schemars::JsonSchema, Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CollectionView {
+    pub name: String,
+    pub search: String,
+    pub media: String,
+    pub tags: Vec<String>,
+    pub status: String,
+}
+
 #[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
@@ -219,6 +229,10 @@ pub struct Placement {
     /// Wrap note, record or snapshot content at the placement width. Height is the fallback until measured.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_height: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub collection_layout: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection_view: Option<CollectionView>,
     #[serde(default)]
     pub group_id: String,
     /// On a tab_view placement, supply 1 to 24 named tabs in order.
@@ -254,6 +268,24 @@ impl Placement {
             return Err(Error::validation(format!(
                 "{path}: invalid placement geometry (x={}, y={}, width={}, height={}; width/height must be 24..=50000 and x/y in -1e7..=1e7)",
                 self.x, self.y, self.width, self.height
+            )));
+        }
+
+        if let Some(view) = &self.collection_view
+            && (self.collection_layout.is_empty()
+                || view.name.trim().is_empty()
+                || view.name.chars().count() > 120
+                || view.search.len() > 1024
+                || view.status.len() > 1024
+                || !matches!(
+                    view.media.as_str(),
+                    "" | "image" | "video" | "card"
+                )
+                || view.tags.len() > 64
+                || view.tags.iter().any(|tag| tag.len() > 1024))
+        {
+            return Err(Error::validation(format!(
+                "{path}.collection_view: invalid view name, layout or filters"
             )));
         }
 

@@ -33,6 +33,8 @@ fn note_change(board_id: &str) -> Changes {
             layer: 0,
             auto_height: false,
             group_id: String::new(),
+            collection_layout: String::new(),
+            collection_view: None,
             tab_id: String::new(),
             tabs: vec![],
         }],

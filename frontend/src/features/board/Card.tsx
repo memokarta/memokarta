@@ -14,6 +14,8 @@ import {
   ArrowUpRight,
   Check,
   ChevronRight,
+  Cloud,
+  Columns3,
   FileText,
   Link2,
   LockKeyhole,
@@ -22,12 +24,12 @@ import {
   Square,
 } from 'lucide-react'
 import type { Item, PanelTab, Placement } from '@/gen/mind/v1/board_pb'
-import { AssetImage } from '@/components/AssetImage'
+import { Media } from './collection/Media'
+import { mediaKind, type Layout } from './collection/group'
 import { Shimmer } from '@/components/Shimmer'
 import { dismiss, warn } from '@/lib/notice'
 import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
-import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { Lists, Tabs } from './NavigationBlocks'
 import { TabView } from './TabView'
@@ -40,6 +42,8 @@ import { kindName, kinds, type Kind, title, webLink } from './model'
 export type CardNode = Node<
   {
     item: Item
+    preview?: Uint8Array
+    arrange: (mode: Layout) => void
     place: Placement
     editable: boolean
     editing?: CardEdit['field']
@@ -226,6 +230,8 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
     return <BlockFace item={item} share={share} />
   }
 
+  if (mediaKind(item) !== 'card') return <Media data={data} />
+
   switch (kind) {
     case 'tab_view':
       return <TabView data={data} />
@@ -279,18 +285,6 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
       )
     case 'text':
       return <div className="big-text">{content.text || heading}</div>
-    case 'image':
-      return (
-        <figure>
-          <AssetImage
-            src={fileUrl(item.assetId, share)}
-            alt={label}
-            loading="lazy"
-            draggable={false}
-          />
-          <figcaption className="truncate">{heading}</figcaption>
-        </figure>
-      )
     case 'board':
       return (
         <>
@@ -354,6 +348,10 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
       )
     }
     case 'collection': {
+      if (data.place.collectionLayout) {
+        return <span className="collection-grip">{heading}</span>
+      }
+
       const preview = item.collection
 
       return (
@@ -362,6 +360,18 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
             <Icon size={17} />
             <h3 className="truncate">{heading}</h3>
             {preview && <span className="collection-count">{preview.count}</span>}
+            {editable && !share && !data.place.tabId && (
+              <>
+                <button className="nodrag" aria-label={t('Arrange as cloud', 'Разложить облаком')}
+                  onClick={() => data.arrange('cloud')}>
+                  <Cloud size={17} />
+                </button>
+                <button className="nodrag" aria-label={t('Arrange as masonry', 'Разложить плиткой')}
+                  onClick={() => data.arrange('masonry')}>
+                  <Columns3 size={17} />
+                </button>
+              </>
+            )}
             {!share && (
               <button
                 type="button"
@@ -558,6 +568,9 @@ export const Card = memo(function Card({
           maxHeight: data.maxHeight,
         } as CSSProperties}
         data-display={display}
+        data-collection-layout={place.collectionLayout || undefined}
+        data-member={place.groupId || undefined}
+        data-video={mediaKind(item) === 'video' || undefined}
         data-peer={Boolean(data.highlight)}
         data-editing={!!data.editing}
         onDoubleClick={(event) => {

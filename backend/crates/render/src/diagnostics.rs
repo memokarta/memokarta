@@ -586,6 +586,8 @@ mod tests {
             auto_height: false,
             group_id: String::new(),
             tabs: Vec::new(),
+            collection_layout: String::new(),
+            collection_view: None,
             tab_id: String::new(),
             layer: 0,
         }

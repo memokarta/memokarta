@@ -6,7 +6,11 @@ import {
   type XYPosition,
 } from '@xyflow/react'
 import type { Board, Placement } from '@/gen/mind/v1/board_pb'
-import { renderBoardPng } from '@/lib/api'
+import { reflow } from './collection/reflow'
+import { planViews } from './collection/views'
+import { filterItems } from './collection/filters'
+import { filterGroups, type Filter, type Layout } from './collection/group'
+import { boardApi, cache, renderBoardPng } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { notify, warn, report } from '@/lib/notice'
 import {
@@ -119,10 +123,16 @@ export function useCanvas(source: Board, actions: Owner) {
   const [ids, select] = useState<string[]>([])
   const [lines, chooseLines] = useState<string[]>([])
   const [moving, move] = useState<Record<string, Partial<Placement>>>({})
+  const [landing, setLanding] = useState<Record<string, Placement>>()
   const [editing, edit] = useState<string>()
   const [tabs, setTabs] = useState<TabSelection>({})
   const [exporting, setExporting] = useState(false)
-  const view = useMemo(() => visibleTabs(board, tabs), [board, tabs])
+  const collectionDrops = useRef(new Map<string, (files: FileList) => void>())
+  const [filters, setFilters] = useState<Filter[]>([])
+  const view = useMemo(
+    () => filterGroups(visibleTabs(board, tabs), filters),
+    [board, tabs, filters],
+  )
   const panels = useMemo(
     () => board.placements.filter((place) => place.tabs.length),
     [board.placements],
@@ -184,6 +194,7 @@ export function useCanvas(source: Board, actions: Owner) {
       .then(done)
       .catch((error) => {
         move({})
+        setLanding(undefined)
 
         if (change.create?.length) {
           const failed = new Set(change.place?.map((place) => place.id))
@@ -195,11 +206,61 @@ export function useCanvas(source: Board, actions: Owner) {
       })
   }
 
+  function fitGroup(group: Placement, updated = false) {
+    const place = updated
+      ? group
+      : view.placements.find(p => p.id === group.id) ?? group
+
+    void flow.fitBounds(place, {
+      padding: { ...boardFit(actions.legend).padding, top: 136 },
+      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 210,
+    })
+  }
+
+  async function arrangeCollection(
+    group: Placement,
+    mode: Layout,
+    inserted?: Placement,
+  ) {
+    if (!editable || group.tabId) return
+
+    try {
+      const result = await boardApi.getCollection({ id: group.itemId })
+      const source = inserted ? {
+        ...board,
+        placements: board.placements.map(p => p.id === inserted.id
+          ? { ...inserted, groupId: group.id }
+          : p),
+      } : board
+
+      const groups = inserted
+        ? source.placements.filter(p => p.itemId === group.itemId && p.collectionLayout)
+        : [{ ...group, collectionLayout: mode }]
+
+      const change = await planViews(
+        source,
+        groups,
+        result.items,
+        true,
+      )
+
+      await history.save(change)
+      move({})
+      select([])
+      chooseLines([])
+
+      if (!inserted) fitGroup(change.place[0], true)
+    } catch (error) {
+      report(error)
+    }
+  }
+
   function fit() {
-    if (params.has('frame')) {
+    if (params.has('frame') || params.has('view')) {
       const next = new URLSearchParams(params)
 
       next.delete('frame')
+      next.delete('view')
 
       if (board.board!.content?.properties.start_frame_id) next.set('fit', 'all')
 
@@ -430,7 +491,19 @@ export function useCanvas(source: Board, actions: Owner) {
   function remove() {
     if (!ids.length && !lines.length) return
 
-    commit({ remove: ids, disconnect: lines }, () => {
+    const views = new Set(
+      selected.filter(p => p.collectionView).map(p => p.id),
+    )
+    const remove = board.placements
+      .filter(p => (active.has(p.id) && visibleIds.has(p.id)) || views.has(p.groupId))
+      .map(p => p.id)
+    const disconnect = view.connections
+      .filter(edge => lines.includes(edge.id))
+      .map(edge => edge.id)
+
+    if (!remove.length && !disconnect.length) return
+
+    commit({ remove, disconnect }, () => {
       select([])
       chooseLines([])
     })
@@ -716,6 +789,54 @@ export function useCanvas(source: Board, actions: Owner) {
     selected.length === 1 &&
     isContainerKind(items.get(selected[0].itemId)?.kind)
 
+  async function insertIntoCollection(group: Placement, child: Placement) {
+    try {
+      await boardApi.editCollection({ id: group.itemId, add: [child.itemId] })
+      await cache.invalidateQueries({ queryKey: ['collection', group.itemId] })
+      await arrangeCollection(
+        group,
+        group.collectionLayout as Layout,
+        child,
+      )
+    } catch (error) {
+      report(error)
+    } finally {
+      move({})
+    }
+  }
+
+  function repack(updates: Map<string, Placement>) {
+    const groups = new Set<string>()
+
+    for (const id of updates.keys()) {
+      const parent = places.get(id)?.groupId
+
+      if (parent && !updates.has(parent) && places.get(parent)?.collectionLayout) {
+        groups.add(parent)
+      }
+    }
+
+    for (const id of groups) {
+      const members = board.placements.filter(p => p.groupId === id)
+      const packed = reflow(
+        places.get(id)!,
+        members,
+        updates,
+      )
+
+      for (const p of packed) {
+        const previous = places.get(p.id)!
+
+        if (previous.x !== p.x || previous.y !== p.y
+          || previous.width !== p.width || previous.height !== p.height) {
+          updates.set(p.id, p)
+        } else {
+          updates.delete(p.id)
+        }
+      }
+    }
+  }
+
   function moveFinished(nodes: Pick<CardNode, 'id' | 'position'>[]) {
     if (!editable || !nodes.length) return
 
@@ -728,9 +849,27 @@ export function useCanvas(source: Board, actions: Owner) {
 
       const { x, y } = node.position
       const moved = { ...original, x, y }
-      const kind = items.get(original.itemId)?.kind
+      const item = items.get(original.itemId)
+      const kind = item?.kind
+      const center = { x: x + moved.width / 2, y: y + moved.height / 2 }
+      const target = view.placements.find(p =>
+        p.collectionLayout && contains(p, center),
+      )
+      const canGroup = !['frame', 'column', 'tab_view', 'collection'].includes(kind ?? '')
 
-      if (!['frame', 'column', 'tab_view'].includes(kind ?? '')) {
+      if (
+        target && nodes.length === 1 && !original.groupId && canGroup
+        && item && filterItems([item], target.collectionView).length > 0
+        && !board.placements.some(p => p.groupId === target.id && p.itemId === original.itemId)
+      ) {
+        const parent = places.get(target.id)!
+
+        void insertIntoCollection(parent, original)
+
+        return
+      }
+
+      if (canGroup && target?.id !== original.groupId) {
         Object.assign(moved, groupAt(moved))
       }
 
@@ -751,7 +890,19 @@ export function useCanvas(source: Board, actions: Owner) {
       }
     }
 
-    commit({ place: [...updates.values()] }, () => move({}))
+    repack(updates)
+    move({})
+
+    if (!updates.size) return
+
+    // Keep the drop target through the render before the mutation cache
+    // publishes the optimistic board. Never animate back to the old slot.
+    const target = Object.fromEntries(updates)
+
+    setLanding(target)
+    commit({ place: [...updates.values()] }, () => {
+      setLanding(current => current === target ? undefined : current)
+    })
   }
 
   function resize(next: Placement) {
@@ -849,7 +1000,9 @@ export function useCanvas(source: Board, actions: Owner) {
       })
     }
 
-    for (const panel of panels) {
+    for (const panel of board.placements) {
+      if (!panel.tabs.length && !panel.collectionLayout) continue
+
       const delta = patch[panel.id]
 
       if (delta?.x === undefined || delta.y === undefined || delta.width) continue
@@ -875,6 +1028,45 @@ export function useCanvas(source: Board, actions: Owner) {
       })
 
     if (finished.length) moveFinished(finished)
+  }
+
+  // Show the insertion gap during the drag. Only the dragged nodes follow
+  // the pointer, and the final board edit includes every displaced neighbor.
+  const preview = new Map<string, Placement>()
+  const slots: Placement[] = []
+
+  for (const [id, delta] of Object.entries(moving)) {
+    const place = places.get(id)
+
+    if (
+      !place || !places.get(place.groupId)?.collectionLayout
+      || delta.x === undefined || delta.y === undefined
+      || moving[place.groupId] || filters.some(f => f.group === place.groupId)
+    ) continue
+
+    const parent = places.get(place.groupId)!
+    const inside = contains(parent, {
+      x: delta.x + place.width / 2,
+      y: delta.y + place.height / 2,
+    })
+
+    preview.set(id, { ...place, ...delta, groupId: inside ? parent.id : '' })
+  }
+
+  let positions = landing ? { ...landing, ...moving } : moving
+
+  if (preview.size) {
+    const tracking = [...preview.values()].filter(p => p.groupId)
+    positions = { ...positions }
+    repack(preview)
+
+    for (const card of tracking) {
+      slots.push(preview.get(card.id) ?? places.get(card.id)!)
+    }
+
+    for (const [id, place] of preview) {
+      if (!moving[id] && !place.collectionLayout) positions[id] = place
+    }
   }
 
   const handlers = useRef<{
@@ -1007,6 +1199,10 @@ export function useCanvas(source: Board, actions: Owner) {
   }, [])
 
   return {
+    arrangeCollection,
+    collectionDrops,
+    fitGroup,
+    setFilters,
     items,
     active,
     editing,
@@ -1030,7 +1226,9 @@ export function useCanvas(source: Board, actions: Owner) {
     select,
     lines,
     chooseLines,
-    moving,
+    moving: positions,
+    tracking: moving,
+    slots,
     selected,
     onNodesChange,
     commit,

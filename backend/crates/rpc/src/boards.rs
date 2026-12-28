@@ -39,11 +39,16 @@ impl BoardService for Boards {
         let change = request.to_owned_message();
 
         self.0
-            .edit_collection(
+            .edit_collection_with_media(
                 &actor,
                 &change.id,
                 &change.add,
                 &change.remove,
+                change
+                    .media
+                    .into_iter()
+                    .map(|entry| (entry.id, entry.asset_id))
+                    .collect(),
             )
             .await
             .map_err(failure)?;
@@ -66,7 +71,9 @@ impl BoardService for Boards {
             .await
             .map_err(failure)?;
 
+        let media = self.0.media_previews(&value.items).await;
         let mut board = convert::board(value, &session.user.id);
+        board.previews = media.into_iter().collect();
 
         for item in &mut board.items {
             if item.kind == "collection" {

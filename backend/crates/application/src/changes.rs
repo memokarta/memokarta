@@ -12,7 +12,30 @@ use crate::{
     boards::{advance, update_links_at},
 };
 
-async fn create(
+pub(crate) async fn check_capacity(
+    store: &mut Store,
+    workspace_id: &str,
+    count: usize,
+) -> Result<()> {
+    if count > 0
+        && let Some(limit) = store
+            .workspace_quotas(workspace_id)
+            .await?
+            .item_limit
+    {
+        let existing = store.workspace_item_count(workspace_id).await?;
+
+        if existing.saturating_add(count as u32) > limit {
+            return Err(Error::Invalid(
+                "Workspace item limit reached",
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+pub(crate) async fn create(
     store: &mut Store,
     actor: &Actor,
     board: &Item,
@@ -364,22 +387,12 @@ impl App {
             return Ok(version);
         }
 
-        if !changes.create.is_empty()
-            && let Some(limit) = store
-                .workspace_quotas(&board.workspace_id)
-                .await?
-                .item_limit
-        {
-            let existing = store
-                .workspace_item_count(&board.workspace_id)
-                .await?;
-
-            if existing.saturating_add(changes.create.len() as u32) > limit {
-                return Err(Error::Invalid(
-                    "Workspace item limit reached",
-                ));
-            }
-        }
+        check_capacity(
+            &mut store,
+            &board.workspace_id,
+            changes.create.len(),
+        )
+        .await?;
 
         store.load_state(&mut board).await?;
 
@@ -480,6 +493,18 @@ impl App {
                 ))
             })?;
             let panel = kind == "tab_view";
+
+            if !place.collection_layout.is_empty()
+                && (kind != "collection"
+                    || !matches!(
+                        place.collection_layout.as_str(),
+                        "cloud" | "masonry"
+                    ))
+            {
+                return Err(Error::validation(format!(
+                    "{path}.collection_layout: choose cloud or masonry for a collection"
+                )));
+            }
 
             if place.auto_height
                 && !matches!(

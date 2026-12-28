@@ -899,6 +899,8 @@ impl Mind {
             width,
             height,
             auto_height: value.auto_height,
+            collection_layout: String::new(),
+            collection_view: None,
             group_id: value.group_id.unwrap_or_default(),
             tabs: value.tabs,
             tab_id,

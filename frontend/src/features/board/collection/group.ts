@@ -1,0 +1,161 @@
+import { create } from '@bufbuild/protobuf'
+import {
+  PlacementSchema,
+  type Board,
+  type Item,
+  type Placement,
+} from '@/gen/mind/v1/board_pb'
+import { fileUrl } from '@/lib/api'
+import { measureImage } from '../imageSize'
+import { gap, inset, pack, stride } from './layout'
+
+export type Layout = 'cloud' | 'masonry'
+export type Filter = { group: string; ids: Set<string> }
+
+export function mediaKind(item: Item) {
+  if (item.kind === 'image') return 'image'
+
+  if (
+    item.kind === 'file' &&
+    (item.content!.properties.mediaType?.startsWith('video/') ||
+      /\.(mp4|webm|m4v)$/i.test(item.content!.title))
+  )
+    return 'video'
+
+  return 'card'
+}
+
+export function arrangeGroup(
+  group: Placement,
+  children: Placement[],
+  mode = group.collectionLayout,
+) {
+  const columns =
+    mode === 'masonry'
+      ? Math.min(7, Math.ceil(Math.sqrt(children.length)))
+      : undefined
+  const layout = pack(
+    children.map((child) => child.height),
+    columns,
+  )
+  const width = Math.max(360, layout.width + inset * 2)
+  const height = Math.max(160, layout.height + inset * 2)
+  const x = group.x
+  const y = group.y
+
+  return [
+    { ...group, x, y, width, height, layer: -1, collectionLayout: mode },
+    ...children.map((place, index) => ({
+      ...place,
+      x: x + (width - layout.width) / 2 + layout.points[index].x,
+      y: y + (height - layout.height) / 2 + layout.points[index].y,
+      groupId: group.id,
+      tabId: '',
+    })),
+  ]
+}
+
+export async function layoutMembers(
+  group: Placement,
+  board: Board,
+  entries: Item[],
+  mode = group.collectionLayout,
+) {
+  const existing = new Map(
+    board.placements
+      .filter((p) => p.groupId === group.id)
+      .map((p) => [p.itemId, p]),
+  )
+  const children = await Promise.all(
+    entries.map(async (item) => {
+      const current = existing.get(item.id)
+      const placed =
+        current ?? board.placements.find((p) => p.itemId === item.id)
+      const source =
+        placed ??
+        (item.kind === 'image'
+          ? await measureImage(fileUrl(item.assetId)).catch(() => undefined)
+          : undefined)
+      const width = stride - gap
+      const ratio =
+        source && mediaKind(item) !== 'card'
+          ? source.height / source.width
+          : 0.72
+
+      return create(PlacementSchema, {
+        id: current?.id ?? crypto.randomUUID(),
+        itemId: item.id,
+        width,
+        height: Math.max(40, Math.round(width * ratio)),
+      })
+    }),
+  )
+
+  const layout = arrangeGroup(group, children, mode)
+  const [box] = layout
+  const nearby = board.placements.filter(
+    (p) =>
+      p.id !== group.id &&
+      p.groupId !== group.id &&
+      p.y < box.y + box.height + 48 &&
+      p.y + p.height + 48 > box.y,
+  )
+  let left = box.x
+
+  for (const p of nearby.sort((a, b) => a.x - b.x)) {
+    if (p.x < left + box.width + 48 && p.x + p.width + 48 > left) {
+      left = p.x + p.width + 72
+    }
+  }
+
+  return left === box.x
+    ? layout
+    : layout.map((p) => ({ ...p, x: p.x + left - box.x }))
+}
+
+export function filterGroups(board: Board, filters: Filter[]) {
+  if (!filters.length) return board
+
+  const hidden = new Set<string>()
+  const changed = new Map<string, Placement>()
+
+  for (const { group, ids } of filters) {
+    const root = board.placements.find((p) => p.id === group)
+
+    if (!root?.collectionLayout) continue
+
+    const members = board.placements
+      .filter((p) => p.groupId === group)
+      .sort((a, b) => a.y - b.y || a.x - b.x)
+    const visible = members.filter((p) => ids.has(p.itemId))
+
+    for (const member of members) {
+      if (!ids.has(member.itemId)) hidden.add(member.id)
+    }
+
+    const layout = arrangeGroup(
+      root,
+      visible.map((p) => ({
+        ...p,
+        width: stride - gap,
+        height: Math.max(40, Math.round((p.height * (stride - gap)) / p.width)),
+      })),
+    )
+    const dx = (root.width - layout[0].width) / 2
+    const dy = (root.height - layout[0].height) / 2
+
+    for (const place of layout) {
+      changed.set(place.id, { ...place, x: place.x + dx, y: place.y + dy })
+    }
+  }
+
+  return {
+    ...board,
+    placements: board.placements
+      .filter((p) => !hidden.has(p.id))
+      .map((p) => changed.get(p.id) ?? p),
+    connections: board.connections.filter(
+      (edge) => !hidden.has(edge.source) && !hidden.has(edge.target),
+    ),
+  }
+}
