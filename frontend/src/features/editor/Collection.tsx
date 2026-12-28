@@ -349,7 +349,12 @@ export function Collection({
 
         const base = replace && group ? group : newView(board, item.id, group)
         const view = { ...base, ...config }
-        const change = await planViews(board, [view], entries, true)
+        const change = await planViews(
+          board,
+          [view],
+          entries,
+          view.id,
+        )
 
         if (canvas) {
           await canvas.history.save(change)

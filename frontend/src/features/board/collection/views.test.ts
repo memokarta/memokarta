@@ -75,9 +75,37 @@ test('a view places references, keeps stable IDs and updates only its members', 
     board,
     [{ ...group, collectionView: { ...group.collectionView!, name: 'Night' } }],
     items,
-    true,
+    group.id,
   )
 
   expect(renamed.place.map(p => p.id)).toEqual([group.id])
   expect(renamed.remove).toEqual([])
+})
+
+test('a drop only forces layout in the destination view', async () => {
+  const sibling = await planViews(
+    original,
+    [view],
+    items,
+  )
+  const destination = await planViews(
+    original,
+    [root],
+    items,
+  )
+  const board = {
+    ...original,
+    placements: [...destination.place, ...sibling.place],
+  }
+  const change = await planViews(
+    board,
+    [destination.place[0], sibling.place[0]],
+    items,
+    root.id,
+  )
+
+  expect(change.place.map((p) => p.id)).toEqual(
+    destination.place.map((p) => p.id),
+  )
+  expect(change.remove).toEqual([])
 })

@@ -26,7 +26,7 @@ export async function planViews(
   board: Board,
   groups: Placement[],
   items: Item[],
-  force = false,
+  forceGroupId?: string,
 ) {
   const place: Placement[] = []
   const remove: string[] = []
@@ -42,7 +42,7 @@ export async function planViews(
     const unchanged =
       !obsolete.length && members.length === matches.length && previous
 
-    if (unchanged && !force) continue
+    if (unchanged && group.id !== forceGroupId) continue
 
     // A rename or equivalent filter edit keeps manual ordering intact.
     if (
