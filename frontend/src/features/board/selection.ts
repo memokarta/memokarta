@@ -206,7 +206,7 @@ export function pngFilename(
   return (cleaned || 'memokarta') + '.png'
 }
 
-function withMovedChildren(
+export function withMovedChildren(
   moved: Placement[],
   all: Placement[],
   items: Map<string, Item>,

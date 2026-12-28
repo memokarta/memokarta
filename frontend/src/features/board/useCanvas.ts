@@ -49,6 +49,7 @@ import {
   reorderLayer,
   selectedItemIds,
   supportsAutoHeight,
+  withMovedChildren,
   type AlignMode,
   type DistributeAxis,
 } from './selection'
@@ -631,10 +632,44 @@ export function useCanvas(source: Board, actions: Owner) {
     }
   }
 
+  function layoutRoots() {
+    return selected.filter((place) => {
+      let parent = places.get(place.groupId)
+
+      while (parent) {
+        if (active.has(parent.id)) return false
+
+        parent = places.get(parent.groupId)
+      }
+
+      return true
+    })
+  }
+
+  async function autoLayout() {
+    const roots = layoutRoots()
+
+    if (!editable || roots.length < 2) return
+
+    const moved = await arrange(roots, board.connections)
+    const place = withMovedChildren(
+      moved,
+      board.placements,
+      items,
+    )
+
+    if (place.length) commit({ place })
+  }
+
   function align(mode: AlignMode = 'left') {
     if (!editable || selected.length < 2) return
 
-    const place = alignPlacements(selected, board.placements, items, mode)
+    const place = alignPlacements(
+      layoutRoots(),
+      board.placements,
+      items,
+      mode,
+    )
 
     if (place.length) commit({ place })
   }
@@ -642,7 +677,12 @@ export function useCanvas(source: Board, actions: Owner) {
   function distribute(axis: DistributeAxis) {
     if (!editable || selected.length < 3) return
 
-    const place = distributePlacements(selected, board.placements, items, axis)
+    const place = distributePlacements(
+      layoutRoots(),
+      board.placements,
+      items,
+      axis,
+    )
 
     if (place.length) commit({ place })
   }
@@ -1328,9 +1368,6 @@ export function useCanvas(source: Board, actions: Owner) {
     uploads: uploads.nodes,
     upload: uploads.upload,
     resize,
-    layout: () =>
-      void arrange(selected, board.connections)
-        .then((place) => commit({ place }))
-        .catch(report),
+    layout: () => void autoLayout().catch(report),
   }
 }
