@@ -94,6 +94,15 @@ export function Collection({
     queryFn: () => boardApi.getCollection({ id: item.id }),
     staleTime: 0,
   })
+  const lastVersion = useRef(item.version)
+
+  useEffect(() => {
+    if (lastVersion.current === item.version) return
+
+    lastVersion.current = item.version
+    void cache.invalidateQueries({ queryKey: ['collection', item.id] })
+  }, [item.id, item.version])
+
   const results = useQuery({
     queryKey: ['candidates', workspaceId, query],
     queryFn: () => boardApi.search({ workspaceId, query }),
@@ -178,7 +187,8 @@ export function Collection({
     },
     onSettled: () => cache.invalidateQueries({ queryKey }),
   })
-  const { upload, pending } = useMediaUpload(workspaceId, async (add) => {
+  const ownerWorkspace = item.workspaceId || workspaceId
+  const { upload, pending } = useMediaUpload(ownerWorkspace, async (add) => {
     clear()
     await edit.mutateAsync({ add, remove: [], uploaded: true })
   })
@@ -356,16 +366,17 @@ export function Collection({
       group={group}
       current={current}
       save={async (config, replace) => {
+        const { data: latest } = await collection.refetch({ throwOnError: true })
         const board = cache.getQueryData<Board>(['board', boardId])
 
-        if (!board?.canEdit) throw new Error('board unavailable')
+        if (!latest || !board?.canEdit) throw new Error('board unavailable')
 
         const base = replace && group ? group : newView(board, item.id, group)
         const view = { ...base, ...config }
         const change = await planViews(
           board,
           [view],
-          entries,
+          latest.items,
           t,
           view.id,
         )
