@@ -85,7 +85,7 @@ export function useMediaUpload(
             body: JSON.stringify(unattached),
           })
 
-          if (!response.ok) throw response
+          if (!response.ok) report(response)
         } catch (error) {
           report(error)
         }
