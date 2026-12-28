@@ -184,6 +184,9 @@ test('pack, filter and edit native collection placements', async ({
   await expect(page.locator('.react-flow__resize-control')).toHaveCount(0)
 
   const grip = page.locator('.collection-grip')
+  await page.keyboard.press('Escape')
+  await grip.hover({ position: { x: 12, y: 12 } })
+
   const bounds = (await grip.boundingBox())!
   const position = () =>
     grip.evaluate((element) => {
@@ -193,11 +196,9 @@ test('pack, filter and edit native collection placements', async ({
       return { x: matrix.e, y: matrix.f }
     })
   const start = await position()
-  const left = Math.round(bounds.x + bounds.width * 0.1)
-  const top = Math.round(bounds.y + bounds.height / 2)
-  const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
+  const left = Math.round(bounds.x + 12)
+  const top = Math.round(bounds.y + 12)
 
-  await page.mouse.move(left, top)
   await page.mouse.down()
   await page.mouse.move(
     left + 40,
@@ -208,6 +209,7 @@ test('pack, filter and edit native collection placements', async ({
   await expect.poll(async () => (await position()).x).toBeGreaterThan(start.x)
 
   const end = await position()
+  const moved = page.waitForResponse('**/mind.v1.BoardService/ApplyChanges')
 
   await page.mouse.up()
   expect((await moved).ok()).toBe(true)
@@ -613,4 +615,63 @@ test('drop a collection member into a sibling tabbed frame', async ({ page }) =>
 
   expect((await moved).ok()).toBe(true)
   await expect(card).toHaveAttribute('id', /^panel-card-/)
+})
+
+test('undo and redo a drop together with collection membership', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+
+  const boardId = new URL(page.url()).pathname.split('/').pop()
+  const collection = randomUUID()
+  const note = randomUUID()
+
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: [
+        { id: collection, kind: 'collection', content: { title: 'Target' } },
+        { id: note, kind: 'note', content: { title: 'Dragged' } },
+      ],
+      place: [
+        {
+          id: randomUUID(),
+          itemId: collection,
+          collectionLayout: 'cloud',
+          width: 360,
+          height: 220,
+          x: 400,
+          y: 120,
+        },
+        { id: randomUUID(), itemId: note, width: 180, height: 140, x: 100, y: 120 },
+      ],
+    },
+  )
+  await page.reload()
+
+  const card = page.locator('.kind-note')
+  const target = page.locator('.collection-grip')
+  const picks = async () => {
+    const data = await rpc(
+      page,
+      'BoardService/GetCollection',
+      { id: collection },
+    )
+
+    return data.picked ?? []
+  }
+
+  await expect(target).toBeInViewport()
+  await card.dragTo(target, { steps: 10 })
+  await expect.poll(picks).toEqual([note])
+  await expect(card).toHaveAttribute('data-member', /.+/)
+  await button(page, 'Undo').click()
+  await expect.poll(picks).toEqual([])
+  await expect(card).not.toHaveAttribute('data-member', /.+/)
+  await button(page, 'Redo').click()
+  await expect.poll(picks).toEqual([note])
+  await expect(card).toHaveAttribute('data-member', /.+/)
 })

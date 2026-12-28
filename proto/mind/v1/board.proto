@@ -184,6 +184,12 @@ message NewItem {
 }
 
 // All changes are committed together. An operation ID deduplicates retries.
+message CollectionPick {
+  string collection_id = 1;
+  string item_id = 2;
+  bool remove = 3;
+}
+
 message ApplyChangesRequest {
   string board_id = 1;
   string operation_id = 2;
@@ -192,6 +198,7 @@ message ApplyChangesRequest {
   repeated string remove = 5;
   repeated Connection connect = 6;
   repeated string disconnect = 7;
+  CollectionPick pick = 8;
 }
 
 message ApplyChangesResponse {

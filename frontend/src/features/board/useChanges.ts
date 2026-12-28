@@ -70,6 +70,14 @@ export function useApplyChanges(boardId: string) {
       cancelBoardRefresh(boardId)
     },
     onSuccess({ version }, edit) {
+      const pick = edit.change.pick
+
+      if (pick) {
+        void cache.invalidateQueries({
+          queryKey: ['collection', pick.collectionId],
+        })
+      }
+
       cache.setQueryData<Board>(['board', boardId], (current) =>
         current?.canEdit
           ? projectLayout(

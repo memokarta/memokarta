@@ -340,7 +340,16 @@ fn apply_edges(
 }
 
 impl App {
-    pub async fn apply(&self, actor: &Actor, mut changes: Changes) -> Result<u32> {
+    pub async fn apply(&self, actor: &Actor, changes: Changes) -> Result<u32> {
+        self.apply_with_pick(actor, changes, None).await
+    }
+
+    pub async fn apply_with_pick(
+        &self,
+        actor: &Actor,
+        mut changes: Changes,
+        pick: Option<(String, String, bool)>,
+    ) -> Result<u32> {
         check_id_at(
             "operation_id",
             &changes.operation_id,
@@ -573,7 +582,56 @@ impl App {
                 &changes.operation_id,
             )
             .await?;
+        let mut changed = None;
+
+        if let Some((id, child, remove)) = pick {
+            let (_, mut collection) = access(
+                &mut store,
+                actor,
+                &id,
+                "knowledge:write",
+            )
+            .await?;
+
+            store.load_state(&mut collection).await?;
+
+            if crate::collections::picked(&collection)?.contains(&child) != remove {
+                return Err(Error::Conflict(
+                    "Collection membership changed",
+                ));
+            }
+
+            let ids = [child];
+            let (add, drop): (&[String], &[String]) =
+                if remove { (&[], &ids) } else { (&ids, &[]) };
+
+            crate::collections::update_picks(
+                &mut store,
+                actor,
+                &mut collection,
+                add,
+                drop,
+            )
+            .await?;
+            advance(&mut collection);
+            store
+                .update_item(
+                    &collection,
+                    actor,
+                    "collection",
+                )
+                .await?;
+            changed = Some(crate::Event::Changed {
+                workspace: collection.workspace_id,
+                item: collection.id,
+            });
+        }
+
         self.finish(store, &board).await?;
+
+        if let Some(event) = changed {
+            self.emit(event);
+        }
 
         Ok(board.version)
     }

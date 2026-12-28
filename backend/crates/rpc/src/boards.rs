@@ -96,12 +96,22 @@ impl BoardService for Boards {
     ) -> ServiceResult<impl connectrpc::Encodable<ApplyChangesResponse> + Send + use<'a>>
     {
         let session = session(&ctx)?;
-        let changes = request.to_owned_message().into();
+        let mut changes = request.to_owned_message();
+        let pick = std::mem::take(&mut changes.pick)
+            .into_option()
+            .map(|pick| {
+                (
+                    pick.collection_id,
+                    pick.item_id,
+                    pick.remove,
+                )
+            });
         let version = self
             .0
-            .apply(
+            .apply_with_pick(
                 &domain::Actor::Human(session.user.clone()),
-                changes,
+                changes.into(),
+                pick,
             )
             .await
             .map_err(failure)?;

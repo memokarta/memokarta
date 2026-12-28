@@ -15,7 +15,7 @@ import {
   type Filter,
   type Layout,
 } from './collection/group'
-import { boardApi, cache, renderBoardPng } from '@/lib/api'
+import { boardApi, renderBoardPng } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { notify, warn, report } from '@/lib/notice'
 import {
@@ -244,6 +244,8 @@ export function useCanvas(source: Board, actions: Owner) {
 
     try {
       const result = await boardApi.getCollection({ id: group.itemId })
+      const child = inserted && items.get(inserted.itemId)
+      const add = child && !result.items.some((entry) => entry.id === child.id)
       const source = inserted ? {
         ...board,
         placements: board.placements.map(p => p.id === inserted.id
@@ -258,18 +260,22 @@ export function useCanvas(source: Board, actions: Owner) {
       const change = await planViews(
         source,
         groups,
-        result.items,
+        add ? [child, ...result.items] : result.items,
         t,
         group.id,
       )
 
-      await history.save(change)
+      await history.save({
+        ...change,
+        pick: add ? { collectionId: group.itemId, itemId: child.id } : undefined,
+      })
       move({})
       select([])
       chooseLines([])
 
       if (!inserted) fitGroup(change.place[0], true)
     } catch (error) {
+      move({})
       report(error)
     }
   }
@@ -819,22 +825,6 @@ export function useCanvas(source: Board, actions: Owner) {
     selected.length === 1 &&
     isContainerKind(items.get(selected[0].itemId)?.kind)
 
-  async function insertIntoCollection(group: Placement, child: Placement) {
-    try {
-      await boardApi.editCollection({ id: group.itemId, add: [child.itemId] })
-      await cache.invalidateQueries({ queryKey: ['collection', group.itemId] })
-      await arrangeCollection(
-        group,
-        group.collectionLayout as Layout,
-        child,
-      )
-    } catch (error) {
-      report(error)
-    } finally {
-      move({})
-    }
-  }
-
   function repack(updates: Map<string, Placement>) {
     const groups = new Set<string>()
 
@@ -911,7 +901,11 @@ export function useCanvas(source: Board, actions: Owner) {
       ) {
         const parent = places.get(target.id)!
 
-        void insertIntoCollection(parent, original)
+        void arrangeCollection(
+          parent,
+          parent.collectionLayout as Layout,
+          original,
+        )
 
         return
       }
