@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import {
   ArrowDownLeft,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { AssetMedia } from '@/components/AssetMedia'
 import { AssetImage } from '@/components/AssetImage'
+import { MediaLightbox } from '@/components/MediaLightbox'
 import { Shimmer } from '@/components/Shimmer'
 import { ActionSnackbar } from '@/lib/notice'
 import { IconButton, Modal } from '@/components/kit'
@@ -26,6 +27,7 @@ import { Button } from '@/components/ui/button'
 import type { Item } from '@/gen/mind/v1/board_pb'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { isPreviewableMedia } from '@/lib/media'
 import { kindName, kinds, title as itemTitle, type Kind } from '../board/model'
 import { BlockSummary } from '../board/BlockFace'
 import { ShareAccess } from '../sharing/Sharing'
@@ -107,6 +109,7 @@ export function ItemSheet({
 }: Props) {
   const t = useText()
   const navigate = useNavigate()
+  const [previewing, setPreviewing] = useState(false)
   const { expanded, expand, sharing, share, section, show, title, dismiss } =
     controls
   const latest =
@@ -289,22 +292,49 @@ export function ItemSheet({
               <div className="item-properties stack">
                 <AssetMedia item={item} />
                 {item.kind === 'image' && (
-                  <AssetImage
-                    className="inspector-image"
-                    src={fileUrl(item.assetId)}
-                    alt={itemTitle(item, t)}
-                  />
+                  <button
+                    type="button"
+                    className="cursor-zoom-in border-0 bg-transparent p-0"
+                    aria-label={t('Preview', 'Просмотр')}
+                    onClick={() => setPreviewing(true)}
+                  >
+                    <AssetImage
+                      className="inspector-image"
+                      src={fileUrl(item.assetId)}
+                      alt={itemTitle(item, t)}
+                    />
+                  </button>
                 )}
                 {item.assetId && (
-                  <Button variant="outline" asChild>
-                    <a
-                      href={fileUrl(item.assetId)}
-                      download={item.content!.title}
-                    >
-                      <Download />
-                      {t('Download', 'Скачать')}
-                    </a>
-                  </Button>
+                  <div className="row gap-2">
+                    {isPreviewableMedia(item) && (
+                      <Button
+                        variant="outline"
+                        className="flex-1"
+                        onClick={() => setPreviewing(true)}
+                      >
+                        <Maximize2 />
+                        {t('Preview', 'Просмотр')}
+                      </Button>
+                    )}
+                    <Button variant="outline" className="flex-1" asChild>
+                      <a
+                        href={fileUrl(item.assetId)}
+                        download={item.content!.title}
+                      >
+                        <Download />
+                        {t('Download', 'Скачать')}
+                      </a>
+                    </Button>
+                  </div>
+                )}
+                {previewing && isPreviewableMedia(item) && (
+                  <MediaLightbox
+                    items={[item]}
+                    activeId={item.id}
+                    onChange={() => {}}
+                    onClose={() => setPreviewing(false)}
+                  />
                 )}
                 {item.kind === 'board' && item.id !== boardId && (
                   <Button

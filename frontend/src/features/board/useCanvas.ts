@@ -8,6 +8,7 @@ import {
 import type { Board, Placement } from '@/gen/mind/v1/board_pb'
 import { renderBoardPng } from '@/lib/api'
 import { useText } from '@/lib/locale'
+import { isPreviewableMedia } from '@/lib/media'
 import { notify, warn, report } from '@/lib/notice'
 import {
   boardFit,
@@ -61,6 +62,7 @@ export type CanvasNode = CardNode | UploadNode
 type Owner = {
   legend: boolean
   inspect: (id: string) => void
+  preview?: (id: string) => void
   search: () => void
 }
 
@@ -908,6 +910,24 @@ export function useCanvas(source: Board, actions: Owner) {
           event.preventDefault()
           void copyPng()
           return
+        }
+
+        if (
+          !modifier &&
+          !event.altKey &&
+          !event.repeat &&
+          key === ' ' &&
+          selected.length === 1 &&
+          actions.preview &&
+          !document.querySelector('button:focus')
+        ) {
+          const item = items.get(selected[0].itemId)
+
+          if (item && item.version > 0 && isPreviewableMedia(item)) {
+            event.preventDefault()
+            actions.preview(item.id)
+            return
+          }
         }
 
         if (!editable) return

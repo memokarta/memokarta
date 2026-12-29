@@ -46,6 +46,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
 import { useText } from '@/lib/locale'
+import { isPreviewableMedia } from '@/lib/media'
 import { displayOf } from './blocks'
 import { boardFit, colors, inlineField, kinds, type Kind } from './model'
 import { isColorable, supportsAutoHeight } from './selection'
@@ -58,6 +59,7 @@ type Props = {
   legend: boolean
   open: (item: Item) => void
   inspect: (id: string) => void
+  preview: (id: string) => void
   editEdge: (edge: Connection) => void
 }
 
@@ -67,6 +69,7 @@ export function SelectionBar({
   legend,
   open,
   inspect,
+  preview,
   editEdge,
 }: Props) {
   const t = useText()
@@ -127,6 +130,15 @@ export function SelectionBar({
               {t('Open', 'Открыть')}
               <ChevronRight />
             </Button>
+          )}
+          {isPreviewableMedia(first) && (
+            <IconButton
+              label={t('Preview', 'Просмотр')}
+              shortcut="Space"
+              onClick={() => preview(first.id)}
+            >
+              <Maximize2 />
+            </IconButton>
           )}
           {editable && !displayOf(first) && inlineField(first.kind) && (
             <IconButton

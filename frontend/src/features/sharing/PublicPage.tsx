@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowUpRight, Eye } from 'lucide-react'
-import { playbackKind } from '@/lib/media'
+import { isPreviewableMedia, playbackKind } from '@/lib/media'
 import { AssetMedia, MediaPlayer } from '@/components/AssetMedia'
 import { AssetImage } from '@/components/AssetImage'
+import { MediaLightbox } from '@/components/MediaLightbox'
 import { Canvas } from '@/features/board/Canvas'
 import { CardText } from '@/features/editor/CardText'
 import { hasCardMarkdown } from '@/features/editor/markdown'
@@ -50,6 +51,8 @@ export function PublicPage() {
   if (!data) return <PageShimmer board />
 
   const preview = data.board?.items.find((item) => item.id === previewId)
+  const previewMediaItems =
+    data.board?.items.filter((item) => isPreviewableMedia(item)) ?? []
   const header = (
     <>
       <div className="float top-left">
@@ -108,7 +111,16 @@ export function PublicPage() {
       >
         {header}
       </Canvas>
-      {preview && (
+      {preview && isPreviewableMedia(preview) && (
+        <MediaLightbox
+          items={previewMediaItems}
+          activeId={preview.id}
+          share={token}
+          onChange={setPreview}
+          onClose={() => setPreview(undefined)}
+        />
+      )}
+      {preview && !isPreviewableMedia(preview) && (
         <Modal title={title(preview, t)} close={() => setPreview(undefined)}>
           <AssetMedia item={preview} share={token} />
           {preview.kind === 'image' && (

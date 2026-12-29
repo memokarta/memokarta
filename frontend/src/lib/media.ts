@@ -29,6 +29,13 @@ export function isGifMedia(type: string, name = '') {
   return /\.gif$/i.test(name)
 }
 
+export function isPreviewableMedia(item?: Item): boolean {
+  if (!item || !item.assetId) return false
+  if (item.kind === 'image') return true
+
+  return mediaKind(item) === 'video'
+}
+
 export function mediaSize(type: string) {
   if (type.startsWith('video/')) return { width: 480, height: 310 }
   if (type.startsWith('audio/')) return { width: 340, height: 108 }

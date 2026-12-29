@@ -14,10 +14,12 @@ import {
 import { MousePointer2 } from 'lucide-react'
 import type { Board, Connection, Item } from '@/gen/mind/v1/board_pb'
 import { Modal } from '@/components/kit'
+import { MediaLightbox } from '@/components/MediaLightbox'
 import { Button } from '@/components/ui/button'
 import { cache } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { usePresence } from '@/lib/live'
+import { isPreviewableMedia } from '@/lib/media'
 import { Card } from './Card'
 import { BoardEdge, EdgeMarkers, useActiveNode, type CanvasEdge } from './BoardEdge'
 import { CanvasDots, intersectsRect, useVisibleRegion, type WorldRect } from './CanvasDots'
@@ -245,7 +247,9 @@ function Surface({
   const flow = useReactFlow<CanvasNode>()
   const boardId = board.board!.id
   const presence = usePresence(boardId, !share)
-  const canvas = useCanvas(board, { inspect, search, legend })
+  const [previewId, setPreviewId] = useState<string>()
+  const preview = useCallback((id: string) => setPreviewId(id), [])
+  const canvas = useCanvas(board, { inspect, preview, search, legend })
   const [edge, setEdge] = useState<Connection>()
   const middleDrag = useRef<{ x: number; y: number; moved: boolean } | null>(
     null,
@@ -373,12 +377,31 @@ function Surface({
       routes: computed.routes,
     }
   }, [reuseAutoPorts, view, items])
+  const previewItems = useMemo(() => {
+    const seen = new Set<string>()
+    const list: Item[] = []
+
+    for (const place of view.placements) {
+      if (seen.has(place.itemId)) continue
+
+      const item = items.get(place.itemId)
+
+      if (item && isPreviewableMedia(item)) {
+        seen.add(item.id)
+        list.push(item)
+      }
+    }
+
+    return list
+  }, [view.placements, items])
+  const previewItem = useCallback((item: Item) => setPreviewId(item.id), [])
   const nodes = useCardNodes({
     ports,
     autoPorts: autoRoutes.handles,
     visibleRegion,
     canvas,
     open,
+    preview: previewItem,
     placements: view.placements,
     highlights,
     editable,
@@ -664,7 +687,18 @@ function Surface({
           legend={legend}
           open={open}
           inspect={inspect}
+          preview={preview}
           editEdge={setEdge}
+        />
+      )}
+      {previewId && (
+        <MediaLightbox
+          items={previewItems}
+          activeId={previewId}
+          share={share}
+          onChange={setPreviewId}
+          onClose={() => setPreviewId(undefined)}
+          onInspect={share ? undefined : inspect}
         />
       )}
       {edge && (

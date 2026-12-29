@@ -63,6 +63,7 @@ function KeyboardHelp({ close }: { close: () => void }) {
       t('Shift + click', 'Shift + клик'),
     ],
     [t('Open details', 'Открыть сведения'), 'Enter'],
+    [t('Preview media', 'Просмотр медиа'), 'Space'],
     [t('Undo', 'Отменить'), '⌘ Z'],
     [t('Redo', 'Повторить'), '⇧ ⌘ Z'],
     [t('Pan', 'Перемещение'), 'H'],

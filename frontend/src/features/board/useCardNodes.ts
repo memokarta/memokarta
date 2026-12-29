@@ -8,7 +8,11 @@ import { defaultLayer, inlineField } from './model'
 import type { useCanvas } from './useCanvas'
 
 type Canvas = ReturnType<typeof useCanvas>
-type Actions = { canvas: Canvas; open: (item: Item) => void }
+type Actions = {
+  canvas: Canvas
+  open: (item: Item) => void
+  preview: (item: Item) => void
+}
 
 type View = {
   place: Placement
@@ -157,6 +161,10 @@ function nodeFactory(current: () => Actions) {
                 open(item)
               }
             },
+            preview() {
+              if (!item.version) return
+              current().preview(item)
+            },
             update: (edit) => current().canvas.update(edit),
             finish: () => current().canvas.edit(undefined),
             resize: (next) => current().canvas.resize(next),
@@ -184,6 +192,7 @@ function useCurrentActions(actions: Actions) {
 export function useCardNodes({
   canvas,
   open,
+  preview,
   placements,
   highlights,
   ports,
@@ -200,7 +209,7 @@ export function useCardNodes({
   editable: boolean
   share?: string
 }) {
-  const current = useCurrentActions({ canvas, open })
+  const current = useCurrentActions({ canvas, open, preview })
   const node = useMemo(() => nodeFactory(current), [current])
   const { items, active, moving, editing, members, tabs, places } = canvas
 

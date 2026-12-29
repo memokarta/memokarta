@@ -31,7 +31,7 @@ import { Shimmer } from '@/components/Shimmer'
 import { dismiss, warn } from '@/lib/notice'
 import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
-import { isGif, mediaKind } from '@/lib/media'
+import { isGif, isPreviewableMedia, mediaKind } from '@/lib/media'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { Lists, Tabs } from './NavigationBlocks'
@@ -62,6 +62,7 @@ export type CardNode = Node<
     switchTab: (id: string) => void
     setTabs: (tabs: PanelTab[]) => void
     inspect: (item: Item) => void
+    preview: (item: Item) => void
     resize: (place: Placement) => void
     branch: (place: Placement) => void
     toggle: (item: Item, index: number) => void
@@ -643,7 +644,11 @@ export const Card = memo(function Card({
 
           if (target.closest('button, a, input, textarea')) return
 
-          data.inspect(item)
+          if (!display && isPreviewableMedia(item)) {
+            data.preview(item)
+          } else {
+            data.inspect(item)
+          }
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && event.target === event.currentTarget) {
