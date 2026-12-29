@@ -143,8 +143,26 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: "$RUNNER_TEMP/tools/node_modules/.bin/wrangler deploy --config deploy/cloudflare/wrangler.jsonc"
       - name: Check the public entry points
+        shell: bash
         run: |
           curl -fsS --retry 5 --retry-all-errors https://memokarta.com/health
           curl -fsS https://memokarta.com/.well-known/oauth-authorization-server \
             | jq -e '.issuer == "https://memokarta.com"'
-          curl -fsS https://memokarta.com/ | cmp - frontend/dist/index.html
+
+          # A Cloudflare edge can briefly serve the previous release with HTTP 200.
+          max_attempts=13
+
+          for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+            if curl -fsS --max-time 5 https://memokarta.com/ | cmp -s - frontend/dist/index.html; then
+              echo "Public HTML matches the release on attempt $attempt."
+              exit 0
+            fi
+
+            if (( attempt == max_attempts )); then
+              echo "::error::Public HTML did not match the release after $attempt attempts."
+              exit 1
+            fi
+
+            echo "Public HTML not verified on attempt $attempt. Retrying in 5 seconds."
+            sleep 5
+          done
