@@ -109,6 +109,8 @@ async fn create(
     new.content
         .validate_at(&new.kind, &content_prefix)?;
 
+    let mut asset_type = String::new();
+
     if matches!(
         new.kind.as_str(),
         "image" | "file"
@@ -135,6 +137,8 @@ async fn create(
                 asset.media_type
             )));
         }
+
+        asset_type = asset.media_type;
     } else if !new.asset_id.is_empty() {
         return Err(Error::validation(format!(
             "{prefix}.asset_id: asset_id is only allowed on image and file items"
@@ -177,6 +181,7 @@ async fn create(
         content: new.content,
         author: actor.user().id.clone(),
         asset_id: new.asset_id,
+        asset_type,
         visibility: "workspace".into(),
         readers: Vec::new(),
         version: 1,

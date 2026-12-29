@@ -250,7 +250,7 @@ async fn fetch_with_policy(raw: &str, max_bytes: usize, policy: Policy) -> Resul
             .is_some_and(|len| len > max_bytes as u64)
         {
             return Err(Error::Invalid(
-                "Choose a file up to 16 MB",
+                "Choose a file up to 64 MB",
             ));
         }
 
@@ -268,7 +268,7 @@ async fn fetch_with_policy(raw: &str, max_bytes: usize, policy: Policy) -> Resul
         {
             if data.len().saturating_add(chunk.len()) > max_bytes {
                 return Err(Error::Invalid(
-                    "Choose a file up to 16 MB",
+                    "Choose a file up to 64 MB",
                 ));
             }
 
@@ -277,7 +277,7 @@ async fn fetch_with_policy(raw: &str, max_bytes: usize, policy: Policy) -> Resul
 
         if data.is_empty() {
             return Err(Error::Invalid(
-                "Choose a file up to 16 MB",
+                "Choose a file up to 64 MB",
             ));
         }
 

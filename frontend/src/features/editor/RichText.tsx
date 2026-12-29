@@ -319,7 +319,7 @@ function FormatBar({
           )}
           <span className="format-divider" />
           <IconButton
-            label={t('Insert image', 'Вставить изображение')}
+            label={t('Insert image, video or audio', 'Вставить изображение, видео или аудио')}
             onClick={image}
           >
             <ImagePlus />
@@ -387,21 +387,31 @@ export function RichText({ editor, workspaceId, itemId }: Props) {
     editor.view.focus()
   }, [editor])
 
-  async function pickImage(file: File) {
+  async function pickMedia(file: File) {
     try {
       const uploaded = await uploadFile(workspaceId, file)
+
+      if (!/^(image|audio|video)\//.test(uploaded.type)) {
+        warn(t('Unsupported media format.', 'Формат медиафайла не поддерживается.'))
+
+        return
+      }
 
       editor
         .chain()
         .focus()
         .insertContent({
           type: DocumentImage.name,
-          attrs: { assetId: uploaded.id, alt: file.name },
+          attrs: {
+            assetId: uploaded.id,
+            assetType: uploaded.type,
+            alt: file.name,
+          },
         })
         .run()
     } catch (error) {
       if (error instanceof Error && error.message === 'upload') {
-        warn(t('Choose a file up to 16 MB.', 'Выберите файл до 16 МБ.'))
+        warn(t('Choose a file up to 64 MB.', 'Выберите файл до 64 МБ.'))
       } else {
         report(error)
       }
@@ -420,14 +430,14 @@ export function RichText({ editor, workspaceId, itemId }: Props) {
           <input
             ref={fileInput}
             type="file"
-            accept="image/*"
+            accept="image/*,video/*,audio/*"
             hidden
             onChange={(event) => {
               const file = event.currentTarget.files?.[0]
 
               event.currentTarget.value = ''
 
-              if (file) void pickImage(file)
+              if (file) void pickMedia(file)
             }}
           />
         </>

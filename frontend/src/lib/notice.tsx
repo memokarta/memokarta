@@ -108,8 +108,8 @@ export function describe(error: unknown, t: Translate) {
 
   if (error instanceof Error && error.message === 'upload') {
     return t(
-      'Upload failed. Choose a file up to 16 MB.',
-      'Не удалось загрузить файл. Выберите файл до 16 МБ.',
+      'Upload failed. Choose a file up to 64 MB.',
+      'Не удалось загрузить файл. Выберите файл до 64 МБ.',
     )
   }
 

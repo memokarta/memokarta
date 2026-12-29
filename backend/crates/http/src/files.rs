@@ -1,7 +1,7 @@
 use axum::{
     Extension, Json,
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use bytes::Bytes;
@@ -52,6 +52,7 @@ const CACHE_CONTROL: &str = "private, no-cache";
 pub(crate) async fn download(
     State(web): State<Web>,
     session: Option<Extension<Session>>,
+    method: Method,
     headers: HeaderMap,
     Path(id): Path<String>,
     Query(query): Query<Access>,
@@ -85,9 +86,53 @@ pub(crate) async fn download(
             .into_response());
     }
 
-    let data = web.app.blob(&asset).await?;
+    let size = asset.size as u64;
+    let range = if method == Method::GET {
+        match requested_range(&headers, &etag, size) {
+            Ok(range) => range,
+            Err(()) => {
+                return Ok((
+                    StatusCode::RANGE_NOT_SATISFIABLE,
+                    [(
+                        header::CONTENT_RANGE,
+                        format!("bytes */{size}"),
+                    )],
+                )
+                    .into_response());
+            }
+        }
+    } else {
+        None
+    };
 
-    let disposition = if asset.media_type.starts_with("image/") {
+    let data = if method == Method::HEAD {
+        Bytes::new()
+    } else if let Some(part) = &range {
+        web.app.blob_range(&asset, part.clone()).await?
+    } else {
+        web.app.blob(&asset).await?
+    };
+
+    // Older uploads predate audio and video detection. Never trust a file extension.
+    let mime = if asset.media_type == "application/octet-stream" {
+        if data.len() as u64 == size {
+            mind_application::media_type(&data)
+        } else {
+            let prefix = web
+                .app
+                .blob_range(&asset, 0..size.min(65536))
+                .await?;
+
+            mind_application::media_type(&prefix)
+        }
+    } else {
+        &asset.media_type
+    };
+
+    let disposition = if mime.starts_with("image/")
+        || mime.starts_with("audio/")
+        || mime.starts_with("video/")
+    {
         "inline".to_owned()
     } else {
         let filename: String =
@@ -99,11 +144,11 @@ pub(crate) async fn download(
         )
     };
 
-    Ok((
+    let mut response = (
         [
             (
                 header::CONTENT_TYPE,
-                asset.media_type,
+                mime.to_owned(),
             ),
             (
                 header::CONTENT_DISPOSITION,
@@ -114,10 +159,80 @@ pub(crate) async fn download(
                 header::CACHE_CONTROL,
                 CACHE_CONTROL.to_owned(),
             ),
+            (
+                header::ACCEPT_RANGES,
+                "bytes".to_owned(),
+            ),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                "nosniff".to_owned(),
+            ),
+            (
+                header::CONTENT_LENGTH,
+                range
+                    .as_ref()
+                    .map_or(size, |part| {
+                        part.end - part.start
+                    })
+                    .to_string(),
+            ),
         ],
         data,
     )
-        .into_response())
+        .into_response();
+
+    if let Some(part) = range {
+        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+        response.headers_mut().insert(
+            header::CONTENT_RANGE,
+            format!(
+                "bytes {}-{}/{size}",
+                part.start,
+                part.end - 1
+            )
+            .parse()
+            .unwrap(),
+        );
+    }
+
+    Ok(response)
+}
+
+fn requested_range(
+    headers: &HeaderMap,
+    etag: &str,
+    size: u64,
+) -> Result<Option<std::ops::Range<u64>>, ()> {
+    let Some(value) = headers.get(header::RANGE) else {
+        return Ok(None);
+    };
+    let value = value.to_str().map_err(|_| ())?;
+
+    if headers
+        .get(header::IF_RANGE)
+        .is_some_and(|tag| tag != etag)
+        || !value.starts_with("bytes=")
+        || value.contains(',')
+    {
+        return Ok(None);
+    }
+
+    if let Some(suffix) = value.strip_prefix("bytes=-")
+        && suffix
+            .parse::<u64>()
+            .is_ok_and(|length| length >= size)
+    {
+        return Ok(Some(0..size));
+    }
+
+    let ranges = http_range_header::parse_range_header(value)
+        .and_then(|parsed| parsed.validate(size))
+        .map_err(|_| ())?;
+    let part = ranges.first().ok_or(())?;
+
+    Ok(Some(
+        *part.start()..*part.end() + 1,
+    ))
 }
 
 fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
@@ -139,6 +254,45 @@ fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranges_handle_seeking_suffixes_and_stale_validators() {
+        let mut headers = HeaderMap::new();
+
+        for (request, expected) in [
+            ("bytes=0-1", Ok(Some(0..2))),
+            ("bytes=5-", Ok(Some(5..10))),
+            ("bytes=-3", Ok(Some(7..10))),
+            ("bytes=-20", Ok(Some(0..10))),
+            ("bytes=2-12", Ok(Some(2..10))),
+            ("bytes=10-", Err(())),
+            ("bytes=5-3", Err(())),
+            ("bytes=-0", Err(())),
+            ("bytes=0-1,4-5", Ok(None)),
+        ] {
+            headers.insert(
+                header::RANGE,
+                request.parse().unwrap(),
+            );
+            assert_eq!(
+                requested_range(&headers, "current", 10),
+                expected
+            );
+        }
+
+        headers.insert(
+            header::RANGE,
+            "bytes=0-1".parse().unwrap(),
+        );
+        headers.insert(
+            header::IF_RANGE,
+            "older".parse().unwrap(),
+        );
+        assert_eq!(
+            requested_range(&headers, "current", 10),
+            Ok(None)
+        );
+    }
 
     #[test]
     fn if_none_match_matches_exact_weak_list_and_wildcard() {

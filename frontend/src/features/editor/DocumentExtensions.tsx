@@ -10,6 +10,8 @@ import {
 } from '@tiptap/react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, LockKeyhole } from 'lucide-react'
+import { MediaPlayer } from '@/components/AssetMedia'
+import { playbackKind } from '@/lib/media'
 import { AssetImage } from '@/components/AssetImage'
 import { Shimmer } from '@/components/Shimmer'
 import { boardApi, fileUrl } from '@/lib/api'
@@ -217,6 +219,10 @@ function DocumentImageView({ node }: NodeViewProps) {
     gcTime: 0,
   })
   const resolvedAsset = assetId || query.data?.assetId || ''
+  const kind = playbackKind(
+    query.data?.assetType || String(node.attrs.assetType || ''),
+    alt,
+  )
   const caption = title || alt || query.data?.content?.title || ''
 
   if (!resolvedAsset) {
@@ -240,12 +246,21 @@ function DocumentImageView({ node }: NodeViewProps) {
 
   return (
     <NodeViewWrapper as="span" className="doc-image" contentEditable={false}>
-      <AssetImage
-        src={fileUrl(resolvedAsset)}
-        alt={caption}
-        title={title || undefined}
-        loading="lazy"
-      />
+      {kind ? (
+        <MediaPlayer
+          key={resolvedAsset}
+          kind={kind}
+          src={fileUrl(resolvedAsset)}
+          label={caption}
+        />
+      ) : (
+        <AssetImage
+          src={fileUrl(resolvedAsset)}
+          alt={caption}
+          title={title || undefined}
+          loading="lazy"
+        />
+      )}
       {caption && <span className="doc-image-caption">{caption}</span>}
     </NodeViewWrapper>
   )
@@ -259,6 +274,7 @@ export const DocumentImage = Node.create({
   draggable: true,
   addAttributes: () => ({
     assetId: { default: null },
+    assetType: { default: null },
     itemId: { default: null },
     alt: { default: '' },
     title: { default: '' },

@@ -7,7 +7,10 @@ use crate::{App, Event, access::access, boards::project};
 
 pub enum PublicView {
     Board(Box<Board>),
-    Document(Box<Item>),
+    Document(
+        Box<Item>,
+        Vec<(String, String)>,
+    ),
 }
 
 fn redact(item: &mut Item) {
@@ -196,11 +199,13 @@ impl App {
 
         if item.kind == "document" {
             // A raw sync state can contain tombstones and internal metadata.
-            // Send only the public text projection.
+            // Only project current attachments, never the underlying sync history.
+            let media = store.document_media(&item.id).await?;
             redact(&mut item);
 
             return Ok(PublicView::Document(
                 Box::new(item),
+                media,
             ));
         }
 

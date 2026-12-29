@@ -964,3 +964,60 @@
   border-color: currentColor;
   box-shadow: var(--node-shadow);
 }
+
+.kind-file:has(.media-card) {
+  padding: 0;
+}
+.media-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
+  gap: 4px;
+}
+.media-card video {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  background: #111;
+  object-fit: contain;
+}
+.media-card audio {
+  width: calc(100% - 24px);
+}
+.media-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 12px 10px;
+  flex-shrink: 0;
+}
+.media-caption > svg {
+  color: var(--subtle);
+  cursor: grab;
+  flex-shrink: 0;
+}
+.media-card[data-compact]:has(video, audio) {
+  flex-direction: row;
+}
+.media-card[data-compact] video {
+  height: 100%;
+  min-width: 0;
+}
+.media-card[data-compact] audio {
+  min-width: 0;
+  margin-left: 8px;
+}
+.media-card[data-compact]:has(video, audio) .media-caption {
+  flex-direction: column;
+  padding: 4px 8px;
+}
+.media-card button {
+  font-size: 13px;
+  font-weight: 500;
+}
+.media-card button:hover {
+  text-decoration: underline;
+}

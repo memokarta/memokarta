@@ -16,6 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { AssetMedia } from '@/components/AssetMedia'
 import { AssetImage } from '@/components/AssetImage'
 import { Shimmer } from '@/components/Shimmer'
 import { ActionSnackbar } from '@/lib/notice'
@@ -286,6 +287,7 @@ export function ItemSheet({
             )}
             {!hasBody && (
               <div className="item-properties stack">
+                <AssetMedia item={item} />
                 {item.kind === 'image' && (
                   <AssetImage
                     className="inspector-image"

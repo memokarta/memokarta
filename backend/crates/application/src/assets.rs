@@ -180,7 +180,7 @@ impl App {
     }
 }
 
-pub const MAX_UPLOAD: usize = 16 * 1024 * 1024;
+pub const MAX_UPLOAD: usize = 64 * 1024 * 1024;
 pub const MAX_WORKSPACE_STORAGE: i64 = 1024 * 1024 * 1024;
 pub const UPLOAD_TICKET_MS: i64 = 10 * 60 * 1000;
 
@@ -205,7 +205,7 @@ pub(crate) async fn check_storage_quota(
     Ok(())
 }
 
-fn media_type(data: &[u8]) -> &'static str {
+pub fn media_type(data: &[u8]) -> &'static str {
     if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
     } else if data.starts_with(b"\xff\xd8\xff") {
@@ -215,7 +215,27 @@ fn media_type(data: &[u8]) -> &'static str {
     } else if data.starts_with(b"GIF89a") || data.starts_with(b"GIF87a") {
         "image/gif"
     } else {
-        "application/octet-stream"
+        match file_format::FileFormat::from_bytes(data).media_type() {
+            "audio/vnd.wave" => "audio/wav",
+            "audio/opus" => "audio/ogg",
+            "application/mp4" => "video/mp4",
+            "image/avif-sequence" => "image/avif",
+            mime => [
+                "image/avif",
+                "audio/mpeg",
+                "audio/aac",
+                "audio/flac",
+                "audio/mp4",
+                "audio/ogg",
+                "video/mp4",
+                "video/webm",
+                "video/quicktime",
+                "video/ogg",
+            ]
+            .into_iter()
+            .find(|candidate| *candidate == mime)
+            .unwrap_or("application/octet-stream"),
+        }
     }
 }
 
@@ -250,7 +270,7 @@ impl App {
             && (size == 0 || size > MAX_UPLOAD as u64)
         {
             return Err(Error::Invalid(
-                "Choose a file up to 16 MB",
+                "Choose a file up to 64 MB",
             ));
         }
 
@@ -303,7 +323,7 @@ impl App {
     ) -> Result<Asset> {
         if data.is_empty() || data.len() > MAX_UPLOAD {
             return Err(Error::Invalid(
-                "Choose a file up to 16 MB",
+                "Choose a file up to 64 MB",
             ));
         }
 
@@ -366,7 +386,7 @@ impl App {
     ) -> Result<Asset> {
         if data.is_empty() || data.len() > MAX_UPLOAD {
             return Err(Error::Invalid(
-                "Choose a file up to 16 MB",
+                "Choose a file up to 64 MB",
             ));
         }
 
@@ -406,6 +426,14 @@ impl App {
         }
 
         Ok(asset)
+    }
+
+    pub async fn blob_range(
+        &self,
+        asset: &Asset,
+        range: std::ops::Range<u64>,
+    ) -> Result<bytes::Bytes> {
+        self.blobs.range(&asset.id, range).await
     }
 
     pub async fn blob(&self, asset: &Asset) -> Result<bytes::Bytes> {

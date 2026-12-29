@@ -11,7 +11,9 @@ mod organizations;
 mod sharing;
 mod transfers;
 
-pub use assets::{BlobCleanup, MAX_UPLOAD, MAX_WORKSPACE_STORAGE, UPLOAD_TICKET_MS};
+pub use assets::{
+    BlobCleanup, MAX_UPLOAD, MAX_WORKSPACE_STORAGE, UPLOAD_TICKET_MS, media_type,
+};
 pub use connections::{ACCESS_SECONDS, TokenPair};
 pub use sharing::PublicView;
 
@@ -99,6 +101,7 @@ async fn provision(
         },
         author: user.id.clone(),
         asset_id: String::new(),
+        asset_type: String::new(),
         visibility: "workspace".into(),
         readers: Vec::new(),
         version: 1,

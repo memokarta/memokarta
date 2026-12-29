@@ -1,3 +1,4 @@
+import { mediaSize } from '@/lib/media'
 import { useDeferredValue, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Plus, Search as Lens } from 'lucide-react'
@@ -58,7 +59,7 @@ export function Search({
     const size =
       item.kind === 'image'
         ? await measureImage(fileUrl(item.assetId))
-        : kinds[item.kind as Kind]
+        : mediaSize(item.assetType) ?? kinds[item.kind as Kind]
     const write = placement.mutateAsync({
       reference: item,
       change: {

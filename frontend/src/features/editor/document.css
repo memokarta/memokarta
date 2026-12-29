@@ -477,3 +477,11 @@
 .prose-body .doc-details-body > div > :last-child {
   margin-bottom: 0;
 }
+
+.prose-body .doc-image:has(video, audio) {
+  width: min(100%, 480px);
+}
+.prose-body .doc-image video {
+  border-radius: 10px;
+  background: #111;
+}

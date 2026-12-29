@@ -142,6 +142,24 @@ impl Blobs {
         Ok(())
     }
 
+    pub async fn range(&self, id: &str, range: std::ops::Range<u64>) -> Result<Bytes> {
+        if let Some(cache) = &self.cache
+            && let Some(data) = cache
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(id)
+            && range.end <= data.len() as u64
+        {
+            return Ok(data.slice(range.start as usize..range.end as usize));
+        }
+
+        self.store
+            .get_range(&Key::from(id), range)
+            .await
+            .map_err(Error::internal)
+    }
+
     pub async fn get(&self, id: &str) -> Result<Bytes> {
         let Some(cache) = &self.cache else {
             return self.fetch(id).await;

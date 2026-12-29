@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowUpRight, Eye } from 'lucide-react'
+import { playbackKind } from '@/lib/media'
+import { AssetMedia, MediaPlayer } from '@/components/AssetMedia'
 import { AssetImage } from '@/components/AssetImage'
 import { Canvas } from '@/features/board/Canvas'
 import { CardText } from '@/features/editor/CardText'
@@ -78,6 +80,18 @@ export function PublicPage() {
           <p className="whitespace-pre-wrap text-lg leading-relaxed">
             {data.document.content!.text}
           </p>
+          <div className="mt-6 stack">
+            {data.media.map(({ assetId, mediaType }) => {
+              const kind = playbackKind(mediaType)
+              const src = fileUrl(assetId, token)
+
+              return kind ? (
+                <MediaPlayer key={src} src={src} kind={kind} />
+              ) : (
+                <AssetImage key={src} src={src} alt="" />
+              )
+            })}
+          </div>
         </article>
       </main>
     )
@@ -96,6 +110,7 @@ export function PublicPage() {
       </Canvas>
       {preview && (
         <Modal title={title(preview, t)} close={() => setPreview(undefined)}>
+          <AssetMedia item={preview} share={token} />
           {preview.kind === 'image' && (
             <AssetImage
               className="max-h-[65dvh] mx-auto"

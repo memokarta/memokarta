@@ -854,6 +854,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f01f72121f35ff82c86494a151be666e9f76c6614e4b30a98db901247630d908"
 
 [[package]]
+name = "file-format"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0eab8aa2fba5f39f494000a22f44bf3c755b7d7f8ffad3f36c6d507893074159"
+
+[[package]]
 name = "filtra"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1920,6 +1926,7 @@ name = "mind-application"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "file-format",
  "mind-collaboration",
  "mind-domain",
  "mind-persistence",
@@ -1968,6 +1975,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-util",
+ "http-range-header",
  "jsonwebtoken",
  "mind-application",
  "mind-domain",

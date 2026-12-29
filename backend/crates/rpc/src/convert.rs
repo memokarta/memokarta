@@ -265,6 +265,7 @@ pub(crate) fn item(value: d::Item, user: &str) -> Item {
         visibility: value.visibility,
         readers: value.readers,
         asset_id: value.asset_id,
+        asset_type: value.asset_type,
         version: value.version,
         epoch: value.epoch,
         updated_at: value.updated_at as f64,

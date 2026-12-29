@@ -252,3 +252,25 @@ async fn direct_upload_tickets_are_single_use_and_respect_revocation_and_limits(
 
     Ok(())
 }
+
+#[test]
+fn detect_media_from_content_and_keep_active_documents_as_downloads() {
+    use mind_application::media_type;
+
+    assert_eq!(
+        media_type(b"\0\0\0\x18ftypisom\0\0\0\0isommp42"),
+        "video/mp4"
+    );
+    assert_eq!(
+        media_type(b"RIFF\x24\0\0\0WAVEfmt "),
+        "audio/wav"
+    );
+    assert_eq!(
+        media_type(b"fLaC\0\0\0\0"),
+        "audio/flac"
+    );
+    assert_eq!(
+        media_type(b"<svg onload='alert(1)'/>"),
+        "application/octet-stream"
+    );
+}

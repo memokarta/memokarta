@@ -99,6 +99,7 @@ message Item {
   CardMaster master = 14;
   uint32 note_count = 16;
   uint32 open_actions = 17;
+  string asset_type = 18;
   reserved 15;
   reserved "has_diff";
 }
@@ -302,6 +303,12 @@ message ReadShareResponse {
   Board board = 1;
   Item document = 2;
   bytes state = 3;
+  repeated SharedMedia media = 4;
+}
+
+message SharedMedia {
+  string asset_id = 1;
+  string media_type = 2;
 }
 
 message GetCollectionRequest {

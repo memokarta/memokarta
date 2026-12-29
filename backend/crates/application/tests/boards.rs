@@ -336,7 +336,7 @@ async fn contract(url: &str) -> Result<()> {
 
     assert!(app.read_share(document_link, "").await.is_err());
 
-    let PublicView::Document(public) = app.read_share(token, &doc).await? else {
+    let PublicView::Document(public, _) = app.read_share(token, &doc).await? else {
         panic!("Expected a shared document")
     };
 

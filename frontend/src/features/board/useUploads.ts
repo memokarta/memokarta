@@ -1,3 +1,4 @@
+import { mediaSize } from '@/lib/media'
 import { useState } from 'react'
 import type { XYPosition } from '@xyflow/react'
 import type { Board } from '@/gen/mind/v1/board_pb'
@@ -88,11 +89,11 @@ export function useUploads({
   async function attach(files: File[], tile: Tile) {
     if (!board.canEdit || tile.busy || !files.length) return
 
-    if (files.some((file) => !file.size || file.size > 16 * 1024 * 1024)) {
+    if (files.some((file) => !file.size || file.size > 64 * 1024 * 1024)) {
       warn(
         t(
-          'Choose non-empty files up to 16 MB each.',
-          'Выберите непустые файлы до 16 МБ каждый.',
+          'Choose non-empty files up to 64 MB each.',
+          'Выберите непустые файлы до 64 МБ каждый.',
         ),
       )
 
@@ -113,7 +114,9 @@ export function useUploads({
         const asset = await uploadFile(board.workspaceId, file)
         const image = asset.type.startsWith('image/')
         const kind = image ? 'image' : 'file'
-        const size = image ? await measureImage(file) : kinds.file
+        const size = image
+          ? await measureImage(file)
+          : mediaSize(asset.type) ?? kinds.file
         const previous = cards.at(-1)?.place
         const point = previous
           ? vacantSpot(

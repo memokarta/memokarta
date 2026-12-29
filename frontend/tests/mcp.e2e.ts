@@ -1639,7 +1639,7 @@ test('direct upload URLs avoid base64 in MCP calls and enforce single-use, revoc
   await rejected('create_asset_upload', { name: 'empty.png', size_bytes: 0 })
   await rejected('create_asset_upload', {
     name: 'huge.png',
-    size_bytes: 16 * 1024 * 1024 + 1,
+    size_bytes: 64 * 1024 * 1024 + 1,
   })
   await rejected('upload_asset', { name: 'missing.png' })
   await rejected('upload_asset', {
@@ -1663,7 +1663,7 @@ test('direct upload URLs avoid base64 in MCP calls and enforce single-use, revoc
   })
 
   expect(ticket.method).toBe('PUT')
-  expect(ticket.max_bytes).toBe(16 * 1024 * 1024)
+  expect(ticket.max_bytes).toBe(64 * 1024 * 1024)
   expect(ticket.upload_url).toContain('/mcp/uploads/')
   expect(ticket.uri).toBe('mind://asset/' + ticket.asset_id)
 

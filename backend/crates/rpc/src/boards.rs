@@ -374,7 +374,19 @@ impl BoardService for Boards {
 
         match view {
             PublicView::Board(board) => response.board = convert::board(*board, "").into(),
-            PublicView::Document(doc) => response.document = convert::item(*doc, "").into(),
+            PublicView::Document(doc, media) => {
+                response.document = convert::item(*doc, "").into();
+                response.media = media
+                    .into_iter()
+                    .map(
+                        |(asset_id, media_type)| SharedMedia {
+                            asset_id,
+                            media_type,
+                            ..Default::default()
+                        },
+                    )
+                    .collect();
+            }
         }
 
         Response::ok(response)

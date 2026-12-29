@@ -173,7 +173,7 @@ struct CreateUpload {
 
     /// File name shown in MemoKarta, 1 to 120 characters.
     name: String,
-    /// Optional file size in bytes (1 to 16777216) for early validation.
+    /// Optional file size in bytes (1 to 67108864) for early validation.
     size_bytes: Option<u64>,
 }
 
@@ -185,7 +185,7 @@ struct Upload {
 
     /// File name shown in MemoKarta, 1 to 120 characters.
     name: String,
-    /// Public HTTPS URL for MemoKarta to fetch directly (up to 16 MB). Supply either url or base64, not both.
+    /// Public HTTPS URL for MemoKarta to fetch directly (up to 64 MB). Supply either url or base64, not both.
     url: Option<String>,
     /// Fallback inline base64 data for small payloads when neither create_asset_upload nor url is available. Supply either url or base64, not both.
     base64: Option<String>,
@@ -361,11 +361,11 @@ impl Mind {
             available.extend([
                 tool::<CreateUpload>(
                     "create_asset_upload",
-                    "PREFERRED for local images/files up to 16 MB: create a short-lived, single-use HTTP PUT upload URL so raw file bytes do not pass through the model. PUT the file to upload_url, then pass asset_id to create_item or apply_changes.",
+                    "PREFERRED for local images/files up to 64 MB: create a short-lived, single-use HTTP PUT upload URL so raw file bytes do not pass through the model. PUT the file to upload_url, then pass asset_id to create_item or apply_changes. Use kind file for inline audio and video.",
                 ),
                 tool::<Upload>(
                     "upload_asset",
-                    "Upload a file up to 16 MB from a public HTTPS url, or as a last-resort base64 fallback for tiny payloads. For local images/files, ALWAYS prefer create_asset_upload so binary bytes stay out of model context. Use the resulting asset_id when creating an image or file.",
+                    "Upload a file up to 64 MB from a public HTTPS url, or as a last-resort base64 fallback for tiny payloads. For local images/files, ALWAYS prefer create_asset_upload so binary bytes stay out of model context. Use the resulting asset_id when creating an image or file.",
                 ),
             ]);
         }
@@ -817,19 +817,43 @@ impl Mind {
             ));
         }
 
+        let media = if item.kind == "file"
+            && !item.asset_id.is_empty()
+            && (value.width.is_none() || value.height.is_none())
+        {
+            let asset = self
+                .app
+                .asset(&self.actor(), &item.asset_id)
+                .await?;
+
+            match asset.media_type.split_once('/') {
+                Some(("video", _)) => Some((
+                    480.0,
+                    value.width.unwrap_or(480.0) * 9.0 / 16.0 + 40.0,
+                )),
+                Some(("audio", _)) => Some((340.0, 108.0)),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let width = value
             .width
+            .or(media.map(|size| size.0))
             .unwrap_or_else(|| default_width(&item.kind, &item.content));
-        let height = value.height.unwrap_or_else(|| {
-            estimate_height(
-                &item.kind,
-                &item.content,
-                item.master.is_some(),
-                width,
-                value.auto_height,
-            )
-            .ceil()
-        });
+        let height = value
+            .height
+            .or(media.map(|size| size.1))
+            .unwrap_or_else(|| {
+                estimate_height(
+                    &item.kind,
+                    &item.content,
+                    item.master.is_some(),
+                    width,
+                    value.auto_height,
+                )
+                .ceil()
+            });
         let group = value
             .group_id
             .as_ref()

@@ -15,6 +15,8 @@ import {
   Check,
   ChevronRight,
   FileText,
+  GripVertical,
+  Maximize2,
   Link2,
   LockKeyhole,
   MessageCircleWarning,
@@ -22,11 +24,13 @@ import {
   Square,
 } from 'lucide-react'
 import type { Item, PanelTab, Placement } from '@/gen/mind/v1/board_pb'
+import { AssetMedia } from '@/components/AssetMedia'
 import { AssetImage } from '@/components/AssetImage'
 import { Shimmer } from '@/components/Shimmer'
 import { dismiss, warn } from '@/lib/notice'
 import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
+import { mediaKind } from '@/lib/media'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { Lists, Tabs } from './NavigationBlocks'
@@ -224,6 +228,34 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
 
   if (!data.editing && displayOf(item)) {
     return <BlockFace item={item} share={share} />
+  }
+
+  const media = mediaKind(item)
+
+  if (media) {
+    const compact = data.place.height < 100
+    const playable = data.place.width >= 190 && data.place.height >= 60
+
+    return (
+      <div className="media-card" data-compact={compact || undefined}>
+        {playable && <AssetMedia item={item} share={share} />}
+        <div className="media-caption">
+          {editable && <GripVertical size={16} aria-hidden />}
+          <button
+            type="button"
+            className="nodrag truncate"
+            title={label}
+            aria-label={label}
+            onClick={(event) => {
+              event.stopPropagation()
+              data.inspect(item)
+            }}
+          >
+            {compact && playable ? <Maximize2 size={16} /> : label}
+          </button>
+        </div>
+      </div>
+    )
   }
 
   switch (kind) {

@@ -50,6 +50,16 @@ macro_rules! linked {
     };
 }
 
+macro_rules! visible_items {
+    ($filter:literal) => {
+        concat!(
+            "SELECT i.*, a.media_type FROM items i JOIN visible v ON v.id = i.id
+             LEFT JOIN assets a ON a.id = i.asset_id ",
+            $filter
+        )
+    };
+}
+
 fn stored_content(row: &AnyRow) -> Result<(Content, bool)> {
     decode_content_migrating_diff(row.try_get("content").db()?)
 }
@@ -80,6 +90,10 @@ fn item(row: &AnyRow) -> Result<Item> {
         author: row.try_get("author").db()?,
         visibility: row.try_get("visibility").db()?,
         readers: Vec::new(),
+        asset_type: row
+            .try_get::<Option<String>, _>("media_type")
+            .db()?
+            .unwrap_or_default(),
         asset_id: row
             .try_get::<Option<String>, _>("asset_id")
             .db()?
@@ -160,9 +174,9 @@ impl Store {
         user: &str,
         item_id: &str,
     ) -> Result<Item> {
-        let row = sqlx::query(visible!(
-            "SELECT i.* FROM items i JOIN visible v ON v.id = i.id WHERE i.id = $3"
-        ))
+        let row = sqlx::query(visible!(visible_items!(
+            "WHERE i.id = $3"
+        )))
         .bind(workspace)
         .bind(user)
         .bind(item_id)
@@ -254,10 +268,9 @@ impl Store {
         board: &Item,
         actor: &Actor,
     ) -> Result<Vec<Item>> {
-        sqlx::query(linked!(
-            "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
-             WHERE i.id IN (SELECT item_id FROM placements WHERE board_id = $3)"
-        ))
+        sqlx::query(linked!(visible_items!(
+            "WHERE i.id IN (SELECT item_id FROM placements WHERE board_id = $3)"
+        )))
         .bind(actor.connection_id().unwrap_or_default())
         .bind(&actor.user().id)
         .bind(&board.id)
@@ -478,16 +491,15 @@ impl Store {
     }
 
     pub async fn backlinks(&mut self, target: &Item, actor: &Actor) -> Result<Vec<Item>> {
-        sqlx::query(linked!(
-            "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
-             WHERE i.id IN (
+        sqlx::query(linked!(visible_items!(
+            "WHERE i.id IN (
                 SELECT board_id FROM placements WHERE item_id = $3
                 UNION SELECT id FROM items WHERE parent = $3 AND master_version IS NOT NULL
                 UNION SELECT document_id FROM document_links WHERE item_id = $3
                 UNION SELECT source_id FROM relations
                 WHERE target_id = $3 AND board_id IN (SELECT id FROM visible)
              )"
-        ))
+        )))
         .bind(actor.connection_id().unwrap_or_default())
         .bind(&actor.user().id)
         .bind(&target.id)
@@ -514,24 +526,22 @@ impl Store {
 
         let (sql, query) = if tokens.is_empty() {
             (
-                visible!(
-                    "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
-                 WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
+                visible!(visible_items!(
+                    "WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
                  (SELECT item_id FROM tags WHERE name = $4))
                  AND $5 = ''
                  ORDER BY i.updated_at DESC, i.id LIMIT 101 OFFSET $6"
-                ),
+                )),
                 String::new(),
             )
         } else if self.sqlite {
             (
-                visible!(
-                    "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
-                 WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
+                visible!(visible_items!(
+                    "WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
                  (SELECT item_id FROM tags WHERE name = $4))
                  AND i.id IN (SELECT id FROM item_search WHERE item_search MATCH $5)
                  ORDER BY i.updated_at DESC, i.id LIMIT 101 OFFSET $6"
-                ),
+                )),
                 tokens
                     .iter()
                     .map(|word| format!("\"{word}\"*"))
@@ -540,13 +550,12 @@ impl Store {
             )
         } else {
             (
-                visible!(
-                    "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
-                 WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
+                visible!(visible_items!(
+                    "WHERE ($3 = '' OR i.kind = $3) AND ($4 = '' OR i.id IN
                  (SELECT item_id FROM tags WHERE name = $4))
                  AND to_tsvector('simple', i.searchable) @@ to_tsquery('simple', $5)
                  ORDER BY i.updated_at DESC, i.id LIMIT 101 OFFSET $6"
-                ),
+                )),
                 tokens
                     .iter()
                     .map(|word| format!("{word}:*"))
@@ -793,11 +802,14 @@ impl Store {
     }
 
     pub async fn legacy_diff_items(&mut self) -> Result<Vec<Item>> {
-        let rows = sqlx::query("SELECT * FROM items WHERE content LIKE $1")
-            .bind("%\"diff\"%")
-            .fetch_all(&mut *self.tx)
-            .await
-            .db()?;
+        let rows = sqlx::query(
+            "SELECT i.*, a.media_type FROM items i
+             LEFT JOIN assets a ON a.id = i.asset_id WHERE i.content LIKE $1",
+        )
+        .bind("%\"diff\"%")
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()?;
         let mut migrated = Vec::new();
 
         for row in &rows {
@@ -1089,19 +1101,17 @@ impl Store {
     ) -> Result<Vec<Item>> {
         let sql = if self.sqlite {
             linked!(
-                "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
-                 WHERE i.kind <> 'collection' AND (i.id IN (SELECT value FROM json_each($3))
+                visible_items!("WHERE i.kind <> 'collection' AND (i.id IN (SELECT value FROM json_each($3))
                  OR (i.workspace_id = (SELECT workspace_id FROM items WHERE id = $4) AND i.id IN (SELECT item_id FROM tags WHERE name IN
                      (SELECT name FROM tags WHERE item_id = $4))))
-                 ORDER BY i.updated_at DESC, i.id"
+                 ORDER BY i.updated_at DESC, i.id")
             )
         } else {
             linked!(
-                "SELECT i.* FROM items i JOIN visible v ON v.id = i.id
-                 WHERE i.kind <> 'collection' AND (i.id IN (SELECT jsonb_array_elements_text($3::jsonb))
+                visible_items!("WHERE i.kind <> 'collection' AND (i.id IN (SELECT jsonb_array_elements_text($3::jsonb))
                  OR (i.workspace_id = (SELECT workspace_id FROM items WHERE id = $4) AND i.id IN (SELECT item_id FROM tags WHERE name IN
                      (SELECT name FROM tags WHERE item_id = $4))))
-                 ORDER BY i.updated_at DESC, i.id"
+                 ORDER BY i.updated_at DESC, i.id")
             )
         };
 
@@ -1304,7 +1314,8 @@ impl Store {
                 UNION ALL
                 SELECT i.id, t.depth + 1 FROM items i JOIN tree t ON i.parent = t.id
              )
-             SELECT i.*, s.state, v.id AS readable FROM tree t JOIN items i ON i.id = t.id
+             SELECT i.*, a.media_type, s.state, v.id AS readable FROM tree t JOIN items i ON i.id = t.id
+             LEFT JOIN assets a ON a.id = i.asset_id
              LEFT JOIN visible v ON v.id = i.id
              JOIN revisions r ON r.item_id = i.id AND r.version = i.version
              JOIN revision_state s ON s.revision_id = r.id
@@ -1418,6 +1429,7 @@ mod tests {
             },
             author: user.id.clone(),
             asset_id: String::new(),
+            asset_type: String::new(),
             visibility: "workspace".into(),
             readers: Vec::new(),
             version: 1,

@@ -24,6 +24,7 @@ jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_r
 axum-extra = { version = "0.12", features = ["cookie"] }
 anyhow.workspace = true
 bytes.workspace = true
+http-range-header = "0.4.2"
 
 [dev-dependencies]
 aws-lc-rs = "1"

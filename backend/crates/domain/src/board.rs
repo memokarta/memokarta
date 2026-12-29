@@ -176,6 +176,8 @@ pub struct Item {
     pub content: Content,
     pub author: String,
     pub asset_id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub asset_type: String,
     pub visibility: String,
     pub readers: Vec<String>,
     pub version: u32,

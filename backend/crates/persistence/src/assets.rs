@@ -56,6 +56,19 @@ impl Store {
         .db()
     }
 
+    pub async fn document_media(&mut self, id: &str) -> Result<Vec<(String, String)>> {
+        sqlx::query_as(
+            "SELECT a.id, a.media_type FROM document_assets d JOIN assets a ON a.id = d.asset_id
+             WHERE d.document_id = $1 AND (a.media_type LIKE 'video/%'
+             OR a.media_type LIKE 'audio/%' OR a.media_type LIKE 'image/%')
+             ORDER BY a.created_at, a.id",
+        )
+        .bind(id)
+        .fetch_all(&mut *self.tx)
+        .await
+        .db()
+    }
+
     pub async fn index_document_assets(
         &mut self,
         document: &Item,

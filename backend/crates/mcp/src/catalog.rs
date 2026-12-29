@@ -142,7 +142,7 @@ pub(crate) fn list(request: Catalog) -> Value {
         ),
         (
             "file",
-            "File attachment with an uploaded asset_id",
+            "File attachment with an uploaded asset_id. Audio and video play inline. Use 480 × 310 for landscape video or 340 × 108 for audio.",
         ),
         (
             "shape",

@@ -555,6 +555,7 @@ mod tests {
             content,
             author: "u".into(),
             asset_id: String::new(),
+            asset_type: String::new(),
             visibility: "workspace".into(),
             readers: Vec::new(),
             version: 1,
