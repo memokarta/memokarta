@@ -5,7 +5,7 @@ const MAX_POSTERS = 400
 const MAX_GIF_POSTER_EDGE = 640
 const MAX_VIDEO_POSTER_EDGE = 480
 const GIF_POSTER_TIMEOUT_MS = 15000
-const VIDEO_POSTER_TIMEOUT_MS = 4000
+const VIDEO_POSTER_TIMEOUT_MS = 6000
 
 const loadedAssets = new Set<string>()
 const posterCache = new Map<string, string>()
@@ -291,6 +291,94 @@ export function extractGifPoster(
   return task
 }
 
+export function analyzeFramePixels(data: Uint8ClampedArray): {
+  hasPixels: boolean
+  isDark: boolean
+} {
+  if (!data.length) return { hasPixels: false, isDark: true }
+
+  const totalPixels = data.length / 4
+  const step = Math.max(1, Math.floor(totalPixels / 64))
+  let hasPixels = false
+  let maxLuma = 0
+
+  for (let p = 0; p < totalPixels; p += step) {
+    const i = p * 4
+    const alpha = data[i + 3]
+
+    if (alpha > 0) {
+      hasPixels = true
+      const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+
+      if (luma > maxLuma) maxLuma = luma
+    }
+  }
+
+  return { hasPixels, isDark: maxLuma < 12 }
+}
+
+function waitVideoEvent(
+  video: HTMLVideoElement,
+  events: string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      video.removeEventListener('error', onError)
+      for (const name of events) {
+        video.removeEventListener(name, onReady)
+      }
+      resolve(ok)
+    }
+    const onAbort = () => finish(false)
+    const onError = () => finish(false)
+    const onReady = () => finish(true)
+    const timer = window.setTimeout(() => finish(false), timeoutMs)
+
+    if (signal?.aborted) {
+      finish(false)
+
+      return
+    }
+
+    signal?.addEventListener('abort', onAbort, { once: true })
+    video.addEventListener('error', onError, { once: true })
+    for (const name of events) {
+      video.addEventListener(name, onReady, { once: true })
+    }
+  })
+}
+
+function waitDecodedFrame(video: HTMLVideoElement, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      resolve()
+    }
+    const timer = window.setTimeout(done, timeoutMs)
+    const rvfc = (
+      video as HTMLVideoElement & {
+        requestVideoFrameCallback?: (cb: () => void) => number
+      }
+    ).requestVideoFrameCallback
+
+    if (typeof rvfc === 'function') {
+      rvfc.call(video, done)
+    } else {
+      window.setTimeout(done, Math.min(140, timeoutMs))
+    }
+  })
+}
+
 export function extractVideoPoster(
   src: string,
   signal?: AbortSignal,
@@ -310,74 +398,66 @@ export function extractVideoPoster(
     try {
       release = await videoPosterQueue.acquire(signal)
 
+      if (signal?.aborted) return null
+
       const video = document.createElement('video')
 
       video.muted = true
       video.playsInline = true
-      // Use preload="auto" on this strictly bounded extractor so mobile browsers
-      // actually fetch frame 0 instead of stalling at HAVE_METADATA until timeout.
       video.preload = 'auto'
 
       try {
-        const ready = await new Promise<boolean>((resolve) => {
-          let settled = false
-          const finish = (ok: boolean) => {
-            if (settled) return
-            settled = true
-            window.clearTimeout(timer)
-            signal?.removeEventListener('abort', onAbort)
-            resolve(ok)
-          }
-          const onAbort = () => finish(false)
-          const timer = window.setTimeout(
-            () => finish(false),
-            VIDEO_POSTER_TIMEOUT_MS,
+        const metaPromise = waitVideoEvent(
+          video,
+          ['loadedmetadata'],
+          VIDEO_POSTER_TIMEOUT_MS,
+          signal,
+        )
+
+        video.src = src
+        video.load()
+
+        const gotMeta = await metaPromise
+
+        if (!gotMeta || !video.videoWidth || !video.videoHeight || signal?.aborted) {
+          return null
+        }
+
+        const duration =
+          Number.isFinite(video.duration) && video.duration > 0
+            ? video.duration
+            : 0
+
+        const seekTo = async (target: number) => {
+          const wait = waitVideoEvent(
+            video,
+            ['seeked'],
+            Math.min(2500, VIDEO_POSTER_TIMEOUT_MS),
+            signal,
           )
 
-          if (signal?.aborted) {
-            finish(false)
-
-            return
+          try {
+            video.currentTime = target
+          } catch {
+            return false
           }
 
-          signal?.addEventListener('abort', onAbort, { once: true })
+          return wait
+        }
 
-          const capture = () => {
-            if (video.videoWidth > 0 && video.videoHeight > 0) {
-              finish(true)
-            } else {
-              finish(false)
-            }
-          }
-
-          video.addEventListener('loadeddata', capture, { once: true })
-          video.addEventListener('seeked', capture, { once: true })
-          video.addEventListener(
-            'loadedmetadata',
-            () => {
-              if (video.readyState >= 2 && video.videoWidth > 0) {
-                finish(true)
-
-                return
-              }
-
-              // Nudge past t=0 so browsers decode the first video frame.
-              if (Number.isFinite(video.duration) && video.duration > 0) {
-                try {
-                  video.currentTime = Math.min(0.05, video.duration * 0.05)
-                } catch {
-                  // Ignore seek errors on unseekable streams.
-                }
-              }
-            },
-            { once: true },
+        // Seek past t=0 (often a black intro frame) when duration is known.
+        if (duration > 0.2) {
+          await seekTo(Math.min(1.0, duration * 0.15))
+        } else if (video.readyState < 2) {
+          await waitVideoEvent(
+            video,
+            ['loadeddata', 'canplay'],
+            Math.min(2500, VIDEO_POSTER_TIMEOUT_MS),
+            signal,
           )
-          video.addEventListener('error', () => finish(false), { once: true })
-          video.src = src
-          video.load()
-        })
+        }
 
-        if (!ready || !video.videoWidth || !video.videoHeight) return null
+        if (signal?.aborted) return null
 
         const { width, height } = scaledSize(
           video.videoWidth,
@@ -389,11 +469,45 @@ export function extractVideoPoster(
         canvas.width = width
         canvas.height = height
 
-        const ctx = canvas.getContext('2d')
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
         if (!ctx) return null
 
-        ctx.drawImage(video, 0, 0, width, height)
+        const sample = () => {
+          ctx.clearRect(0, 0, width, height)
+          ctx.drawImage(video, 0, 0, width, height)
+
+          return analyzeFramePixels(
+            ctx.getImageData(0, 0, width, height).data,
+          )
+        }
+
+        let frame = sample()
+
+        // Mobile decoders often leave a detached paused <video> frame blank
+        // (alpha=0) until play() nudges the hardware decoder to produce a frame.
+        if (!frame.hasPixels && !signal?.aborted) {
+          try {
+            await video.play()
+            await waitDecodedFrame(video, 600)
+          } catch {
+            // Ignore autoplay errors in restricted contexts.
+          } finally {
+            video.pause()
+          }
+
+          frame = sample()
+        }
+
+        // If the first frame is still solid black (fade-in), sample deeper in.
+        if (frame.hasPixels && frame.isDark && duration > 1.5 && !signal?.aborted) {
+          await seekTo(Math.min(3.0, duration * 0.35))
+          const second = sample()
+
+          if (second.hasPixels) frame = second
+        }
+
+        if (!frame.hasPixels) return null
 
         const url = await canvasToBlobUrl(canvas, 'image/jpeg', 0.78)
 

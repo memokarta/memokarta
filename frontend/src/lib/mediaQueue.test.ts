@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isGifMedia } from './media'
-import { ConcurrencyQueue } from './mediaQueue'
+import { analyzeFramePixels, ConcurrencyQueue } from './mediaQueue'
 
 describe('ConcurrencyQueue', () => {
   it('bounds concurrent holders and drains queued waiters in order', async () => {
@@ -59,5 +59,24 @@ describe('isGifMedia', () => {
     expect(isGifMedia('', 'sample.gif')).toBe(true)
     expect(isGifMedia('image/png', 'sample.gif')).toBe(false)
     expect(isGifMedia('image/jpeg', 'photo.jpg')).toBe(false)
+  })
+})
+
+describe('analyzeFramePixels', () => {
+  it('distinguishes transparent undecoded frames, black frames, and visible frames', () => {
+    expect(analyzeFramePixels(new Uint8ClampedArray([0, 0, 0, 0]))).toEqual({
+      hasPixels: false,
+      isDark: true,
+    })
+    expect(analyzeFramePixels(new Uint8ClampedArray([4, 4, 4, 255]))).toEqual({
+      hasPixels: true,
+      isDark: true,
+    })
+    expect(
+      analyzeFramePixels(new Uint8ClampedArray([120, 140, 160, 255])),
+    ).toEqual({
+      hasPixels: true,
+      isDark: false,
+    })
   })
 })
