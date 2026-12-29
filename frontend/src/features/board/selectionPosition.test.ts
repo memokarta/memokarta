@@ -62,4 +62,15 @@ describe('computeSelectionBarPosition', () => {
       base.viewportHeight - base.safeBottom,
     )
   })
+
+  it('places the bar below when preferBelow is set and space permits', () => {
+    const pos = computeSelectionBarPosition({
+      ...base,
+      rect: { left: 400, top: 300, right: 600, bottom: 420 },
+      preferBelow: true,
+    })
+
+    expect(pos.placement).toBe('bottom')
+    expect(pos.top).toBe(420 + BAR_GAP)
+  })
 })

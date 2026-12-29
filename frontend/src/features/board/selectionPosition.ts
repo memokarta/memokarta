@@ -23,6 +23,7 @@ export function computeSelectionBarPosition({
   viewportWidth,
   viewportHeight,
   safeBottom,
+  preferBelow = false,
 }: {
   rect: ScreenRect
   barWidth: number
@@ -30,6 +31,7 @@ export function computeSelectionBarPosition({
   viewportWidth: number
   viewportHeight: number
   safeBottom: number
+  preferBelow?: boolean
 }): BarLayout {
   const halfWidth = barWidth / 2
   const minCenterX = BAR_MARGIN + halfWidth
@@ -40,14 +42,19 @@ export function computeSelectionBarPosition({
   const maxTop = Math.max(BAR_SAFE_TOP, viewportHeight - safeBottom - barHeight)
   const aboveTop = rect.top - BAR_GAP - barHeight
   const belowTop = rect.bottom + BAR_GAP
+  const aboveFits = aboveTop >= BAR_SAFE_TOP && aboveTop <= maxTop
+  const belowFits = belowTop <= maxTop && belowTop >= BAR_SAFE_TOP
 
   let top: number
   let placement: 'top' | 'bottom'
 
-  if (aboveTop >= BAR_SAFE_TOP && aboveTop <= maxTop) {
+  if (preferBelow && belowFits) {
+    top = belowTop
+    placement = 'bottom'
+  } else if (aboveFits) {
     top = aboveTop
     placement = 'top'
-  } else if (belowTop <= maxTop && belowTop >= BAR_SAFE_TOP) {
+  } else if (belowFits) {
     top = belowTop
     placement = 'bottom'
   } else {
