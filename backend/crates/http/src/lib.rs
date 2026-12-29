@@ -35,7 +35,7 @@ pub struct Web {
 
 pub fn routes(web: Web, rpc: Router) -> Router {
     let auth_limit = RateLimit::new(30, 30);
-    let download_limit = RateLimit::new(120, 120);
+    let download_limit = RateLimit::new(600, 1200);
     let render_limit = RateLimit::new(60, 60);
 
     Router::new()

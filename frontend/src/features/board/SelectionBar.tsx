@@ -145,6 +145,7 @@ export function SelectionBar({
           </IconButton>
           {editable && supportsAutoHeight(first) && (
             <IconButton
+              className="selection-desktop"
               label={t('Fit content', 'Высота по содержимому')}
               aria-pressed={selected[0].autoHeight}
               onClick={canvas.toggleAutoHeight}
@@ -154,6 +155,7 @@ export function SelectionBar({
           )}
           {editable && ['note', 'record'].includes(first.kind) && (
             <IconButton
+              className="selection-desktop"
               label={t('Create snapshot', 'Создать снимок карточки')}
               onClick={() => canvas.snapshot(selected[0])}
             >
@@ -311,8 +313,9 @@ export function SelectionBar({
       )}
       {selected.length > 0 && (
         <>
-          <Separator orientation="vertical" />
+          <Separator orientation="vertical" className="selection-desktop" />
           <IconButton
+            className="selection-desktop"
             label={
               selected.length === 1
                 ? t('Copy ID', 'Скопировать ID')
@@ -323,6 +326,7 @@ export function SelectionBar({
             <Hash />
           </IconButton>
           <IconButton
+            className="selection-desktop"
             label={t('Copy as PNG', 'Скопировать как PNG')}
             shortcut="⇧ ⌘ C"
             disabled={canvas.exporting || hasUnsaved}
@@ -332,6 +336,7 @@ export function SelectionBar({
             <Image />
           </IconButton>
           <IconButton
+            className="selection-desktop"
             label={t('Save as PNG', 'Сохранить как PNG')}
             disabled={canvas.exporting || hasUnsaved}
             aria-busy={canvas.exporting}
@@ -339,11 +344,12 @@ export function SelectionBar({
           >
             <ImageDown />
           </IconButton>
-          <Separator orientation="vertical" />
+          <Separator orientation="vertical" className="selection-desktop" />
         </>
       )}
       {editable && canvas.canCollect && (
         <IconButton
+          className="selection-desktop"
           label={t(
             'Create collection from selection',
             'Создать коллекцию из выбранного',
@@ -356,6 +362,7 @@ export function SelectionBar({
       {selected.length > 0 && (
         <>
           <IconButton
+            className="selection-desktop"
             label={t('Zoom to selection', 'Приблизить выбранное')}
             onClick={() =>
               void flow.fitView({
@@ -382,6 +389,46 @@ export function SelectionBar({
               sideOffset={10}
               onCloseAutoFocus={(event) => event.preventDefault()}
             >
+              <DropdownMenuItem
+                className="selection-mobile-item"
+                onSelect={() =>
+                  void flow.fitView({
+                    nodes: selected,
+                    includeHiddenNodes: true,
+                    padding: { ...boardFit(legend).padding, bottom: 120 },
+                    maxZoom: 1.6,
+                    duration: 260,
+                  })
+                }
+              >
+                <Maximize2 />
+                {t('Zoom to selection', 'Приблизить выбранное')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="selection-mobile-item"
+                onSelect={() => void canvas.copyIds()}
+              >
+                <Hash />
+                {selected.length === 1
+                  ? t('Copy ID', 'Скопировать ID')
+                  : t('Copy IDs', 'Скопировать ID')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="selection-mobile-item"
+                disabled={canvas.exporting || hasUnsaved}
+                onSelect={() => void canvas.copyPng()}
+              >
+                <Image />
+                {t('Copy as PNG', 'Скопировать как PNG')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="selection-mobile-item"
+                disabled={canvas.exporting || hasUnsaved}
+                onSelect={() => void canvas.savePng()}
+              >
+                <ImageDown />
+                {t('Save as PNG', 'Сохранить как PNG')}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void canvas.copyMarkdown()}>
                 <FileText />
                 {t('Copy as Markdown', 'Скопировать как Markdown')}
@@ -395,13 +442,37 @@ export function SelectionBar({
               {editable && (
                 <>
                   <DropdownMenuSeparator />
+                  {first && first.version > 0 && ['note', 'record'].includes(first.kind) && (
+                    <DropdownMenuItem
+                      className="selection-mobile-item"
+                      onSelect={() => canvas.snapshot(selected[0])}
+                    >
+                      <CopyPlus />
+                      {t('Create snapshot', 'Создать снимок карточки')}
+                    </DropdownMenuItem>
+                  )}
+                  {canvas.canCollect && (
+                    <DropdownMenuItem
+                      className="selection-mobile-item"
+                      onSelect={canvas.collect}
+                    >
+                      <Table2 />
+                      {t(
+                        'Create collection from selection',
+                        'Создать коллекцию из выбранного',
+                      )}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onSelect={canvas.duplicate}>
                     <Copy />
                     {t('Duplicate', 'Дублировать')}
                     <kbd className="ml-auto">{shortcutLabel('⌘ D')}</kbd>
                   </DropdownMenuItem>
-                  {selected.length > 1 && autoHeightTargets.length > 0 && (
-                    <DropdownMenuItem onSelect={canvas.toggleAutoHeight}>
+                  {autoHeightTargets.length > 0 && (
+                    <DropdownMenuItem
+                      className={selected.length === 1 ? 'selection-mobile-item' : undefined}
+                      onSelect={canvas.toggleAutoHeight}
+                    >
                       <FoldVertical />
                       {allAutoHeight
                         ? t('Fixed height', 'Фиксированная высота')

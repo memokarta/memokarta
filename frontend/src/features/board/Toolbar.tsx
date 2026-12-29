@@ -303,19 +303,21 @@ export const Zoom = memo(function Zoom({
         </>
       )}
       <IconButton
+        className="zoom-step"
         label={t('Zoom out', 'Отдалить')}
         onClick={() => void flow.zoomOut({ duration: 180 })}
       >
         <Minus />
       </IconButton>
       <button
-        className="zoom-value"
+        className="zoom-value zoom-step"
         aria-label={t('Reset zoom', 'Сбросить масштаб')}
         onClick={() => void flow.zoomTo(1, { duration: 180 })}
       >
         {zoomPercent}%
       </button>
       <IconButton
+        className="zoom-step"
         label={t('Zoom in', 'Приблизить')}
         onClick={() => void flow.zoomIn({ duration: 180 })}
       >

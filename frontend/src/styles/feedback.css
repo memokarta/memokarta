@@ -68,8 +68,9 @@ body:has(.selection-bar) > .snackbars {
 }
 
 @media (max-width: 700px) {
+  body:has(.board-root) > .snackbars,
   body:has(.selection-bar) > .snackbars {
-    bottom: calc(192px + env(safe-area-inset-bottom));
+    bottom: calc(118px + env(safe-area-inset-bottom));
   }
 }
 

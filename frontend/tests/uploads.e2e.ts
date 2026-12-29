@@ -169,15 +169,23 @@ test('play uploaded media, seek, and respect share access', async ({
   await expect(page.locator('.kind-file')).toHaveCount(2)
   await page.reload()
 
+  const videoCard = page.locator('.kind-file .hover-video')
   const video = page.locator('.kind-file video')
   const audio = page.locator('.kind-file audio')
 
-  await expect(video).toHaveAttribute('aria-busy', 'false')
+  // Videos stay idle (poster only, no live <video> element) until hovered.
+  await expect(videoCard).toBeVisible()
+  await expect(video).toHaveCount(0)
   await expect(audio).toHaveAttribute('aria-busy', 'false')
+
+  await videoCard.hover()
+  await expect(video).toHaveAttribute('aria-busy', 'false')
   await video.evaluate(async (element: HTMLVideoElement) => {
     element.muted = true
     await element.play()
   })
+  await page.mouse.move(10, 10)
+  await expect(video).toHaveCount(0)
   await audio.evaluate((element: HTMLAudioElement) => {
     element.currentTime = 0.5
   })
@@ -203,7 +211,12 @@ test('play uploaded media, seek, and respect share access', async ({
   const guest = await browser.newPage()
   await guest.goto(await page.getByLabel('Copy value').inputValue())
 
+  const sharedCard = guest.locator('.kind-file .hover-video')
   const shared = guest.locator('.kind-file video')
+
+  await expect(sharedCard).toBeVisible()
+  await expect(shared).toHaveCount(0)
+  await sharedCard.hover()
   await expect(shared).toHaveAttribute('aria-busy', 'false')
 
   const url = await shared.evaluate((element: HTMLVideoElement) => element.src)

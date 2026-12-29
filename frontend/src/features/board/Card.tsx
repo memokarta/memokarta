@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState, type CSSProperties } from 'react'
+import { memo, useCallback, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import {
   Handle,
@@ -31,7 +31,7 @@ import { Shimmer } from '@/components/Shimmer'
 import { dismiss, warn } from '@/lib/notice'
 import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
-import { mediaKind } from '@/lib/media'
+import { isGif, mediaKind } from '@/lib/media'
 import { fileUrl } from '@/lib/api'
 import { useText } from '@/lib/locale'
 import { Lists, Tabs } from './NavigationBlocks'
@@ -217,6 +217,55 @@ function InlineField({
   )
 }
 
+function ImageFace({
+  src,
+  label,
+  heading,
+  gif,
+}: {
+  src: string
+  label: string
+  heading: ReactNode
+  gif: boolean
+}) {
+  const [playing, setPlaying] = useState(false)
+
+  return (
+    <figure
+      data-gif={gif || undefined}
+      data-playing={(gif && playing) || undefined}
+      onPointerEnter={
+        gif
+          ? (event) => {
+              if (event.pointerType !== 'touch') setPlaying(true)
+            }
+          : undefined
+      }
+      onPointerLeave={
+        gif
+          ? (event) => {
+              if (event.pointerType !== 'touch') setPlaying(false)
+            }
+          : undefined
+      }
+    >
+      <AssetImage
+        src={src}
+        alt={label}
+        loading="lazy"
+        draggable={false}
+        paused={gif && !playing}
+      />
+      {gif && !playing && (
+        <span className="media-gif-badge" aria-hidden>
+          GIF
+        </span>
+      )}
+      <figcaption className="truncate">{heading}</figcaption>
+    </figure>
+  )
+}
+
 function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
   const t = useText()
   const { item, share, editable } = data
@@ -240,7 +289,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
 
     return (
       <div className="media-card" data-compact={compact || undefined}>
-        {playable && <AssetMedia item={item} share={share} />}
+        {playable && <AssetMedia item={item} share={share} hoverPlay />}
         <div className="media-caption">
           {editable && <GripVertical size={16} aria-hidden />}
           <button
@@ -315,15 +364,12 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
       return <div className="big-text">{content.text || heading}</div>
     case 'image':
       return (
-        <figure>
-          <AssetImage
-            src={fileUrl(item.assetId, share)}
-            alt={label}
-            loading="lazy"
-            draggable={false}
-          />
-          <figcaption className="truncate">{heading}</figcaption>
-        </figure>
+        <ImageFace
+          src={fileUrl(item.assetId, share)}
+          label={label}
+          heading={heading}
+          gif={isGif(item)}
+        />
       )
     case 'board':
       return (

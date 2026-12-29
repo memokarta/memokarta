@@ -16,6 +16,19 @@ export function playbackKind(type: string, name = '') {
   if (/\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(name)) return 'audio'
 }
 
+export function isGif(item: Item) {
+  if (item.kind !== 'image' || !item.assetId) return false
+
+  return isGifMedia(item.assetType, item.content?.title)
+}
+
+export function isGifMedia(type: string, name = '') {
+  if (type === 'image/gif') return true
+  if (type && type !== 'application/octet-stream') return false
+
+  return /\.gif$/i.test(name)
+}
+
 export function mediaSize(type: string) {
   if (type.startsWith('video/')) return { width: 480, height: 310 }
   if (type.startsWith('audio/')) return { width: 340, height: 108 }

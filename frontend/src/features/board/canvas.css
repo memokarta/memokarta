@@ -246,7 +246,8 @@
   color: white;
 }
 @media (min-width: 701px) {
-  [data-slot='dropdown-menu-item'].mobile-tool {
+  [data-slot='dropdown-menu-item'].mobile-tool,
+  [data-slot='dropdown-menu-item'].selection-mobile-item {
     display: none;
   }
 }
@@ -295,13 +296,13 @@
   .dock {
     max-width: calc(100vw - 12px);
     gap: 1px;
-    padding: 5px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    padding: 4px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
     border-radius: 15px;
   }
   .dock button {
-    width: clamp(30px, 10.8vw, 42px);
-    height: 40px;
+    width: clamp(30px, 10.8vw, 40px);
+    height: 38px;
   }
   .dock [data-slot='separator'][data-orientation='vertical'] {
     margin-inline: 2px;
@@ -311,13 +312,27 @@
     display: none;
   }
   .zoom {
-    bottom: calc(77px + env(safe-area-inset-bottom));
-    right: 12px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    right: 10px;
+  }
+  .zoom .zoom-step {
+    display: none;
+  }
+  .board-root:not(:has(.dock)) .zoom {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  .board-root:has(.selection-bar) .zoom {
+    display: none;
   }
   .selection-bar {
-    bottom: calc(134px + env(safe-area-inset-bottom));
+    bottom: calc(64px + env(safe-area-inset-bottom));
     max-width: calc(100vw - 16px);
+    padding: 4px;
+    gap: 2px;
     overflow: auto;
+  }
+  .selection-bar .selection-desktop {
+    display: none;
   }
   .live-status {
     top: 60px;
@@ -360,6 +375,10 @@
   transition: none;
 }
 
+.board-root:is([data-zoom='far'], [data-zoom='overview']) :is(.media-play-badge, .media-mute, .media-gif-badge) {
+  backdrop-filter: none;
+}
+
 /* Below ~26% zoom, small body text, fields and tags shrink to <3px and are
    unreadable while dominating paint & raster cost across hundreds of cards.
    Keep layout geometry intact (visibility: hidden) so auto-height cards never
@@ -376,7 +395,11 @@
   .collection-preview,
   .check-entry,
   .block-rows,
-  .master-link
+  .master-link,
+  .media-caption,
+  .media-play-badge,
+  .media-gif-badge,
+  .media-mute
 ) {
   visibility: hidden;
 }
