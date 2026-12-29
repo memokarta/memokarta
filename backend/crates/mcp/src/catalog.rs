@@ -24,7 +24,7 @@ pub(crate) fn list(request: Catalog) -> Value {
         }),
         json!({
             "kind":"record",
-            "use":"Inline fenced code blocks (```lang) and unified diff views (```diff or ```diff lang) directly inside content.text on records, notes, snapshots and documents. Diff blocks render interactive Diff, Before and After tabs with Shiki syntax highlighting (including typespec/tsp and typescript/ts). Unknown languages use plain text.",
+            "use":"Inline fenced code blocks (```lang) and unified diff views (```diff or ```diff lang) directly inside content.text on records, notes, snapshots and documents. Canvas snippets preview up to six lines. In the editor diff blocks render interactive Diff, Before and After tabs with Shiki syntax highlighting (including typespec/tsp and typescript/ts). Unknown languages use plain text.",
             "content":{"title":"Settings","text":"Updated pool size:\n\n```diff yaml\n-size: 4\n+size: 8\n```"}
         }),
         json!({
@@ -88,7 +88,7 @@ pub(crate) fn list(request: Catalog) -> Value {
         }),
         json!({
             "kind":"document",
-            "use":"Native rich text with an optional summary layout, typed fields, citations and linked cards. Omit content.text for Markdown. Supports headings, marks, lists, task lists (- [x]), GFM tables, blockquotes, footnotes ([^1]), fenced code blocks (```lang), inline diffs (```diff or ```diff lang), card links ([card](mind://item/UUID)) and uploaded images (![alt](mind://asset/UUID) or mind://item/UUID).",
+            "use":"Long-form reading in the inspector. Signed-in canvas previews show rich content and typed fields. PNG and public previews use plain body text. Summary display shows a two-line abstract plus fields. Prefer records for details that must be visible at a glance. Omit content.text for Markdown. Supports headings, marks, lists, task lists (- [x]), GFM tables, blockquotes, footnotes ([^1]), fenced code blocks (```lang), inline diffs (```diff or ```diff lang), card links ([card](mind://item/UUID)) and uploaded images (![alt](mind://asset/UUID) or mind://item/UUID).",
             "content":{"title":"Findings","properties":{"display":"summary","summary":"A concise conclusion"}},
             "markdown":"## Finding\n\n[Source](https://example.org) and [card](mind://item/<item UUID>)"
         }),
@@ -178,6 +178,8 @@ pub(crate) fn list(request: Catalog) -> Value {
 
     json!({
         "kinds": KINDS,
+        "board_examples": board_examples(&needle),
+        "design": "Start with the decision or question. Group related records in frames. Put comparable facts in the same field order. Use status for state, badges for key quantities, code for identifiers and links for evidence. Keep scope and checks visible. Use color sparingly and pair it with text. Connect actual dependencies or clearly designated sequence. Render the overview and a frame, then revise repetitive text walls, weak hierarchy, and ambiguous arrows even when geometry passes.",
         "instructions": "Pass kind and content to create_item with board_id. Replace UUID placeholders with accessible IDs. Boards are infinite 2D canvases (unbounded positive and negative coordinates): spread sections and cards with generous breathing room, and freely move, resize, or reorganize placements into open space instead of crowding. Omit properties.display for the standard layout. Set content.url with properties.source_label and properties.source_icon (link, globe, file, code, pen or none). For more named web sources add fields with kind link. A link omitted from composition stays accessible in the inspector. Use auto_height on a note, record or derivative placement to wrap with a fixed width; omitting height in create_item computes a content-aware height estimate. For batches, use small incremental apply_changes calls (~10-15 items or one frame/section per call) with explicit placement dimensions; omit operation_id/place[].id/connect[].id or use short local $ref aliases (e.g. \"$frame_1\", \"$card_1\") instead of hand-typing UUIDs (resolved UUIDs return in id_map). Create target frames before or in the same batch as navigation rows referencing frame_id. For local images/files, always prefer create_asset_upload over base64 in upload_asset. Check layout_warnings returned by create_item, apply_changes, and get_board, and call render_board or render_item to inspect layouts visually.",
         "layout_guide": {
             "canvas": "Boards are infinite 2D canvases with unbounded positive and negative coordinates; users pan, zoom, and jump between frames. Never cram or squeeze cards into a fixed viewport or tight bounding box. Leave generous whitespace (>=32-48px between sibling cards, >=80-120px for connected cards, >=120-240px between top-level frames/sections). When adding content, fixing overlaps, or tidying a board, freely move and reorganize placements or expand frames into open space via apply_changes.place instead of squeezing into cramped gaps.",
@@ -193,4 +195,124 @@ pub(crate) fn list(request: Catalog) -> Value {
 
 pub(crate) fn dimensions(kind: &str, content: &Content) -> (f64, f64) {
     mind_render::dimensions(kind, content)
+}
+
+fn board_examples(needle: &str) -> Vec<Value> {
+    let recipes = [
+        (
+            "Roadmap",
+            ["Measure", "Validate", "Roll out"],
+            "Pilot before rollout",
+            ["Baseline", "Pilot", "Release"],
+            [
+                "Measure current errors",
+                "Enable for one team",
+                "Expand in stages",
+            ],
+            ["Baseline saved", "Error rate stable", "Rollback verified"],
+            ["enables", "gates"],
+            false,
+        ),
+        (
+            "Dependency graph",
+            ["Prerequisite", "Consumer", "Consumer"],
+            "What blocks shipping?",
+            ["Schema", "Client", "Service"],
+            [
+                "Freeze required fields",
+                "Generate types",
+                "Validate requests",
+            ],
+            ["Contract approved", "Build passes", "Fixtures pass"],
+            ["generates", "constrains"],
+            true,
+        ),
+        (
+            "Architecture diagram",
+            ["Client", "Service", "Storage"],
+            "Order submission",
+            ["Web client", "Orders API", "Order store"],
+            [
+                "POST /orders",
+                "Validate and deduplicate",
+                "Commit atomically",
+            ],
+            [
+                "Retry with same key",
+                "Reject invalid totals",
+                "Unique order ID",
+            ],
+            ["HTTPS", "transaction"],
+            false,
+        ),
+        (
+            "Technical specification",
+            ["Request", "Success", "Error"],
+            "Data contract for course progress",
+            ["GET /progress", "200 response", "404 response"],
+            ["course_id: UUID", "percent: integer", "code: string"],
+            ["Authenticated learner", "Range 0 to 100", "COURSE_MISSING"],
+            ["found", "missing"],
+            true,
+        ),
+    ];
+
+    let mut examples = Vec::new();
+
+    for (name, roles, title, labels, actions, checks, edges, branch) in recipes {
+        let mut create =
+            vec![json!({"id":"$section","kind":"frame","content":{"title":title}})];
+        let mut place = vec![json!({
+            "id":"$frame","item_id":"$section","x":0,"y":0,"layer":-1,
+            "width":if branch { 900 } else { 1420 },
+            "height":if branch { 620 } else { 340 },
+        })];
+        let mut connect = Vec::new();
+
+        for i in 0..3 {
+            let item = format!("$item{i}");
+            let card = format!("$card{i}");
+            let x = if branch && i == 2 { 510 } else { 30 + 480 * i };
+            let y = if branch { [210, 70, 350][i] } else { 70 };
+
+            create.push(json!({
+                "id":item,"kind":"record","content":{
+                    "title":labels[i],
+                    "fields":[
+                        {"name":"Role","kind":"badge","tone":if i == 0 {"blue"} else {"green"},"value":roles[i]},
+                        {"name":"Scope","kind":if name == "Technical specification" {"code"} else {"text"},"value":actions[i]},
+                        {"name":"Check","kind":"text","value":checks[i]}
+                    ],
+                    "composition":["Role","Scope","Check"]
+                }
+            }));
+            place.push(json!({
+                "id":card,"item_id":item,"group_id":"$frame","x":x,"y":y,
+                "width":360,"height":220,"auto_height":true
+            }));
+
+            if i > 0 {
+                let source = if branch { 0 } else { i - 1 };
+
+                connect.push(json!({
+                    "source":format!("$card{source}"),"target":card,"label":edges[i-1]
+                }));
+            }
+        }
+
+        let example = json!({
+            "name":name,
+            "apply_changes":{"board_id":"<board UUID>","create":create,"place":place,"connect":connect}
+        });
+
+        if example
+            .to_string()
+            .to_lowercase()
+            .contains(needle)
+        {
+            examples.push(example);
+        }
+    }
+
+    examples
 }

@@ -676,3 +676,57 @@ async fn rendering_enforces_workspace_scope_and_private_item_visibility() -> Res
 
     Ok(())
 }
+
+#[tokio::test]
+async fn catalog_boards_apply_without_layout_warnings() -> Result<()> {
+    let (app, router, owner) = setup().await?;
+    let personal = app.workspaces(&owner).await?.remove(0);
+    let token = app
+        .create_token(
+            &owner,
+            &personal.id,
+            "Agent",
+            SCOPES.map(String::from).to_vec(),
+        )
+        .await?;
+    let catalog = call_tool(
+        &router,
+        &token,
+        "list_blocks",
+        json!({}),
+    )
+    .await;
+    let recipes = catalog["structuredContent"]["board_examples"]
+        .as_array()
+        .unwrap();
+
+    assert_eq!(recipes.len(), 4);
+
+    for (i, recipe) in recipes.iter().enumerate() {
+        let mut batch = recipe["apply_changes"].clone();
+        batch["board_id"] = json!(personal.home);
+
+        for place in batch["place"].as_array_mut().unwrap() {
+            place["x"] = json!(place["x"].as_u64().unwrap() + i as u64 * 1800);
+        }
+
+        let result = call_tool(
+            &router,
+            &token,
+            "apply_changes",
+            batch,
+        )
+        .await;
+
+        assert_eq!(
+            result["isError"], false,
+            "{result}"
+        );
+        assert!(
+            result["structuredContent"]["layout_warnings"].is_null(),
+            "{result}"
+        );
+    }
+
+    Ok(())
+}
