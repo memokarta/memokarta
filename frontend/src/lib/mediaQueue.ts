@@ -5,7 +5,7 @@ const MAX_POSTERS = 400
 const MAX_GIF_POSTER_EDGE = 640
 const MAX_VIDEO_POSTER_EDGE = 480
 const GIF_POSTER_TIMEOUT_MS = 15000
-const VIDEO_POSTER_TIMEOUT_MS = 6000
+const VIDEO_POSTER_TIMEOUT_MS = 12000
 
 const loadedAssets = new Set<string>()
 const posterCache = new Map<string, string>()
@@ -405,11 +405,16 @@ export function extractVideoPoster(
       video.muted = true
       video.playsInline = true
       video.preload = 'auto'
+      // Attach to the DOM while extracting so mobile browsers (Firefox Android,
+      // Safari) actually run the video decoder instead of leaving frames blank.
+      video.style.cssText =
+        'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.001;pointer-events:none;z-index:-1;'
+      document.body.appendChild(video)
 
       try {
-        const metaPromise = waitVideoEvent(
+        const dataPromise = waitVideoEvent(
           video,
-          ['loadedmetadata'],
+          ['loadeddata', 'canplay'],
           VIDEO_POSTER_TIMEOUT_MS,
           signal,
         )
@@ -417,9 +422,9 @@ export function extractVideoPoster(
         video.src = src
         video.load()
 
-        const gotMeta = await metaPromise
+        const gotData = await dataPromise
 
-        if (!gotMeta || !video.videoWidth || !video.videoHeight || signal?.aborted) {
+        if (!gotData || !video.videoWidth || !video.videoHeight || signal?.aborted) {
           return null
         }
 
@@ -427,37 +432,6 @@ export function extractVideoPoster(
           Number.isFinite(video.duration) && video.duration > 0
             ? video.duration
             : 0
-
-        const seekTo = async (target: number) => {
-          const wait = waitVideoEvent(
-            video,
-            ['seeked'],
-            Math.min(2500, VIDEO_POSTER_TIMEOUT_MS),
-            signal,
-          )
-
-          try {
-            video.currentTime = target
-          } catch {
-            return false
-          }
-
-          return wait
-        }
-
-        // Seek past t=0 (often a black intro frame) when duration is known.
-        if (duration > 0.2) {
-          await seekTo(Math.min(1.0, duration * 0.15))
-        } else if (video.readyState < 2) {
-          await waitVideoEvent(
-            video,
-            ['loadeddata', 'canplay'],
-            Math.min(2500, VIDEO_POSTER_TIMEOUT_MS),
-            signal,
-          )
-        }
-
-        if (signal?.aborted) return null
 
         const { width, height } = scaledSize(
           video.videoWidth,
@@ -484,12 +458,12 @@ export function extractVideoPoster(
 
         let frame = sample()
 
-        // Mobile decoders often leave a detached paused <video> frame blank
-        // (alpha=0) until play() nudges the hardware decoder to produce a frame.
+        // Mobile decoders may leave a paused <video> frame blank (alpha=0)
+        // until play() nudges the hardware decoder to produce a frame.
         if (!frame.hasPixels && !signal?.aborted) {
           try {
             await video.play()
-            await waitDecodedFrame(video, 600)
+            await waitDecodedFrame(video, 1000)
           } catch {
             // Ignore autoplay errors in restricted contexts.
           } finally {
@@ -499,12 +473,20 @@ export function extractVideoPoster(
           frame = sample()
         }
 
-        // If the first frame is still solid black (fade-in), sample deeper in.
-        if (frame.hasPixels && frame.isDark && duration > 1.5 && !signal?.aborted) {
-          await seekTo(Math.min(3.0, duration * 0.35))
-          const second = sample()
+        // Only seek past t=0 if the initial frame is solid black (fade-in).
+        if (frame.hasPixels && frame.isDark && duration > 0.5 && !signal?.aborted) {
+          const seekWait = waitVideoEvent(video, ['seeked'], 4000, signal)
 
-          if (second.hasPixels) frame = second
+          try {
+            video.currentTime = Math.min(1.0, duration * 0.15)
+            if (await seekWait) {
+              const next = sample()
+
+              if (next.hasPixels) frame = next
+            }
+          } catch {
+            // Keep the initial frame if seeking is unsupported.
+          }
         }
 
         if (!frame.hasPixels) return null
@@ -515,10 +497,11 @@ export function extractVideoPoster(
 
         return url
       } finally {
-        // Release the browser's WebMediaPlayer slot immediately.
+        // Release the browser's WebMediaPlayer slot and remove from DOM.
         video.pause()
         video.removeAttribute('src')
         video.load()
+        video.remove()
       }
     } catch {
       return null

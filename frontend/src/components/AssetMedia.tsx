@@ -63,7 +63,11 @@ function HoverVideoPlayer({
     src: string
     url: string | null
   } | null>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const [inView, setInView] = useState(
+    () => typeof IntersectionObserver === 'undefined',
+  )
   const playing = hovered || activeId === id
   const cachedPoster = getCachedPoster('video:' + src)
   const poster =
@@ -71,7 +75,27 @@ function HoverVideoPlayer({
   const posterDone = Boolean(cachedPoster) || extracted?.src === src
 
   useEffect(() => {
-    if (cachedPoster) return
+    const el = containerRef.current
+
+    if (!el || typeof IntersectionObserver === 'undefined') return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '200px' },
+    )
+
+    observer.observe(el)
+
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (cachedPoster || !inView) return
 
     const controller = new AbortController()
     let mounted = true
@@ -85,7 +109,7 @@ function HoverVideoPlayer({
       mounted = false
       controller.abort()
     }
-  }, [src, cachedPoster])
+  }, [src, cachedPoster, inView])
 
   useEffect(() => {
     const video = videoRef.current
@@ -132,6 +156,7 @@ function HoverVideoPlayer({
 
   return (
     <div
+      ref={containerRef}
       className="hover-video"
       data-playing={playing || undefined}
       onPointerEnter={(event) => {
