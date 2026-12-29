@@ -14,6 +14,7 @@ import {
 import { useItemHref } from './itemLocation'
 import { title } from './model'
 import { Source, SourceLinks } from './Sources'
+import { DocumentPreview } from './DocumentPreview'
 import { CanvasText } from './CanvasText'
 import { FieldValue, FieldValues } from './FieldValues'
 
@@ -161,13 +162,15 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
               )}
             </h3>
           )}
-          {content.text && (
+          {content.text && (item.kind === 'document' ? (
+            <DocumentPreview item={item} share={share} className="line-clamp-3" />
+          ) : (
             <CanvasText
               text={content.text}
               className="line-clamp-3"
               share={share}
             />
-          )}
+          ))}
           {body.length > 0 && <FieldValues content={content} fields={body} />}
           {hasFooter && (
             <div className="block-card-footer">

@@ -76,12 +76,14 @@ pub fn estimate_height(
             let heading = if content.title.is_empty() { 0.0 } else { 40.0 };
             list_height(rows) + heading
         }
-        ("record" | "note" | "derivative", Some("composed")) => estimate_composed_height(
-            content,
-            has_master,
-            width,
-            auto_height,
-        ),
+        ("record" | "note" | "derivative" | "document", Some("composed")) => {
+            estimate_composed_height(
+                content,
+                has_master,
+                width,
+                auto_height,
+            )
+        }
         ("record" | "note" | "derivative" | "document", Some("compact" | "summary")) => {
             estimate_compact_or_summary_height(
                 kind,
@@ -132,7 +134,7 @@ pub fn estimate_height(
                     &content.text,
                     inner_w,
                     15.0,
-                    Some(6),
+                    Some(crate::svg::MAX_LINES_PER_CARD),
                 )
                 .len()
                 .max(1);

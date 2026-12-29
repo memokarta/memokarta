@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::{
     geometry::{
         FRAME_HEADER_HEIGHT, Rect, bezier_controls, cover_port_offsets, display_of,
-        eval_bezier, is_container, route_edge,
+        eval_bezier, is_container, route_edge, visible_fields,
     },
     sizing::{
         effective_rect, estimate_height, estimated_item_height, is_auto_height_active,
@@ -289,6 +289,50 @@ fn check_card_sizing(
             continue;
         };
 
+        let display = display_of(item);
+        let content = &item.content;
+
+        let issue = match (item.kind.as_str(), display) {
+            ("image", None | Some("cover")) if !visible_fields(content).is_empty() => {
+                Some((
+                    "hidden_fields",
+                    "Image fields are hidden here. Use display preview or an adjacent record.",
+                ))
+            }
+            ("document", None | Some("composed")) if !content.text.is_empty() => Some((
+                "document_preview",
+                "PNG and public canvas previews use plain text. Use a record with typed fields for essential details or choose a concise summary.",
+            )),
+            (_, Some("compact"))
+                if !content.text.is_empty()
+                    && visible_fields(content).iter().any(|field| {
+                        !matches!(
+                            field.kind.as_str(),
+                            "status" | "link"
+                        )
+                    }) =>
+            {
+                Some((
+                    "hidden_body",
+                    "Compact detail fields replace the body. Remove compact display to show both.",
+                ))
+            }
+            _ => None,
+        };
+
+        if let Some((code, detail)) = issue {
+            warnings.push(LayoutWarning {
+                code,
+                severity: "info",
+                message: format!(
+                    "{}: {detail}",
+                    card_label(item, &place.id)
+                ),
+                placements: vec![place.id.clone()],
+                connections: Vec::new(),
+            });
+        }
+
         if is_auto_height_active(place, item)
             && !place.tab_id.is_empty()
             && let Some(panel) = board.layout.placements.get(&place.group_id)
@@ -319,6 +363,7 @@ fn check_card_sizing(
                 "note"
                     | "record"
                     | "derivative"
+                    | "document"
                     | "checklist"
                     | "list"
                     | "columns"
@@ -617,6 +662,74 @@ mod tests {
             ancestors: Vec::new(),
             layout,
             can_edit: true,
+        }
+    }
+
+    #[test]
+    fn distinguishes_document_previews_from_hidden_content() {
+        let mut content = Content {
+            text: "Details".into(),
+            fields: vec![CardField {
+                name: "Risk".into(),
+                value: "Low".into(),
+                kind: "badge".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let document = make_item(
+            "doc",
+            "document",
+            content.clone(),
+        );
+
+        assert_eq!(
+            display_of(&document),
+            Some("composed")
+        );
+
+        content.properties.insert(
+            "display".into(),
+            "compact".into(),
+        );
+        let record = make_item(
+            "rec",
+            "record",
+            content.clone(),
+        );
+        content.properties.insert(
+            "display".into(),
+            "cover".into(),
+        );
+        let image = make_item("img", "image", content);
+        let placements = ["doc", "rec", "img"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, id)| {
+                make_place(
+                    id,
+                    id,
+                    i as f64 * 500.0,
+                    0.0,
+                    400.0,
+                    300.0,
+                )
+            })
+            .collect();
+        let board = make_board(
+            vec![document, record, image],
+            placements,
+            vec![],
+        );
+        let diagnostics = analyze_board(&board);
+
+        for code in ["document_preview", "hidden_body", "hidden_fields"] {
+            assert!(
+                diagnostics
+                    .warnings
+                    .iter()
+                    .any(|w| w.code == code)
+            );
         }
     }
 

@@ -24,7 +24,7 @@ export function displayOf(item: Item) {
   const content = item.content
   const structured = content?.fields.length || content?.url
 
-  if (item.master || (structured && ['note', 'record'].includes(item.kind))) {
+  if (item.master || (structured && ['note', 'record', 'document'].includes(item.kind))) {
     return 'composed'
   }
 

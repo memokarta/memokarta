@@ -37,6 +37,7 @@ import { Lists, Tabs } from './NavigationBlocks'
 import { TabView } from './TabView'
 import { useItemHref } from './itemLocation'
 import { BlockFace } from './BlockFace'
+import { DocumentPreview } from './DocumentPreview'
 import { CanvasText } from './CanvasText'
 import { displayOf, type AutoPort, type coverGeometry, type Port, type Side } from './blocks'
 import { kindName, kinds, type Kind, title, webLink } from './model'
@@ -473,7 +474,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
           </div>
           <h3 className="truncate">{heading}</h3>
           {content.text ? (
-            <p>{content.text}</p>
+            <DocumentPreview item={item} share={share} />
           ) : (
             <div className="doc-lines">
               <i />

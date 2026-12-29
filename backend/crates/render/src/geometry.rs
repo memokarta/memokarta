@@ -91,7 +91,13 @@ pub(crate) fn display_of_parts(
     }
 
     let structured = !content.fields.is_empty() || !content.url.is_empty();
-    if has_master || (structured && matches!(kind, "note" | "record")) {
+    if has_master
+        || (structured
+            && matches!(
+                kind,
+                "note" | "record" | "document"
+            ))
+    {
         return Some("composed");
     }
 
