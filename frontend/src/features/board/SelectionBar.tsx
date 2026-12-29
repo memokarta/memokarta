@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useReactFlow } from '@xyflow/react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useReactFlow, useViewport } from '@xyflow/react'
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -50,6 +50,7 @@ import { isPreviewableMedia } from '@/lib/media'
 import { displayOf } from './blocks'
 import { boardFit, colors, inlineField, kinds, type Kind } from './model'
 import { isColorable, supportsAutoHeight } from './selection'
+import { computeSelectionBarPosition } from './selectionPosition'
 import { MoveToTab } from './TabView'
 import type { CanvasNode, useCanvas } from './useCanvas'
 
@@ -74,9 +75,131 @@ export function SelectionBar({
 }: Props) {
   const t = useText()
   const flow = useReactFlow<CanvasNode>()
+  const viewport = useViewport()
+  const barRef = useRef<HTMLDivElement>(null)
   const [colorOpen, setColorOpen] = useState(false)
-  const { selected, items, lines } = canvas
+  const [barSize, setBarSize] = useState({ width: 320, height: 46 })
+  const [windowSize, setWindowSize] = useState(() => ({
+    width: typeof window === 'undefined' ? 1280 : window.innerWidth,
+    height: typeof window === 'undefined' ? 800 : window.innerHeight,
+  }))
+  const { selected, items, lines, moving, places } = canvas
   const editable = board.canEdit
+
+  useEffect(() => {
+    function onResize() {
+      setWindowSize({ width: window.innerWidth, height: window.innerHeight })
+    }
+
+    window.addEventListener('resize', onResize)
+
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useLayoutEffect(() => {
+    const el = barRef.current
+
+    if (!el) return
+
+    function measure() {
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+
+      if (rect.width > 0 && rect.height > 0) {
+        setBarSize((prev) =>
+          Math.abs(prev.width - rect.width) < 1 &&
+          Math.abs(prev.height - rect.height) < 1
+            ? prev
+            : { width: rect.width, height: rect.height },
+        )
+      }
+    }
+
+    measure()
+
+    if (typeof ResizeObserver === 'undefined') return
+
+    const observer = new ResizeObserver(measure)
+
+    observer.observe(el)
+
+    return () => observer.disconnect()
+  }, [selected.length, lines.length])
+
+  const anchored = useMemo(() => {
+    if (windowSize.width <= 700) return undefined
+
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+
+    if (selected.length > 0) {
+      for (const place of selected) {
+        const delta = moving[place.id]
+        const x = delta?.x ?? place.x
+        const y = delta?.y ?? place.y
+        const width = delta?.width ?? place.width
+        const height = delta?.height ?? place.height
+
+        minX = Math.min(minX, x)
+        minY = Math.min(minY, y)
+        maxX = Math.max(maxX, x + width)
+        maxY = Math.max(maxY, y + height)
+      }
+    } else if (lines.length > 0) {
+      const selectedLines = new Set(lines)
+
+      for (const conn of board.connections) {
+        if (!selectedLines.has(conn.id)) continue
+
+        for (const id of [conn.source, conn.target]) {
+          const place = places.get(id)
+
+          if (!place) continue
+
+          const cx = place.x + place.width / 2
+          const cy = place.y + place.height / 2
+
+          minX = Math.min(minX, cx)
+          minY = Math.min(minY, cy)
+          maxX = Math.max(maxX, cx)
+          maxY = Math.max(maxY, cy)
+        }
+      }
+    }
+
+    if (!Number.isFinite(minX)) return undefined
+
+    return computeSelectionBarPosition({
+      rect: {
+        left: minX * viewport.zoom + viewport.x,
+        top: minY * viewport.zoom + viewport.y,
+        right: maxX * viewport.zoom + viewport.x,
+        bottom: maxY * viewport.zoom + viewport.y,
+      },
+      barWidth: barSize.width,
+      barHeight: barSize.height,
+      viewportWidth: windowSize.width,
+      viewportHeight: windowSize.height,
+      safeBottom: editable ? 96 : 24,
+    })
+  }, [
+    windowSize.width,
+    windowSize.height,
+    selected,
+    moving,
+    lines,
+    board.connections,
+    places,
+    viewport.zoom,
+    viewport.x,
+    viewport.y,
+    barSize.width,
+    barSize.height,
+    editable,
+  ])
+  const menuSide = anchored?.menuSide ?? 'top'
   const first =
     selected.length === 1 ? items.get(selected[0].itemId) : undefined
   const container =
@@ -115,9 +238,20 @@ export function SelectionBar({
 
   return (
     <div
+      ref={barRef}
       className="selection-bar float"
       role="toolbar"
       aria-label={t('Selection actions', 'Действия с выбранным')}
+      data-anchored={anchored ? 'true' : undefined}
+      style={
+        anchored
+          ? {
+              left: `${Math.round(anchored.left)}px`,
+              top: `${Math.round(anchored.top)}px`,
+              bottom: 'auto',
+            }
+          : undefined
+      }
     >
       {selected.length > 1 && (
         <span className="px-2 tabular-nums">{selected.length}</span>
@@ -206,7 +340,7 @@ export function SelectionBar({
           </DropdownMenuTrigger>
           <DropdownMenuContent
             className="selection-menu selection-color-menu"
-            side="top"
+            side={menuSide}
             sideOffset={10}
             onCloseAutoFocus={(event) => event.preventDefault()}
           >
@@ -255,7 +389,7 @@ export function SelectionBar({
             </DropdownMenuTrigger>
             <DropdownMenuContent
               className="selection-menu"
-              side="top"
+              side={menuSide}
               sideOffset={10}
               onCloseAutoFocus={(event) => event.preventDefault()}
             >
@@ -396,7 +530,7 @@ export function SelectionBar({
             </DropdownMenuTrigger>
             <DropdownMenuContent
               className="selection-menu"
-              side="top"
+              side={menuSide}
               align="end"
               sideOffset={10}
               onCloseAutoFocus={(event) => event.preventDefault()}

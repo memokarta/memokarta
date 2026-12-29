@@ -37,6 +37,7 @@ import { useCardNodes } from './useCardNodes'
 import { useCanvas, type CanvasNode } from './useCanvas'
 import { UploadTile } from './UploadTile'
 import { SelectionBar } from './SelectionBar'
+import { CanvasContextMenu, type ContextMenuState } from './ContextMenu'
 import { Toolbar, Zoom } from './Toolbar'
 import { Sketch } from './Sketch'
 import '@xyflow/react/dist/style.css'
@@ -251,7 +252,11 @@ function Surface({
   const preview = useCallback((id: string) => setPreviewId(id), [])
   const canvas = useCanvas(board, { inspect, preview, search, legend })
   const [edge, setEdge] = useState<Connection>()
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>()
   const middleDrag = useRef<{ x: number; y: number; moved: boolean } | null>(
+    null,
+  )
+  const rightDrag = useRef<{ x: number; y: number; moved: boolean } | null>(
     null,
   )
   const [params] = useSearchParams()
@@ -557,6 +562,12 @@ function Surface({
                 y: event.clientY,
                 moved: false,
               }
+            } else if (event.button === 2) {
+              rightDrag.current = {
+                x: event.clientX,
+                y: event.clientY,
+                moved: false,
+              }
             }
           }}
           onMouseMoveCapture={(event) => {
@@ -569,6 +580,92 @@ function Surface({
                 middleDragThreshold
             ) {
               drag.moved = true
+            }
+
+            const rDrag = rightDrag.current
+
+            if (
+              rDrag &&
+              !rDrag.moved &&
+              Math.hypot(event.clientX - rDrag.x, event.clientY - rDrag.y) >=
+                middleDragThreshold
+            ) {
+              rDrag.moved = true
+            }
+          }}
+          onContextMenu={(event) => {
+            if (share) return
+
+            const target = event.target as HTMLElement
+
+            // Keep native context menu inside text editors and form inputs.
+            if (target.closest('input, textarea, [contenteditable="true"]')) {
+              return
+            }
+
+            event.preventDefault()
+
+            const rDrag = rightDrag.current
+            rightDrag.current = null
+
+            // Right-click dragging pans the canvas; only open menu on a click.
+            if (
+              rDrag &&
+              (rDrag.moved ||
+                Math.hypot(event.clientX - rDrag.x, event.clientY - rDrag.y) >=
+                  middleDragThreshold)
+            ) {
+              return
+            }
+
+            const flowPoint = mouse(event.clientX, event.clientY)
+            const cardEl = target.closest<HTMLElement>('.react-flow__node-card')
+
+            if (cardEl?.dataset.id) {
+              const placeId = cardEl.dataset.id
+
+              if (!canvas.active.has(placeId)) {
+                canvas.select([placeId])
+                canvas.chooseLines([])
+              }
+
+              setContextMenu({
+                x: event.clientX,
+                y: event.clientY,
+                target: 'selection',
+                flowPoint,
+              })
+
+              return
+            }
+
+            const edgeEl = target.closest<HTMLElement>('.react-flow__edge')
+
+            if (edgeEl?.dataset.id) {
+              const edgeId = edgeEl.dataset.id
+
+              if (!canvas.lines.includes(edgeId)) {
+                canvas.select([])
+                canvas.chooseLines([edgeId])
+              }
+
+              setContextMenu({
+                x: event.clientX,
+                y: event.clientY,
+                target: 'edge',
+                flowPoint,
+              })
+
+              return
+            }
+
+            if (target.closest('.react-flow__pane')) {
+              setContextMenu({
+                x: event.clientX,
+                y: event.clientY,
+                target: 'pane',
+                flowPoint,
+              })
             }
           }}
           onAuxClickCapture={(event) => {
@@ -689,6 +786,19 @@ function Surface({
           inspect={inspect}
           preview={preview}
           editEdge={setEdge}
+        />
+      )}
+      {!share && contextMenu && (
+        <CanvasContextMenu
+          menu={contextMenu}
+          board={board}
+          canvas={canvas}
+          legend={legend}
+          open={open}
+          inspect={inspect}
+          preview={preview}
+          editEdge={setEdge}
+          close={() => setContextMenu(undefined)}
         />
       )}
       {previewId && (
