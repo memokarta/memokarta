@@ -175,7 +175,8 @@ function HoverVideoPlayer({
         <>
           <video
             ref={videoRef}
-            className={'nodrag nopan nowheel' + (videoReady || poster ? '' : ' shimmer')}
+            className={videoReady || poster ? undefined : 'shimmer'}
+            draggable={false}
             aria-label={label || t('Media player', 'Медиаплеер')}
             aria-busy={!videoReady}
             autoPlay
@@ -290,7 +291,7 @@ export function MediaPlayer({
 
   return (
     <Element
-      className={'nodrag nopan nowheel w-full max-h-[65dvh]' + (ready ? '' : ' shimmer')}
+      className={'nodrag nopan w-full max-h-[65dvh]' + (ready ? '' : ' shimmer')}
       aria-label={label || t('Media player', 'Медиаплеер')}
       aria-busy={!ready}
       controls
