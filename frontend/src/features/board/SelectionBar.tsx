@@ -183,8 +183,6 @@ export function SelectionBar({
       viewportWidth: windowSize.width,
       viewportHeight: windowSize.height,
       safeBottom: editable ? 96 : 24,
-      // Keep parent frame / tab-view headers unobstructed when selecting grouped cards.
-      preferBelow: selected.some((place) => Boolean(place.groupId)),
     })
   }, [
     windowSize.width,

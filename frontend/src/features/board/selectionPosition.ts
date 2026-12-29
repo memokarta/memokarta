@@ -23,7 +23,6 @@ export function computeSelectionBarPosition({
   viewportWidth,
   viewportHeight,
   safeBottom,
-  preferBelow = false,
 }: {
   rect: ScreenRect
   barWidth: number
@@ -31,7 +30,6 @@ export function computeSelectionBarPosition({
   viewportWidth: number
   viewportHeight: number
   safeBottom: number
-  preferBelow?: boolean
 }): BarLayout {
   const halfWidth = barWidth / 2
   const minCenterX = BAR_MARGIN + halfWidth
@@ -48,15 +46,13 @@ export function computeSelectionBarPosition({
   let top: number
   let placement: 'top' | 'bottom'
 
-  if (preferBelow && belowFits) {
+  // Prefer below the selection so top frame headers, tab strips, and chrome stay unobstructed.
+  if (belowFits) {
     top = belowTop
     placement = 'bottom'
   } else if (aboveFits) {
     top = aboveTop
     placement = 'top'
-  } else if (belowFits) {
-    top = belowTop
-    placement = 'bottom'
   } else {
     // Selection spans past both edges or is mostly off-screen: anchor near the
     // visible side with more room, clamped inside the safe viewport band.

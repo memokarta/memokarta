@@ -15,40 +15,42 @@ describe('computeSelectionBarPosition', () => {
     safeBottom: 96,
   }
 
-  it('places the bar centered above the selection when there is room', () => {
+  it('places the bar centered below the selection when there is room', () => {
     const pos = computeSelectionBarPosition({
       ...base,
-      rect: { left: 400, top: 300, right: 600, bottom: 500 },
-    })
-
-    expect(pos.placement).toBe('top')
-    expect(pos.left).toBe(500)
-    expect(pos.top).toBe(300 - BAR_GAP - base.barHeight)
-  })
-
-  it('flips below the selection when the selection is near the top chrome', () => {
-    const pos = computeSelectionBarPosition({
-      ...base,
-      rect: { left: 400, top: 40, right: 600, bottom: 220 },
+      rect: { left: 400, top: 200, right: 600, bottom: 380 },
     })
 
     expect(pos.placement).toBe('bottom')
-    expect(pos.top).toBe(220 + BAR_GAP)
-    expect(pos.menuSide).toBe('bottom')
+    expect(pos.left).toBe(500)
+    expect(pos.top).toBe(380 + BAR_GAP)
+  })
+
+  it('flips above the selection when the selection is near the bottom dock', () => {
+    const pos = computeSelectionBarPosition({
+      ...base,
+      rect: { left: 400, top: 520, right: 600, bottom: 680 },
+    })
+
+    expect(pos.placement).toBe('top')
+    expect(pos.top).toBe(520 - BAR_GAP - base.barHeight)
+    expect(pos.menuSide).toBe('top')
   })
 
   it('clamps horizontally inside the viewport margins', () => {
     const leftEdge = computeSelectionBarPosition({
       ...base,
-      rect: { left: -100, top: 300, right: 40, bottom: 420 },
+      rect: { left: -100, top: 200, right: 40, bottom: 320 },
     })
     expect(leftEdge.left).toBe(BAR_MARGIN + base.barWidth / 2)
 
     const rightEdge = computeSelectionBarPosition({
       ...base,
-      rect: { left: 1240, top: 300, right: 1400, bottom: 420 },
+      rect: { left: 1240, top: 200, right: 1400, bottom: 320 },
     })
-    expect(rightEdge.left).toBe(base.viewportWidth - BAR_MARGIN - base.barWidth / 2)
+    expect(rightEdge.left).toBe(
+      base.viewportWidth - BAR_MARGIN - base.barWidth / 2,
+    )
   })
 
   it('clamps vertically inside safe bounds when a huge selection fills the screen', () => {
@@ -61,16 +63,5 @@ describe('computeSelectionBarPosition', () => {
     expect(pos.top + base.barHeight).toBeLessThanOrEqual(
       base.viewportHeight - base.safeBottom,
     )
-  })
-
-  it('places the bar below when preferBelow is set and space permits', () => {
-    const pos = computeSelectionBarPosition({
-      ...base,
-      rect: { left: 400, top: 300, right: 600, bottom: 420 },
-      preferBelow: true,
-    })
-
-    expect(pos.placement).toBe('bottom')
-    expect(pos.top).toBe(420 + BAR_GAP)
   })
 })
