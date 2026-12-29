@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronRight, CopyCheck } from 'lucide-react'
 import { Link } from 'react-router'
+import { ContentLink } from '@/components/ContentLink'
 import { AssetImage } from '@/components/AssetImage'
 import type { CardField, Content, Item } from '@/gen/mind/v1/board_pb'
 import { fileUrl } from '@/lib/api'
@@ -100,10 +101,6 @@ function PreviewLink({ content, share }: { content: Content; share?: string }) {
       <span className="truncate">{label}</span>
     )
 
-  if ((!destination || share) && !url) {
-    return details.length ? <div className="block-action">{body}</div> : null
-  }
-
   if (destination && !share) {
     return (
       <Link to={destination} className="block-action nodrag">
@@ -113,16 +110,18 @@ function PreviewLink({ content, share }: { content: Content; share?: string }) {
     )
   }
 
+  if (!url) {
+    return details.length ? <div className="block-action">{body}</div> : null
+  }
+
   return (
-    <a
+    <ContentLink
       className="block-action nodrag"
       href={url}
-      target="_blank"
-      rel="noreferrer"
     >
       {body}
       <ArrowUpRight size={15} />
-    </a>
+    </ContentLink>
   )
 }
 
@@ -199,18 +198,16 @@ export function BlockFace({ item, share }: { item: Item; share?: string }) {
 
       if (!target && source) {
         return (
-          <a
+          <ContentLink
             href={source.href}
             className="block-destination"
             aria-current={fields.active === 'true' ? 'page' : undefined}
-            target="_blank"
-            rel="noreferrer"
             draggable={false}
             onClick={(event) => event.stopPropagation()}
           >
             <span className="truncate">{label}</span>
             <ArrowUpRight size={14} />
-          </a>
+          </ContentLink>
         )
       }
 

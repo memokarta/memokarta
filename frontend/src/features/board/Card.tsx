@@ -23,6 +23,7 @@ import {
   Plus,
   Square,
 } from 'lucide-react'
+import { ContentLink } from '@/components/ContentLink'
 import type { Item, PanelTab, Placement } from '@/gen/mind/v1/board_pb'
 import { AssetMedia } from '@/components/AssetMedia'
 import { AssetImage } from '@/components/AssetImage'
@@ -362,15 +363,13 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
                 <h3 className="truncate">{content.title || url.hostname}</h3>
                 {subtitle && <p className="truncate">{subtitle}</p>}
               </div>
-              <a
+              <ContentLink
                 className="nodrag"
                 href={content.url}
-                target="_blank"
-                rel="noreferrer"
                 aria-label={t('Visit link', 'Перейти по ссылке')}
               >
                 <ArrowUpRight size={17} />
-              </a>
+              </ContentLink>
             </>
           ) : editable ? (
             <button

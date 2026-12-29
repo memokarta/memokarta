@@ -4,6 +4,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
+import { ContentLink } from '@/components/ContentLink'
 import { AssetImage } from '@/components/AssetImage'
 import { fileUrl } from '@/lib/api'
 import { useItemHref } from '../board/itemLocation'
@@ -198,16 +199,14 @@ function CardMarkdownLink({
   }
 
   return (
-    <a
+    <ContentLink
       {...rest}
       href={href}
       className="md-link nodrag"
-      target="_blank"
-      rel="noopener noreferrer"
       onClick={(event) => event.stopPropagation()}
     >
       {children}
-    </a>
+    </ContentLink>
   )
 }
 

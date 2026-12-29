@@ -6,6 +6,7 @@ import {
   Link2,
   PenTool,
 } from 'lucide-react'
+import { ContentLink } from '@/components/ContentLink'
 import type { CardField, Content } from '@/gen/mind/v1/board_pb'
 import { primarySource, sourceUrl } from './blocks'
 
@@ -39,19 +40,17 @@ export function Source({
     icon !== 'none' && (variant === 'plain' || (icon !== 'link' && icon !== ''))
 
   return (
-    <a
+    <ContentLink
       href={href}
       className="block-source nodrag"
       data-variant={variant}
       title={href}
-      target="_blank"
-      rel="noreferrer"
       onClick={(event) => event.stopPropagation()}
     >
       {showIcon && <Icon size={variant === 'chip' ? 12 : 13} aria-hidden />}
       <span className="truncate">{label}</span>
       <ArrowUpRight size={variant === 'chip' ? 12 : 13} aria-hidden />
-    </a>
+    </ContentLink>
   )
 }
 

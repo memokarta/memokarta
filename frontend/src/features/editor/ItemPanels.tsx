@@ -9,6 +9,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react'
+import { ContentLink } from '@/components/ContentLink'
 import { Button } from '@/components/ui/button'
 import { QueryPlaceholder } from '@/components/Shimmer'
 import { IconButton } from '@/components/kit'
@@ -446,14 +447,12 @@ export function Details({
           </label>
           {item.content!.url && (
             <Button size="icon" variant="outline" asChild>
-              <a
+              <ContentLink
                 aria-label={t('Open source', 'Открыть источник')}
                 href={item.content!.url}
-                target="_blank"
-                rel="noreferrer"
               >
                 <ArrowUpRight />
-              </a>
+              </ContentLink>
             </Button>
           )}
         </div>

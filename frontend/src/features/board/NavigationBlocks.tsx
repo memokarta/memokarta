@@ -11,6 +11,7 @@ import { Link, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useReactFlow, useViewportStore } from '@xyflow/react'
 import { ArrowUpRight, ChevronRight, Frame, Link2 } from 'lucide-react'
+import { ContentLink } from '@/components/ContentLink'
 import type { Board, BlockRow, Item } from '@/gen/mind/v1/board_pb'
 import { boardApi } from '@/lib/api'
 import { useText } from '@/lib/locale'
@@ -51,17 +52,15 @@ function Rows({ rows, shared }: { rows: BlockRow[]; shared?: boolean }) {
         return (
           <li key={index} title={entry.label}>
             {url ? (
-              <a
+              <ContentLink
                 href={url}
-                target="_blank"
-                rel="noreferrer"
                 draggable={false}
                 className="nodrag"
               >
                 <Link2 size={14} />
                 {label}
                 <ArrowUpRight size={14} />
-              </a>
+              </ContentLink>
             ) : to ? (
               <Link to={to} className="nodrag" draggable={false}>
                 {entry.frameId && <Frame size={14} />}

@@ -543,3 +543,68 @@ test('render inline and block markdown on canvas cards and in the inspector', as
   await button(page, 'Preview').click()
   await expect(prose).toBeVisible()
 })
+
+test('Brief opens the linked document in the current app without reloading', async ({ page }) => {
+  await login(page)
+  await newSpace(page)
+
+  const board = new URL(page.url())
+  const boardId = board.pathname.split('/').pop()!
+  const record = randomUUID()
+  const brief = randomUUID()
+  const placement = randomUUID()
+  const url = board.origin + board.pathname + '?item=' + brief
+
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    {
+      boardId,
+      operationId: randomUUID(),
+      create: [
+        { id: brief, kind: 'document', content: { title: 'Original brief' } },
+        {
+          id: record,
+          kind: 'record',
+          content: {
+            title: 'Cleanup',
+            fields: [
+              { name: 'Brief', kind: 'link', value: url },
+              { name: 'Repo', kind: 'link', value: 'https://example.org/repo' },
+            ],
+          },
+        },
+      ],
+      place: [
+        { id: randomUUID(), itemId: record, x: 0, y: 0, width: 360, height: 160 },
+        { id: placement, itemId: brief, x: 500, y: 0, width: 360, height: 160 },
+      ],
+    },
+  )
+  await rpc(
+    page,
+    'BoardService/ApplyChanges',
+    { boardId, operationId: randomUUID(), remove: [placement] },
+  )
+  await page.reload()
+
+  const card = page.locator('.kind-record')
+
+  await expect(card.getByRole('link', { name: 'Repo' })).toHaveAttribute(
+    'target',
+    '_blank',
+  )
+  await card.locator('.block-title').click()
+
+  const inspector = page.locator('.block-summary-details')
+  const start = await page.evaluate(() => performance.timeOrigin)
+
+  await inspector.getByRole('link', { name: 'Brief' }).click()
+  await expect(page).toHaveURL(url)
+  await expect(page.getByLabel('Document title')).toHaveValue('Original brief')
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(start)
+  expect(page.context().pages()).toHaveLength(1)
+
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp('item=' + record))
+})
