@@ -4,7 +4,8 @@ const MAX_LOADED_URLS = 2000
 const MAX_POSTERS = 400
 const MAX_GIF_POSTER_EDGE = 640
 const MAX_VIDEO_POSTER_EDGE = 480
-const VIDEO_POSTER_TIMEOUT_MS = 8000
+const GIF_POSTER_TIMEOUT_MS = 15000
+const VIDEO_POSTER_TIMEOUT_MS = 4000
 
 const loadedAssets = new Set<string>()
 const posterCache = new Map<string, string>()
@@ -226,8 +227,29 @@ export function extractGifPoster(
       img.decoding = 'async'
 
       const loaded = await new Promise<boolean>((resolve) => {
-        img.onload = () => resolve(true)
-        img.onerror = () => resolve(false)
+        let settled = false
+        const finish = (ok: boolean) => {
+          if (settled) return
+          settled = true
+          window.clearTimeout(timer)
+          signal?.removeEventListener('abort', onAbort)
+          resolve(ok)
+        }
+        const onAbort = () => finish(false)
+        const timer = window.setTimeout(
+          () => finish(false),
+          GIF_POSTER_TIMEOUT_MS,
+        )
+
+        if (signal?.aborted) {
+          finish(false)
+
+          return
+        }
+
+        signal?.addEventListener('abort', onAbort, { once: true })
+        img.onload = () => finish(true)
+        img.onerror = () => finish(false)
         img.src = src
       })
 
@@ -292,7 +314,9 @@ export function extractVideoPoster(
 
       video.muted = true
       video.playsInline = true
-      video.preload = 'metadata'
+      // Use preload="auto" on this strictly bounded extractor so mobile browsers
+      // actually fetch frame 0 instead of stalling at HAVE_METADATA until timeout.
+      video.preload = 'auto'
 
       try {
         const ready = await new Promise<boolean>((resolve) => {
@@ -301,12 +325,22 @@ export function extractVideoPoster(
             if (settled) return
             settled = true
             window.clearTimeout(timer)
+            signal?.removeEventListener('abort', onAbort)
             resolve(ok)
           }
+          const onAbort = () => finish(false)
           const timer = window.setTimeout(
             () => finish(false),
             VIDEO_POSTER_TIMEOUT_MS,
           )
+
+          if (signal?.aborted) {
+            finish(false)
+
+            return
+          }
+
+          signal?.addEventListener('abort', onAbort, { once: true })
 
           const capture = () => {
             if (video.videoWidth > 0 && video.videoHeight > 0) {
@@ -340,6 +374,7 @@ export function extractVideoPoster(
           )
           video.addEventListener('error', () => finish(false), { once: true })
           video.src = src
+          video.load()
         })
 
         if (!ready || !video.videoWidth || !video.videoHeight) return null

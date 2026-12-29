@@ -13,6 +13,7 @@ import {
 
 const MAX_AUTO_RETRIES = 2
 const RETRY_DELAYS_MS = [700, 1800]
+const SLOT_TIMEOUT_MS = 15000
 
 type AssetImageProps = ComponentProps<'img'> & {
   // When true (e.g. idle GIF cards on the canvas), render a static first-frame
@@ -40,10 +41,14 @@ export function AssetImage({
       ? 'ready'
       : 'pending',
   )
+  const imgRef = useRef<HTMLImageElement>(null)
   const releaseRef = useRef<(() => void) | null>(null)
+  const slotTimerRef = useRef<number | undefined>(undefined)
   const retryTimerRef = useRef<number | undefined>(undefined)
 
   const releaseSlot = () => {
+    window.clearTimeout(slotTimerRef.current)
+    slotTimerRef.current = undefined
     if (releaseRef.current) {
       releaseRef.current()
       releaseRef.current = null
@@ -103,6 +108,7 @@ export function AssetImage({
         }
 
         releaseRef.current = release
+        slotTimerRef.current = window.setTimeout(releaseSlot, SLOT_TIMEOUT_MS)
         setGrantedKey(slotKey)
       })
       .catch(() => {
@@ -115,6 +121,19 @@ export function AssetImage({
       releaseSlot()
     }
   }, [needsLiveFetch, slotKey])
+
+  useEffect(() => {
+    const img = imgRef.current
+
+    if (!slotGranted || !img || !activeSrc) return
+
+    if (img.complete) {
+      releaseSlot()
+      if (img.naturalWidth > 0 && !activeSrc.startsWith('blob:')) {
+        rememberLoadedAsset(activeSrc)
+      }
+    }
+  }, [slotGranted, activeSrc, attempt])
 
   useEffect(
     () => () => {
@@ -165,9 +184,12 @@ export function AssetImage({
   return (
     <img
       {...props}
+      ref={imgRef}
       key={attempt}
       src={activeSrc}
-      loading={loading}
+      // Never use native lazy loading while holding an imageQueue slot; off-screen
+      // deferred images would never fire onLoad/onError and would starve the queue.
+      loading={needsLiveFetch ? 'eager' : loading}
       decoding={decoding}
       className={className + (ready ? '' : ' shimmer')}
       aria-busy={!ready}
