@@ -332,6 +332,8 @@ export function ItemSheet({
                   <MediaLightbox
                     items={[item]}
                     activeId={item.id}
+                    boardId={boardId}
+                    editable={enabled}
                     onChange={() => {}}
                     onClose={() => setPreviewing(false)}
                   />

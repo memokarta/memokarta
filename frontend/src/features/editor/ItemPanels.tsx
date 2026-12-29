@@ -17,6 +17,7 @@ import { ContentSchema, type Item, type Content } from '@/gen/mind/v1/board_pb'
 import { boardApi, rememberItem } from '@/lib/api'
 import { notify, report, warn } from '@/lib/notice'
 import { useText } from '@/lib/locale'
+import { ANNOTATIONS_PROPERTY_KEY } from '@/lib/annotations'
 import { layoutKeys, layoutOptions, sourceUrl } from '../board/blocks'
 import { LayoutEditor, SourceEditor } from './LayoutEditor'
 import { TargetPicker } from './TargetPicker'
@@ -484,7 +485,8 @@ export function Details({
       {structured && (
         <>
           {fields.map(([name, value], index) =>
-            supportsLayout && layoutKeys.has(name) ? null : (
+            name === ANNOTATIONS_PROPERTY_KEY ||
+            (supportsLayout && layoutKeys.has(name)) ? null : (
               <div className="row" key={index}>
                 <input
                   aria-label={t('Property', 'Свойство')}

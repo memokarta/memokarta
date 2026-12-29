@@ -805,6 +805,8 @@ function Surface({
         <MediaLightbox
           items={previewItems}
           activeId={previewId}
+          boardId={boardId}
+          editable={editable}
           share={share}
           onChange={setPreviewId}
           onClose={() => setPreviewId(undefined)}

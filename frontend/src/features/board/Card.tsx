@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import {
   Handle,
@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
   Check,
   ChevronRight,
+  Clock,
   FileText,
   GripVertical,
   Maximize2,
@@ -24,10 +25,12 @@ import {
   Square,
 } from 'lucide-react'
 import { ContentLink } from '@/components/ContentLink'
+import { MediaAnnotationOverlay } from '@/components/MediaAnnotationOverlay'
 import type { Item, PanelTab, Placement } from '@/gen/mind/v1/board_pb'
 import { AssetMedia } from '@/components/AssetMedia'
 import { AssetImage } from '@/components/AssetImage'
 import { Shimmer } from '@/components/Shimmer'
+import { annotationCounts, parseAnnotations } from '@/lib/annotations'
 import { dismiss, warn } from '@/lib/notice'
 import type { CardEdit } from './projection'
 import { InlineText } from '../editor/Body'
@@ -219,20 +222,57 @@ function InlineField({
 }
 
 function ImageFace({
+  item,
   src,
   label,
   heading,
   gif,
 }: {
+  item: Item
   src: string
   label: string
   heading: ReactNode
   gif: boolean
 }) {
   const [playing, setPlaying] = useState(false)
+  const figureRef = useRef<HTMLElement>(null)
+  const [imgRatio, setImgRatio] = useState<number>()
+  const [boxRatio, setBoxRatio] = useState<number>()
+  const annotations = parseAnnotations(item).items
+  const hasAnnotations = annotations.length > 0
+
+  useEffect(() => {
+    if (!hasAnnotations) return
+
+    const el = figureRef.current
+
+    if (!el || typeof ResizeObserver === 'undefined') return
+
+    const update = () => {
+      const rect = el.getBoundingClientRect()
+
+      if (rect.width > 0 && rect.height > 0) {
+        setBoxRatio(rect.width / rect.height)
+      }
+    }
+
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+
+    return () => observer.disconnect()
+  }, [hasAnnotations])
+
+  const stageStyle: CSSProperties | undefined =
+    hasAnnotations && imgRatio && boxRatio
+      ? imgRatio > boxRatio
+        ? { width: '100%', height: 'auto', aspectRatio: String(imgRatio) }
+        : { width: 'auto', height: '100%', aspectRatio: String(imgRatio) }
+      : undefined
 
   return (
     <figure
+      ref={figureRef}
       data-gif={gif || undefined}
       data-playing={(gif && playing) || undefined}
       onPointerEnter={
@@ -250,13 +290,25 @@ function ImageFace({
           : undefined
       }
     >
-      <AssetImage
-        src={src}
-        alt={label}
-        loading="lazy"
-        draggable={false}
-        paused={gif && !playing}
-      />
+      <div className="card-image-stage" style={stageStyle}>
+        <AssetImage
+          src={src}
+          alt={label}
+          loading="lazy"
+          draggable={false}
+          paused={gif && !playing}
+          onLoad={(event) => {
+            const img = event.currentTarget
+
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              setImgRatio(img.naturalWidth / img.naturalHeight)
+            }
+          }}
+        />
+        {hasAnnotations && (
+          <MediaAnnotationOverlay annotations={annotations} compact />
+        )}
+      </div>
       {gif && !playing && (
         <span className="media-gif-badge" aria-hidden>
           GIF
@@ -287,10 +339,21 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
   if (media) {
     const compact = data.place.height < 100
     const playable = data.place.width >= 190 && data.place.height >= 60
+    const timecodeCount =
+      media === 'video' ? annotationCounts(parseAnnotations(item)).timecodes : 0
 
     return (
       <div className="media-card" data-compact={compact || undefined}>
         {playable && <AssetMedia item={item} share={share} hoverPlay />}
+        {timecodeCount > 0 && playable && (
+          <span
+            className="media-timecode-badge tabular-nums"
+            title={t(`${timecodeCount} timecodes`, `Таймкодов: ${timecodeCount}`)}
+          >
+            <Clock size={11} aria-hidden />
+            {timecodeCount}
+          </span>
+        )}
         <div className="media-caption">
           {editable && <GripVertical size={16} aria-hidden />}
           <button
@@ -366,6 +429,7 @@ function Face({ data }: Pick<NodeProps<CardNode>, 'data'>) {
     case 'image':
       return (
         <ImageFace
+          item={item}
           src={fileUrl(item.assetId, share)}
           label={label}
           heading={heading}

@@ -27,6 +27,7 @@ export function AssetImage({
   decoding = 'async',
   src,
   paused = false,
+  onLoad,
   ...props
 }: AssetImageProps) {
   const t = useText()
@@ -193,12 +194,13 @@ export function AssetImage({
       decoding={decoding}
       className={className + (ready ? '' : ' shimmer')}
       aria-busy={!ready}
-      onLoad={() => {
+      onLoad={(event) => {
         releaseSlot()
         if (activeSrc && !activeSrc.startsWith('blob:')) {
           rememberLoadedAsset(activeSrc)
         }
         setState('ready')
+        onLoad?.(event)
       }}
       onError={() => {
         releaseSlot()

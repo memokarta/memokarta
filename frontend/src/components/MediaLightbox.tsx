@@ -8,13 +8,23 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  BookmarkPlus,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
+  Eraser,
+  Eye,
+  EyeOff,
+  Hand,
+  MapPin,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Type,
+  Undo2,
   X,
   ZoomIn,
   ZoomOut,
@@ -25,8 +35,30 @@ import { useText } from '@/lib/locale'
 import { isGif, mediaKind } from '@/lib/media'
 import { useActiveVideo } from '@/lib/mediaQueue'
 import { warn } from '@/lib/notice'
+import {
+  ANNOTATION_COLORS,
+  DEFAULT_ANNOTATION_COLOR,
+  DEFAULT_STROKE_WIDTH,
+  DEFAULT_TEXT_SIZE,
+  STROKE_WIDTHS,
+  TEXT_SIZES,
+  annotationCounts,
+  formatTimecode,
+  parseTimecode,
+  sortTimecodes,
+  type TimecodeAnnotation,
+} from '@/lib/annotations'
+import { useMediaAnnotations } from '@/lib/useMediaAnnotations'
 import { title } from '@/features/board/model'
 import { AssetImage } from './AssetImage'
+import {
+  MediaAnnotationOverlay,
+  type AnnotationTool,
+} from './MediaAnnotationOverlay'
+import {
+  MediaAnnotationPanel,
+} from './MediaAnnotationPanel'
+import { LightboxVideoPlayer } from './LightboxVideoPlayer'
 import {
   DEFAULT_TRANSFORM,
   MAX_LIGHTBOX_SCALE,
@@ -42,6 +74,8 @@ import './media-lightbox.css'
 type Props = {
   items: Item[]
   activeId: string
+  boardId?: string
+  editable?: boolean
   share?: string
   onChange: (id: string) => void
   onClose: () => void
@@ -52,9 +86,19 @@ const DOUBLE_TAP_MS = 280
 const SWIPE_THRESHOLD = 64
 const VIDEO_CONTROLS_GUARD_PX = 56
 
+function isEditableTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false
+
+  return Boolean(
+    target.closest('input, textarea, select, [contenteditable="true"]'),
+  )
+}
+
 export function MediaLightbox({
   items,
   activeId,
+  boardId,
+  editable = false,
   share,
   onChange,
   onClose,
@@ -66,10 +110,26 @@ export function MediaLightbox({
     [items, activeId],
   )
   const item = items[index]
+  const canEdit = Boolean(editable && boardId && !share && item)
+
   const [transform, setTransform] = useState<LightboxTransform>(DEFAULT_TRANSFORM)
   const [dragging, setDragging] = useState(false)
   const [gifPaused, setGifPaused] = useState(false)
   const [videoFailed, setVideoFailed] = useState(false)
+  const [tool, setTool] = useState<AnnotationTool>('view')
+  const [color, setColor] = useState(DEFAULT_ANNOTATION_COLOR)
+  const [strokeWidth, setStrokeWidth] = useState<number>(DEFAULT_STROKE_WIDTH)
+  const [fontSize, setFontSize] = useState<number>(DEFAULT_TEXT_SIZE)
+  const [showOverlay, setShowOverlay] = useState(true)
+  const [selectedAnnotationId, setSelectedAnnotationId] = useState<string>()
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [addingTimecode, setAddingTimecode] = useState(false)
+  const [tcTimeInput, setTcTimeInput] = useState('0:00')
+  const [tcEndInput, setTcEndInput] = useState('')
+  const [tcTextInput, setTcTextInput] = useState('')
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+
   const stageRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
@@ -89,12 +149,24 @@ export function MediaLightbox({
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null)
   const transformRef = useRef(transform)
 
+  const annotations = useMediaAnnotations(item, boardId, canEdit)
+  const counts = useMemo(
+    () => annotationCounts(annotations.doc),
+    [annotations.doc],
+  )
+  const timecodes = useMemo(
+    () => sortTimecodes(annotations.doc.items),
+    [annotations.doc.items],
+  )
+
   useEffect(() => {
     transformRef.current = transform
   }, [transform])
 
   const hasPrev = items.length > 1
   const hasNext = items.length > 1
+  const isVideo = item ? mediaKind(item) === 'video' : false
+  const isGifItem = item ? isGif(item) : false
 
   const step = useCallback(
     (delta: -1 | 1) => {
@@ -105,6 +177,11 @@ export function MediaLightbox({
       setTransform(DEFAULT_TRANSFORM)
       setGifPaused(false)
       setVideoFailed(false)
+      setTool('view')
+      setSelectedAnnotationId(undefined)
+      setAddingTimecode(false)
+      setCurrentTime(0)
+      setDuration(0)
       onChange(items[nextIndex].id)
     },
     [index, items, onChange],
@@ -129,6 +206,76 @@ export function MediaLightbox({
       }
     })
   }, [])
+
+  const seekVideo = useCallback((seconds: number) => {
+    const video = videoRef.current
+
+    if (!video) return
+
+    video.currentTime = Math.max(0, seconds)
+    setCurrentTime(video.currentTime)
+    void video.play().catch(() => {})
+  }, [])
+
+  const openAddTimecode = useCallback(() => {
+    if (!canEdit || !isVideo) return
+
+    const video = videoRef.current
+    const captured = video ? video.currentTime : currentTime
+
+    if (video) {
+      setCurrentTime(captured)
+      video.pause()
+    }
+
+    setTcTimeInput(formatTimecode(captured))
+    setTcEndInput('')
+    setTcTextInput('')
+    setAddingTimecode(true)
+  }, [canEdit, currentTime, isVideo])
+
+  function submitInlineTimecode() {
+    const seconds = parseTimecode(tcTimeInput)
+
+    if (seconds === null) {
+      warn(t('Enter a valid timecode like 1:24.', 'Введите таймкод, например 1:24.'))
+
+      return
+    }
+
+    let endSeconds: number | undefined
+
+    if (tcEndInput.trim()) {
+      const parsedEnd = parseTimecode(tcEndInput)
+
+      if (parsedEnd === null || parsedEnd <= seconds) {
+        warn(
+          t(
+            'End time must be after start time.',
+            'Время окончания должно быть больше начала.',
+          ),
+        )
+
+        return
+      }
+
+      endSeconds = parsedEnd
+    }
+
+    const next: TimecodeAnnotation = {
+      id: crypto.randomUUID(),
+      type: 'timecode',
+      time: seconds,
+      ...(endSeconds !== undefined ? { endTime: endSeconds } : {}),
+      text: tcTextInput.trim(),
+      color,
+    }
+
+    annotations.add(next)
+    setAddingTimecode(false)
+    setTcEndInput('')
+    setTcTextInput('')
+  }
 
   // Pause any card-level tap-playing video when entering the lightbox.
   useEffect(() => {
@@ -170,7 +317,6 @@ export function MediaLightbox({
       const rect = stage!.getBoundingClientRect()
       const centerX = rect.left + rect.width / 2
       const centerY = rect.top + rect.height / 2
-      // Normalize trackpad pinch (ctrlKey) and mouse wheel delta.
       const intensity = event.ctrlKey ? 0.01 : 0.0022
       const delta = -event.deltaY * intensity
       const factor = Math.exp(delta)
@@ -192,19 +338,54 @@ export function MediaLightbox({
     return () => stage.removeEventListener('wheel', onWheel)
   }, [])
 
-  const isVideo = item ? mediaKind(item) === 'video' : false
-  const isGifItem = item ? isGif(item) : false
-
   // Keyboard shortcuts while open.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      const typing = isEditableTarget(event.target)
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+        if (!typing && canEdit && !event.shiftKey) {
+          event.preventDefault()
+          annotations.undo()
+        }
+
+        return
+      }
+
       if (event.metaKey || event.ctrlKey || event.altKey) return
 
       if (event.key === 'Escape') {
+        if (typing) {
+          if (addingTimecode) {
+            event.preventDefault()
+            event.stopPropagation()
+            setAddingTimecode(false)
+          }
+
+          return
+        }
+
         event.preventDefault()
         event.stopPropagation()
-        onClose()
-      } else if (event.key === 'ArrowLeft') {
+
+        if (addingTimecode) {
+          setAddingTimecode(false)
+        } else if (selectedAnnotationId) {
+          setSelectedAnnotationId(undefined)
+        } else if (tool !== 'view') {
+          setTool('view')
+        } else {
+          onClose()
+        }
+
+        return
+      }
+
+      if (typing) return
+
+      const lower = event.key.toLowerCase()
+
+      if (event.key === 'ArrowLeft') {
         event.preventDefault()
         step(-1)
       } else if (event.key === 'ArrowRight') {
@@ -219,9 +400,30 @@ export function MediaLightbox({
       } else if (event.key === '0') {
         event.preventDefault()
         resetTransform()
+      } else if (canEdit && !isVideo && lower === 'v') {
+        event.preventDefault()
+        setTool('view')
+      } else if (canEdit && !isVideo && lower === 'd') {
+        event.preventDefault()
+        setShowOverlay(true)
+        setTool('draw')
+      } else if (canEdit && !isVideo && lower === 't') {
+        event.preventDefault()
+        setShowOverlay(true)
+        setTool('text')
+      } else if (canEdit && !isVideo && lower === 'a') {
+        event.preventDefault()
+        setShowOverlay(true)
+        setTool('pin')
+      } else if (canEdit && !isVideo && lower === 'e') {
+        event.preventDefault()
+        setShowOverlay(true)
+        setTool('erase')
+      } else if (canEdit && isVideo && lower === 't') {
+        event.preventDefault()
+        openAddTimecode()
       } else if (event.key === ' ') {
         if (isVideo && videoRef.current) {
-          // Let native focused video handle Space; otherwise toggle playback.
           if (document.activeElement !== videoRef.current) {
             event.preventDefault()
             if (videoRef.current.paused) void videoRef.current.play().catch(() => {})
@@ -237,12 +439,29 @@ export function MediaLightbox({
     window.addEventListener('keydown', onKeyDown, true)
 
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [isGifItem, isVideo, onClose, resetTransform, step, zoomBy])
+  }, [
+    addingTimecode,
+    annotations,
+    canEdit,
+    isGifItem,
+    isVideo,
+    onClose,
+    openAddTimecode,
+    resetTransform,
+    selectedAnnotationId,
+    step,
+    tool,
+    zoomBy,
+  ])
 
   if (!item) return null
 
   const label = title(item, t)
   const src = fileUrl(item.assetId, share)
+  const drawingActive = !isVideo && canEdit && tool !== 'view'
+  const panelCount = isVideo
+    ? counts.timecodes
+    : counts.pins + counts.texts + counts.strokes
 
   function isVideoControlsArea(event: ReactPointerEvent<HTMLDivElement>) {
     if (!isVideo || !videoRef.current) return false
@@ -255,7 +474,6 @@ export function MediaLightbox({
 
     const rect = videoRef.current.getBoundingClientRect()
 
-    // Preserve native scrubber/volume/fullscreen interactions along the bottom bar.
     return event.clientY >= rect.bottom - VIDEO_CONTROLS_GUARD_PX
   }
 
@@ -281,7 +499,13 @@ export function MediaLightbox({
 
     const target = event.target as HTMLElement
 
-    if (target.closest('button, a')) return
+    if (
+      target.closest(
+        'button, a, input, .video-player-bar, .annotation-popover, .annotation-text-editor',
+      )
+    ) {
+      return
+    }
 
     pointers.current.set(event.pointerId, {
       x: event.clientX,
@@ -289,6 +513,8 @@ export function MediaLightbox({
     })
 
     if (pointers.current.size === 1) {
+      if (drawingActive && target.closest('.lightbox-media-frame')) return
+
       event.currentTarget.setPointerCapture(event.pointerId)
       dragState.current = {
         pointerId: event.pointerId,
@@ -331,9 +557,10 @@ export function MediaLightbox({
       const rect = stageRef.current.getBoundingClientRect()
       const centerX = rect.left + rect.width / 2
       const centerY = rect.top + rect.height / 2
-      const ratio = pinchState.current.distance > 0
-        ? nextDist / pinchState.current.distance
-        : 1
+      const ratio =
+        pinchState.current.distance > 0
+          ? nextDist / pinchState.current.distance
+          : 1
       const panDx = nextMid.x - pinchState.current.midX
       const panDy = nextMid.y - pinchState.current.midY
 
@@ -401,7 +628,6 @@ export function MediaLightbox({
       const dx = event.clientX - drag.startX
       const dy = event.clientY - drag.startY
 
-      // Horizontal swipe on touch when not zoomed in navigates between media items.
       if (
         event.pointerType === 'touch' &&
         transformRef.current.scale <= 1.05 &&
@@ -417,16 +643,21 @@ export function MediaLightbox({
 
       if (!drag.moved) {
         const target = event.target as HTMLElement
+        const clickedOuter =
+          target === stageRef.current ||
+          target.classList.contains('lightbox-content')
 
-        // Clicking the empty backdrop closes the lightbox when not zoomed in.
-        if (target === stageRef.current && transformRef.current.scale <= 1.05) {
+        if (clickedOuter) {
           onClose()
 
           return
         }
 
-        // Double-tap on touch toggles zoom (images/GIFs).
-        if (event.pointerType === 'touch' && !isVideo) {
+        if (selectedAnnotationId && !target.closest('.annotation-popover, .annotation-text-editor')) {
+          setSelectedAnnotationId(undefined)
+        }
+
+        if (event.pointerType === 'touch' && !isVideo && !drawingActive) {
           const now = Date.now()
           const prev = lastTapRef.current
 
@@ -458,6 +689,7 @@ export function MediaLightbox({
       aria-label={label}
       data-zoomed={isZoomed || undefined}
       data-dragging={dragging || undefined}
+      data-tool={drawingActive ? tool : undefined}
     >
       <header className="lightbox-top">
         <div className="lightbox-title-group">
@@ -471,6 +703,48 @@ export function MediaLightbox({
           )}
         </div>
         <div className="lightbox-actions">
+          {(canEdit || panelCount > 0) && (
+            <button
+              type="button"
+              className="lightbox-btn lightbox-btn-pill"
+              data-active={panelOpen || undefined}
+              aria-label={
+                isVideo
+                  ? t('Timecodes', 'Таймкоды')
+                  : t('Annotations', 'Аннотации')
+              }
+              title={
+                isVideo
+                  ? t('Timecodes', 'Таймкоды')
+                  : t('Annotations', 'Аннотации')
+              }
+              onClick={() => setPanelOpen((open) => !open)}
+            >
+              {isVideo ? <Clock size={16} /> : <MapPin size={16} />}
+              {panelCount > 0 && (
+                <span className="lightbox-badge tabular-nums">{panelCount}</span>
+              )}
+            </button>
+          )}
+          {!isVideo && (counts.strokes > 0 || counts.pins > 0 || counts.texts > 0) && (
+            <button
+              type="button"
+              className="lightbox-btn"
+              aria-label={
+                showOverlay
+                  ? t('Hide annotations', 'Скрыть аннотации')
+                  : t('Show annotations', 'Показать аннотации')
+              }
+              title={
+                showOverlay
+                  ? t('Hide annotations', 'Скрыть аннотации')
+                  : t('Show annotations', 'Показать аннотации')
+              }
+              onClick={() => setShowOverlay((shown) => !shown)}
+            >
+              {showOverlay ? <Eye size={18} /> : <EyeOff size={18} />}
+            </button>
+          )}
           {onInspect && (
             <button
               type="button"
@@ -506,100 +780,277 @@ export function MediaLightbox({
         </div>
       </header>
 
-      <div
-        ref={stageRef}
-        className="lightbox-stage"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onDoubleClick={(event) => {
-          if (isVideo) return
-          const target = event.target as HTMLElement
-
-          if (target.closest('button, a')) return
-
-          toggleDoubleTapZoom(event.clientX, event.clientY)
-        }}
-      >
+      <div className="lightbox-workspace">
         <div
-          className="lightbox-content"
-          style={{
-            transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+          ref={stageRef}
+          className="lightbox-stage"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onDoubleClick={(event) => {
+            if (isVideo || drawingActive) return
+            const target = event.target as HTMLElement
+
+            if (target.closest('button, a, .annotation-popover')) return
+
+            toggleDoubleTapZoom(event.clientX, event.clientY)
           }}
         >
-          {isVideo ? (
-            videoFailed ? (
-              <a
-                className="lightbox-download-fallback"
-                href={src}
-                download={item.content?.title || true}
-              >
-                {t('Download file', 'Скачать файл')}
-              </a>
+          <div
+            className="lightbox-content"
+            style={{
+              transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
+            }}
+          >
+            {isVideo ? (
+              videoFailed ? (
+                <a
+                  className="lightbox-download-fallback"
+                  href={src}
+                  download={item.content?.title || true}
+                >
+                  {t('Download file', 'Скачать файл')}
+                </a>
+              ) : (
+                <LightboxVideoPlayer
+                  key={item.id}
+                  videoRef={videoRef}
+                  src={src}
+                  label={label}
+                  editable={canEdit}
+                  timecodes={timecodes}
+                  currentTime={currentTime}
+                  duration={duration}
+                  onTimeChange={setCurrentTime}
+                  onDurationChange={setDuration}
+                  onSeek={seekVideo}
+                  onUpdateTimecode={annotations.update}
+                  onError={() => {
+                    setVideoFailed(true)
+                    warn(
+                      t(
+                        'Cannot play this file. You can still download it.',
+                        'Не удалось воспроизвести файл. Его можно скачать.',
+                      ),
+                    )
+                  }}
+                />
+              )
             ) : (
-              <video
-                key={item.id}
-                ref={videoRef}
-                className="lightbox-media"
-                src={src}
-                controls
-                autoPlay
-                playsInline
-                preload="auto"
-                aria-label={label}
-                onError={() => {
-                  setVideoFailed(true)
-                  warn(
-                    t(
-                      'Cannot play this file. You can still download it.',
-                      'Не удалось воспроизвести файл. Его можно скачать.',
-                    ),
-                  )
-                }}
-              />
-            )
-          ) : (
-            <AssetImage
-              key={item.id}
-              className="lightbox-media"
-              src={src}
-              alt={label}
-              draggable={false}
-              paused={isGifItem && gifPaused}
-            />
+              <div className="lightbox-media-frame">
+                <AssetImage
+                  key={item.id}
+                  className="lightbox-media"
+                  src={src}
+                  alt={label}
+                  draggable={false}
+                  paused={isGifItem && gifPaused}
+                />
+                <MediaAnnotationOverlay
+                  annotations={annotations.doc.items}
+                  mode={canEdit ? tool : 'view'}
+                  editable={canEdit}
+                  visible={showOverlay}
+                  color={color}
+                  strokeWidth={strokeWidth}
+                  fontSize={fontSize}
+                  selectedId={selectedAnnotationId}
+                  onSelect={setSelectedAnnotationId}
+                  onAdd={annotations.add}
+                  onUpdate={annotations.update}
+                  onRemove={annotations.remove}
+                />
+              </div>
+            )}
+          </div>
+
+          {hasPrev && (
+            <button
+              type="button"
+              className="lightbox-nav lightbox-prev"
+              aria-label={t('Previous media', 'Предыдущий файл')}
+              onClick={(event) => {
+                event.stopPropagation()
+                step(-1)
+              }}
+            >
+              <ChevronLeft size={24} />
+            </button>
+          )}
+          {hasNext && (
+            <button
+              type="button"
+              className="lightbox-nav lightbox-next"
+              aria-label={t('Next media', 'Следующий файл')}
+              onClick={(event) => {
+                event.stopPropagation()
+                step(1)
+              }}
+            >
+              <ChevronRight size={24} />
+            </button>
           )}
         </div>
 
-        {hasPrev && (
-          <button
-            type="button"
-            className="lightbox-nav lightbox-prev"
-            aria-label={t('Previous media', 'Предыдущий файл')}
-            onClick={(event) => {
-              event.stopPropagation()
-              step(-1)
+        {panelOpen && (
+          <MediaAnnotationPanel
+            kind={isVideo ? 'video' : 'image'}
+            annotations={annotations.doc.items}
+            editable={canEdit}
+            currentTime={currentTime}
+            selectedId={selectedAnnotationId}
+            onSelect={(id) => {
+              setShowOverlay(true)
+              setSelectedAnnotationId(id)
             }}
-          >
-            <ChevronLeft size={24} />
-          </button>
-        )}
-        {hasNext && (
-          <button
-            type="button"
-            className="lightbox-nav lightbox-next"
-            aria-label={t('Next media', 'Следующий файл')}
-            onClick={(event) => {
-              event.stopPropagation()
-              step(1)
-            }}
-          >
-            <ChevronRight size={24} />
-          </button>
+            onSeek={isVideo ? seekVideo : undefined}
+            onAdd={annotations.add}
+            onUpdate={annotations.update}
+            onRemove={annotations.remove}
+            onClearStrokes={
+              canEdit ? () => annotations.clearTypes(['stroke']) : undefined
+            }
+            onClose={() => setPanelOpen(false)}
+          />
         )}
       </div>
 
       <footer className="lightbox-bottom">
+        {canEdit && isVideo && addingTimecode && (
+          <form
+            className="timecode-inline-popover"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault()
+              submitInlineTimecode()
+            }}
+          >
+            <div className="timecode-range-inputs">
+              <input
+                className="timecode-time-input tabular-nums"
+                aria-label={t('Start time', 'Начало')}
+                value={tcTimeInput}
+                onChange={(event) => setTcTimeInput(event.target.value)}
+              />
+              <span className="timecode-dash" aria-hidden>-</span>
+              <input
+                className="timecode-time-input tabular-nums"
+                aria-label={t('End time (optional)', 'Конец (необязательно)')}
+                placeholder={t('End', 'Конец')}
+                value={tcEndInput}
+                onChange={(event) => setTcEndInput(event.target.value)}
+              />
+            </div>
+            <input
+              autoFocus
+              className="timecode-text-input"
+              aria-label={t('Timecode note', 'Описание таймкода')}
+              placeholder={t('Add timecode note...', 'Описание таймкода...')}
+              value={tcTextInput}
+              onChange={(event) => setTcTextInput(event.target.value)}
+            />
+            <div className="annotation-swatch-row">
+              {ANNOTATION_COLORS.map((swatch) => (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  className="annotation-swatch"
+                  data-active={color === swatch.hex || undefined}
+                  style={{ backgroundColor: swatch.hex }}
+                  aria-label={t(swatch.en, swatch.ru)}
+                  onClick={() => setColor(swatch.hex)}
+                />
+              ))}
+            </div>
+            <button type="submit" className="timecode-btn-primary">
+              {t('Add', 'Добавить')}
+            </button>
+            <button
+              type="button"
+              className="annotation-icon-btn"
+              aria-label={t('Cancel', 'Отмена')}
+              onClick={() => setAddingTimecode(false)}
+            >
+              <X size={15} />
+            </button>
+          </form>
+        )}
+        {canEdit &&
+          !isVideo &&
+          (tool === 'draw' || tool === 'text' || tool === 'pin') && (
+          <div
+            className="lightbox-style-bar"
+            role="toolbar"
+            aria-label={t('Annotation style', 'Стиль аннотации')}
+          >
+            <div className="annotation-swatch-row">
+              {ANNOTATION_COLORS.map((swatch) => (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  className="annotation-swatch"
+                  data-active={color === swatch.hex || undefined}
+                  style={{ backgroundColor: swatch.hex }}
+                  aria-label={t(swatch.en, swatch.ru)}
+                  onClick={() => setColor(swatch.hex)}
+                />
+              ))}
+            </div>
+            {tool === 'draw' && (
+              <>
+                <span className="lightbox-sep" aria-hidden />
+                <div className="annotation-width-row">
+                  {STROKE_WIDTHS.map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      className="annotation-width-btn"
+                      data-active={strokeWidth === size || undefined}
+                      aria-label={t(`Stroke size ${size}`, `Толщина ${size}`)}
+                      onClick={() => setStrokeWidth(size)}
+                    >
+                      <span
+                        style={{
+                          width: Math.max(4, Math.min(12, size)),
+                          height: Math.max(4, Math.min(12, size)),
+                        }}
+                      />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {tool === 'text' && (
+              <>
+                <span className="lightbox-sep" aria-hidden />
+                <div className="annotation-size-row">
+                  {TEXT_SIZES.map((size, i) => {
+                    const labels = ['S', 'M', 'L'] as const
+
+                    return (
+                      <button
+                        key={size}
+                        type="button"
+                        className="annotation-size-btn"
+                        data-active={fontSize === size || undefined}
+                        aria-label={t(
+                          `Text size ${labels[i]}`,
+                          `Размер текста ${labels[i]}`,
+                        )}
+                        onClick={() => setFontSize(size)}
+                      >
+                        {labels[i]}
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         <div
           className="lightbox-controls"
           role="toolbar"
@@ -655,6 +1106,101 @@ export function MediaLightbox({
               <RotateCcw size={16} />
             </button>
           )}
+
+          {canEdit && !isVideo && (
+            <>
+              <span className="lightbox-sep" aria-hidden />
+              <button
+                type="button"
+                className="lightbox-ctrl"
+                data-active={tool === 'view' || undefined}
+                aria-label={t('Pan and zoom', 'Просмотр и масштаб')}
+                title={t('Pan (V)', 'Просмотр (V)')}
+                onClick={() => setTool('view')}
+              >
+                <Hand size={16} />
+              </button>
+              <button
+                type="button"
+                className="lightbox-ctrl"
+                data-active={tool === 'draw' || undefined}
+                aria-label={t('Draw', 'Рисовать')}
+                title={t('Draw (D)', 'Рисовать (D)')}
+                onClick={() => {
+                  setShowOverlay(true)
+                  setTool('draw')
+                }}
+              >
+                <Pencil size={16} />
+              </button>
+              <button
+                type="button"
+                className="lightbox-ctrl"
+                data-active={tool === 'text' || undefined}
+                aria-label={t('Add text', 'Добавить текст')}
+                title={t('Text (T)', 'Текст (T)')}
+                onClick={() => {
+                  setShowOverlay(true)
+                  setTool('text')
+                }}
+              >
+                <Type size={16} />
+              </button>
+              <button
+                type="button"
+                className="lightbox-ctrl"
+                data-active={tool === 'pin' || undefined}
+                aria-label={t('Add annotation pin', 'Добавить метку')}
+                title={t('Add annotation (A)', 'Добавить метку (A)')}
+                onClick={() => {
+                  setShowOverlay(true)
+                  setTool('pin')
+                }}
+              >
+                <MapPin size={16} />
+              </button>
+              <button
+                type="button"
+                className="lightbox-ctrl"
+                data-active={tool === 'erase' || undefined}
+                aria-label={t('Erase annotation', 'Ластик')}
+                title={t('Erase (E)', 'Ластик (E)')}
+                onClick={() => {
+                  setShowOverlay(true)
+                  setTool('erase')
+                }}
+              >
+                <Eraser size={16} />
+              </button>
+              <button
+                type="button"
+                className="lightbox-ctrl"
+                disabled={!annotations.canUndo}
+                aria-label={t('Undo', 'Отменить')}
+                title={t('Undo (Ctrl+Z)', 'Отменить (Ctrl+Z)')}
+                onClick={annotations.undo}
+              >
+                <Undo2 size={16} />
+              </button>
+            </>
+          )}
+
+          {canEdit && isVideo && (
+            <>
+              <span className="lightbox-sep" aria-hidden />
+              <button
+                type="button"
+                className="lightbox-ctrl-pill"
+                aria-label={t('Add timecode', 'Добавить таймкод')}
+                title={t('Add timecode (T)', 'Добавить таймкод (T)')}
+                onClick={openAddTimecode}
+              >
+                <BookmarkPlus size={16} />
+                <span className="tabular-nums">{formatTimecode(currentTime)}</span>
+              </button>
+            </>
+          )}
+
           {isGifItem && (
             <button
               type="button"
